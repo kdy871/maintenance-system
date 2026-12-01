@@ -57,166 +57,175 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  const bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
-  let payload = {};
   try {
-    payload = JSON.parse(bodyText);
-  } catch (parseErr) {
-    return jsonResponse({ success: false, error: '요청 JSON 파싱 오류: ' + parseErr.toString() });
-  }
-
-  // [신규] 제어실 모니터 사진 AI 자동 인식 (시트 쓰기 없음 -> Lock 없이 즉시 처리)
-  if (payload && payload.action === 'ocrFill') {
-    return handleOcrFill(payload);
-  }
-
-  // [신규] 사진 백그라운드 자동입력 대기열 등록 (드라이브 없이 숨김 시트 분할 임시저장 -> 1~2초 내 응답)
-  if (payload && payload.action === 'enqueueOcrPhoto') {
-    return handleEnqueueOcrPhoto(payload);
-  }
-
-  // [신규] 대기열 수동 즉시 실행 (테스트 또는 빠른 확인용)
-  if (payload && payload.action === 'runOcrQueueNow') {
-    processOcrQueue();
-    return handleGetOcrQueueStatus();
-  }
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-
-  try {
-    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
-    const sheetName = payload.sheetName ? String(payload.sheetName) : '';
-    const sheet = (sheetName && ss.getSheetByName(sheetName)) || ss.getSheets()[0];
-
-    const dateLabel = String(payload.dateLabel || '').trim();
-    const entries = Array.isArray(payload.entries) ? payload.entries : [];
-
-    if (!dateLabel) {
-      return jsonResponse({ success: false, error: '저장할 점검 날짜·시간(dateLabel)이 비어 있습니다.' });
+    const bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    let payload = {};
+    try {
+      payload = JSON.parse(bodyText);
+    } catch (parseErr) {
+      return jsonResponse({ success: false, error: '요청 JSON 파싱 오류: ' + parseErr.toString() });
     }
 
-    const parsed = parseInspectionSheet(sheet);
-    if (!parsed.blocks || parsed.blocks.length === 0) {
-      return jsonResponse({ success: false, error: '시트에서 "점검값" 헤더를 찾지 못했습니다.' });
+    // [신규] 제어실 모니터 사진 AI 자동 인식 (시트 쓰기 없음 -> Lock 없이 즉시 처리)
+    if (payload && payload.action === 'ocrFill') {
+      return handleOcrFill(payload);
     }
 
-    const blockById = {};
-    for (let b = 0; b < parsed.blocks.length; b++) {
-      blockById[parsed.blocks[b].id] = parsed.blocks[b];
+    // [신규] 사진 백그라운드 자동입력 대기열 등록 (드라이브 없이 숨김 시트 분할 임시저장 -> 1~2초 내 응답)
+    if (payload && payload.action === 'enqueueOcrPhoto') {
+      return handleEnqueueOcrPhoto(payload);
     }
 
-    const itemByKey = {};
-    const itemByRow = {};
-    for (let i = 0; i < parsed.items.length; i++) {
-      const item = parsed.items[i];
-      itemByKey[item.key] = item;
-      itemByRow[item.row] = item;
+    // [신규] 대기열 수동 즉시 실행 (테스트 또는 빠른 확인용)
+    if (payload && payload.action === 'runOcrQueueNow') {
+      processOcrQueue();
+      return handleGetOcrQueueStatus();
     }
 
-    // 블록별 '현재 입력칸'(첫 번째 점검값/점검내용 열, 예: E:F열)에 저장하고 날짜 헤더 갱신
-    const targetColByBlockId = {};
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 2~3초 후 다시 눌러주세요.' });
+    }
 
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      let matchedItem = null;
-      if (entry.key && itemByKey[entry.key]) {
-        matchedItem = itemByKey[entry.key];
-      } else if (entry.row && itemByRow[entry.row]) {
-        const candidate = itemByRow[entry.row];
-        if (!entry.label || candidate.label === entry.label) {
-          matchedItem = candidate;
+    try {
+      const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+      const sheetName = payload.sheetName ? String(payload.sheetName) : '';
+      const sheet = (sheetName && ss.getSheetByName(sheetName)) || ss.getSheets()[0];
+
+      const dateLabel = String(payload.dateLabel || '').trim();
+      const entries = Array.isArray(payload.entries) ? payload.entries : [];
+
+      if (!dateLabel) {
+        return jsonResponse({ success: false, error: '저장할 점검 날짜·시간(dateLabel)이 비어 있습니다.' });
+      }
+
+      const parsed = parseInspectionSheet(sheet);
+      if (!parsed.blocks || parsed.blocks.length === 0) {
+        return jsonResponse({ success: false, error: '시트에서 "점검값" 헤더를 찾지 못했습니다.' });
+      }
+
+      const blockById = {};
+      for (let b = 0; b < parsed.blocks.length; b++) {
+        blockById[parsed.blocks[b].id] = parsed.blocks[b];
+      }
+
+      const itemByKey = {};
+      const itemByRow = {};
+      for (let i = 0; i < parsed.items.length; i++) {
+        const item = parsed.items[i];
+        itemByKey[item.key] = item;
+        itemByRow[item.row] = item;
+      }
+
+      // 블록별 '현재 입력칸'(첫 번째 점검값/점검내용 열, 예: E:F열)에 저장하고 날짜 헤더 갱신
+      const targetColByBlockId = {};
+
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        let matchedItem = null;
+        if (entry.key && itemByKey[entry.key]) {
+          matchedItem = itemByKey[entry.key];
+        } else if (entry.row && itemByRow[entry.row]) {
+          const candidate = itemByRow[entry.row];
+          if (!entry.label || candidate.label === entry.label) {
+            matchedItem = candidate;
+          }
+        }
+        if (!matchedItem) continue;
+
+        const blk = blockById[matchedItem.blockId];
+        if (!blk || targetColByBlockId[blk.id]) continue;
+
+        let activePair = blk.dates && blk.dates.length > 0 ? blk.dates[0] : null;
+        if (activePair) {
+          // 기존 E:F 입력칸의 날짜 헤더(예: E1, E46)를 웹에서 저장한 현재 날짜·시간으로 업데이트
+          sheet.getRange(blk.dateHeaderRow, activePair.valCol).setValue(dateLabel);
+        } else {
+          activePair = createFirstDateColumnPairForBlock(sheet, blk, dateLabel);
+        }
+        targetColByBlockId[blk.id] = activePair;
+      }
+
+      let updatedCount = 0;
+      const unmatched = [];
+
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        let matchedItem = null;
+
+        if (entry.key && itemByKey[entry.key]) {
+          matchedItem = itemByKey[entry.key];
+        } else if (entry.row && itemByRow[entry.row]) {
+          const candidate = itemByRow[entry.row];
+          if (!entry.label || candidate.label === entry.label) {
+            matchedItem = candidate;
+          }
+        }
+
+        if (!matchedItem) {
+          unmatched.push(entry.label || entry.key || ('row:' + entry.row));
+          continue;
+        }
+
+        const targetPair = targetColByBlockId[matchedItem.blockId];
+        if (!targetPair) {
+          unmatched.push(entry.label || entry.key);
+          continue;
+        }
+
+        const rowNum = matchedItem.row;
+        if (entry.value !== undefined) {
+          sheet.getRange(rowNum, targetPair.valCol).setValue(entry.value);
+        }
+        if (entry.note !== undefined && targetPair.noteCol) {
+          sheet.getRange(rowNum, targetPair.noteCol).setValue(entry.note);
+        }
+        updatedCount++;
+      }
+
+      SpreadsheetApp.flush();
+
+      // 저장 후 해당 블록의 E:F 데이터가 모두 비워져 있다면 날짜 헤더도 '미점검'으로 정리
+      const touchedBlockIds = Object.keys(targetColByBlockId);
+      for (let b = 0; b < touchedBlockIds.length; b++) {
+        const bId = touchedBlockIds[b];
+        const blk = blockById[bId];
+        const pair = targetColByBlockId[bId];
+        if (!blk || !pair || blk.dataEndRow < blk.dataStartRow) continue;
+
+        const colCount = pair.noteCol ? 2 : 1;
+        const vals = sheet.getRange(blk.dataStartRow, pair.valCol, blk.dataEndRow - blk.dataStartRow + 1, colCount).getDisplayValues();
+        const hasAnyValue = vals.some(function (r) {
+          return r.some(function (cell) { return String(cell || '').trim() !== ''; });
+        });
+        if (!hasAnyValue) {
+          sheet.getRange(blk.dateHeaderRow, pair.valCol).setValue('미점검');
         }
       }
-      if (!matchedItem) continue;
 
-      const blk = blockById[matchedItem.blockId];
-      if (!blk || targetColByBlockId[blk.id]) continue;
+      SpreadsheetApp.flush();
 
-      let activePair = blk.dates && blk.dates.length > 0 ? blk.dates[0] : null;
-      if (activePair) {
-        // 기존 E:F 입력칸의 날짜 헤더(예: E1, E46)를 웹에서 저장한 현재 날짜·시간으로 업데이트
-        sheet.getRange(blk.dateHeaderRow, activePair.valCol).setValue(dateLabel);
-      } else {
-        activePair = createFirstDateColumnPairForBlock(sheet, blk, dateLabel);
-      }
-      targetColByBlockId[blk.id] = activePair;
-    }
-
-    let updatedCount = 0;
-    const unmatched = [];
-
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      let matchedItem = null;
-
-      if (entry.key && itemByKey[entry.key]) {
-        matchedItem = itemByKey[entry.key];
-      } else if (entry.row && itemByRow[entry.row]) {
-        const candidate = itemByRow[entry.row];
-        if (!entry.label || candidate.label === entry.label) {
-          matchedItem = candidate;
-        }
-      }
-
-      if (!matchedItem) {
-        unmatched.push(entry.label || entry.key || ('row:' + entry.row));
-        continue;
-      }
-
-      const targetPair = targetColByBlockId[matchedItem.blockId];
-      if (!targetPair) {
-        unmatched.push(entry.label || entry.key);
-        continue;
-      }
-
-      const rowNum = matchedItem.row;
-      if (entry.value !== undefined) {
-        sheet.getRange(rowNum, targetPair.valCol).setValue(entry.value);
-      }
-      if (entry.note !== undefined && targetPair.noteCol) {
-        sheet.getRange(rowNum, targetPair.noteCol).setValue(entry.note);
-      }
-      updatedCount++;
-    }
-
-    SpreadsheetApp.flush();
-
-    // 저장 후 해당 블록의 E:F 데이터가 모두 비워져 있다면 날짜 헤더도 '미점검'으로 정리
-    const touchedBlockIds = Object.keys(targetColByBlockId);
-    for (let b = 0; b < touchedBlockIds.length; b++) {
-      const bId = touchedBlockIds[b];
-      const blk = blockById[bId];
-      const pair = targetColByBlockId[bId];
-      if (!blk || !pair || blk.dataEndRow < blk.dataStartRow) continue;
-
-      const colCount = pair.noteCol ? 2 : 1;
-      const vals = sheet.getRange(blk.dataStartRow, pair.valCol, blk.dataEndRow - blk.dataStartRow + 1, colCount).getDisplayValues();
-      const hasAnyValue = vals.some(function (r) {
-        return r.some(function (cell) { return String(cell || '').trim() !== ''; });
+      return jsonResponse({
+        success: true,
+        activeSheet: sheet.getName(),
+        dateLabel: dateLabel,
+        updatedCount: updatedCount,
+        unmatched: unmatched
       });
-      if (!hasAnyValue) {
-        sheet.getRange(blk.dateHeaderRow, pair.valCol).setValue('미점검');
-      }
+    } catch (err) {
+      return jsonResponse({
+        success: false,
+        error: err.toString(),
+        stack: err.stack || ''
+      });
+    } finally {
+      lock.releaseLock();
     }
-
-    SpreadsheetApp.flush();
-
-    return jsonResponse({
-      success: true,
-      activeSheet: sheet.getName(),
-      dateLabel: dateLabel,
-      updatedCount: updatedCount,
-      unmatched: unmatched
-    });
-  } catch (err) {
+  } catch (outerErr) {
     return jsonResponse({
       success: false,
-      error: err.toString(),
-      stack: err.stack || ''
+      error: '서버 처리 중 오류: ' + outerErr.toString()
     });
-  } finally {
-    lock.releaseLock();
   }
 }
 
@@ -602,7 +611,8 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
     }
 
     // [속도 최적화] 긴 key 문자열 대신 짧은 숫자 번호(1..N)로 매핑 + 블록명 중복 제거 (입력 토큰 ~75% 절감)
-    const limitedItems = targetItems.slice(0, 250);
+    // 초간결 숫자 ID 방식이라 1,200개 항목까지 보내도 토큰 부담이 매우 적음 (기존 250개 제한으로 뒤쪽 블록이 잘리던 문제 방지)
+    const limitedItems = targetItems.slice(0, 1200);
     const idToItem = {};
     const groupedLines = [];
     let lastBlockTitle = null;
@@ -866,11 +876,15 @@ function handleEnqueueOcrPhoto(payload) {
   }
 
   const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  let hasLock = false;
   let jobId = '';
   let triggerScheduled = false;
 
   try {
+    hasLock = lock.tryLock(15000);
+    if (!hasLock) {
+      return jsonResponse({ success: false, error: '잠시 시트가 사용 중입니다. 2초 후 다시 시도해 주세요.' });
+    }
     const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const qSheet = getOrCreateOcrQueueSheet_(ss);
 
@@ -899,14 +913,19 @@ function handleEnqueueOcrPhoto(payload) {
     ].concat(chunks);
 
     const targetRow = qSheet.getLastRow() + 1;
-    qSheet.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
+    const rowRange = qSheet.getRange(targetRow, 1, 1, rowValues.length);
+    // Base64 청크가 '+' 또는 '='로 시작할 때 구글 시트가 수식(#ERROR!)으로 오인하지 않도록 텍스트 서식(@) 강제
+    if (chunks.length > 0) {
+      qSheet.getRange(targetRow, 13, 1, chunks.length).setNumberFormat('@');
+    }
+    rowRange.setValues([rowValues]);
     SpreadsheetApp.flush();
 
     triggerScheduled = scheduleOcrQueueWorker_(5000);
   } catch (err) {
     return jsonResponse({ success: false, error: '대기열 등록 중 오류: ' + err.toString() });
   } finally {
-    lock.releaseLock();
+    if (hasLock) lock.releaseLock();
   }
 
   return jsonResponse({
@@ -994,12 +1013,15 @@ function scheduleOcrQueueWorker_(delayMs) {
 
 /**
  * [백그라운드 자동 워커] 구글 서버에서 자동 실행되어 OCR_대기열 사진을 인식 -> 시트 E:F열 자동 입력 -> 임시 사진 삭제
+ * - Gemini 호출 중에는 ScriptLock을 잡지 않아, 사용자가 연속으로 사진을 올리거나 시트를 저장해도 절대 충돌/지연되지 않음!
  */
 function processOcrQueue() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) {
-    return; // 다른 워커가 이미 처리 중
+  const cache = CacheService.getScriptCache();
+  const workerLockKey = 'OCR_QUEUE_WORKER_BUSY_V1';
+  if (cache.get(workerLockKey)) {
+    return; // 다른 백그라운드 워커가 이미 처리 중
   }
+  cache.put(workerLockKey, '1', 240);
 
   clearOcrQueueTriggers_();
   const workerStartMs = Date.now();
@@ -1066,13 +1088,25 @@ function processOcrQueue() {
         if (filtered.length > 0) candidateItems = filtered;
       }
 
+      // Gemini 호출은 Lock 없이 실행 (사용자의 추가 사진 접수/시트 저장과 충돌 없음)
       const ocrResult = runGeminiOcrCore_(imageBase64, mimeType, candidateItems, stoppedPolicy);
 
       if (ocrResult && ocrResult.success) {
-        const writeStats = writeOcrMatchesToSheet_(targetSheet, parsed, ocrResult.matches || [], dateLabel, overwriteExisting);
+        const matchedCount = Array.isArray(ocrResult.matches) ? ocrResult.matches.length : 0;
+        const writeLock = LockService.getScriptLock();
+        const gotWriteLock = writeLock.tryLock(10000);
+        let writeStats = { writtenCount: 0, skippedCount: 0 };
+        try {
+          writeStats = writeOcrMatchesToSheet_(targetSheet, parsed, ocrResult.matches || [], dateLabel, overwriteExisting);
+        } finally {
+          if (gotWriteLock) writeLock.releaseLock();
+        }
         const titlePrefix = ocrResult.detectedTitle ? (ocrResult.detectedTitle + ' · ') : '';
         const skipNote = writeStats.skippedCount > 0 ? (' (기존값 ' + writeStats.skippedCount + '건 유지)') : '';
-        const doneSummary = titlePrefix + writeStats.writtenCount + '건 자동입력 완료' + skipNote + ' (' + ocrResult.model + ', ' + ocrResult.elapsedSec + '초)';
+        const diagNote = (writeStats.writtenCount === 0 && writeStats.skippedCount === 0)
+          ? (' [대상 ' + candidateItems.length + '항목 중 매칭 ' + matchedCount + '건]')
+          : '';
+        const doneSummary = titlePrefix + writeStats.writtenCount + '건 자동입력 완료' + skipNote + diagNote + ' (' + ocrResult.model + ', ' + ocrResult.elapsedSec + '초)';
 
         qSheet.getRange(rowNum, 8, 1, 2).setValues([['완료', doneSummary]]);
         // 처리 완료 즉시 임시 사진 데이터 삭제 (시트 용량 깔끔하게 유지)
@@ -1095,10 +1129,15 @@ function processOcrQueue() {
       }
     }
 
+    // 처리 도중 새로 접수된 '대기중' 행이 있는지 확인
+    const latestLastRow = qSheet.getLastRow();
+    if (latestLastRow > lastRow) {
+      needRescheduleDelay = 5000;
+    }
+
     // 오래된 완료/오류 로그 정리 (최근 80건만 유지)
-    const afterLastRow = qSheet.getLastRow();
-    if (afterLastRow > 101) {
-      const checkCount = afterLastRow - 81;
+    if (latestLastRow > 101) {
+      const checkCount = latestLastRow - 81;
       const oldStatuses = qSheet.getRange(2, 8, checkCount, 1).getValues();
       let deletableTopRows = 0;
       for (let k = 0; k < oldStatuses.length; k++) {
@@ -1111,7 +1150,7 @@ function processOcrQueue() {
       }
     }
   } finally {
-    lock.releaseLock();
+    cache.remove(workerLockKey);
     if (needRescheduleDelay > 0) {
       scheduleOcrQueueWorker_(needRescheduleDelay);
     }

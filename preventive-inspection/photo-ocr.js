@@ -1,10 +1,15 @@
 /**
  * ONE PLANT 예방점검 - 제어실 모니터 사진 AI 자동입력 모듈
- * - 모드 1 [백그라운드 자동입력]: 사진을 숨김 시트(OCR_대기열)에 1~2초 만에 접수 -> 폰을 끄거나 웹을 닫아도 구글 서버가 자동 인식·입력
+ * - 촬영/앨범 선택 시 즉시 전송하지 않고 미리보기 장바구니에 담아 확대·삭제·재촬영·추가 가능
+ * - [최종 확인] 팝업을 거친 뒤에만 서버로 전송 (실수 업로드 원천 차단)
+ * - 모드 1 [올리고 바로 닫기]: 숨김 시트(OCR_대기열)에 접수 -> 폰을 끄거나 웹을 닫아도 구글 서버가 자동 인식·입력
  * - 모드 2 [바로 분석 후 검수]: 즉시 Gemini Vision 분석 -> 검수 팝업에서 확인/수정 후 웹 입력 칸에 반영
  */
 (function (global) {
   const MODE_STORAGE_KEY = 'pi_ocr_preferred_mode_v1';
+  const MAX_STAGED_PHOTOS = 15;
+
+  let photoUidSeq = 1;
 
   let state = {
     open: false,
@@ -13,6 +18,10 @@
     stoppedPolicy: 'numbers', // 'numbers' | 'skip' | 'label'
     overwriteExisting: false,
     selectedBlock: 'CURRENT', // 'CURRENT' | 'ALL' | blockTitle
+    stagedPhotos: [], // [{ id, name, base64, mimeType, previewUrl, sizeKb }]
+    stagingBusy: false,
+    confirmOpen: false,
+    zoomPhotoIndex: -1,
     previewUrl: '',
     loadingTitle: '',
     loadingSub: '',
@@ -82,6 +91,7 @@
       }
       #pi-ocr-backdrop.open { display: flex; }
       #pi-ocr-modal {
+        position: relative;
         width: 100%;
         max-width: 680px;
         background: #ffffff;
@@ -102,18 +112,16 @@
       <input type="file" id="pi-ocr-file-gallery-multi" accept="image/*" multiple style="display:none" />
     `;
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop && state.step !== 'loading') closeModal();
+      if (e.target === backdrop && state.step !== 'loading' && !state.confirmOpen && state.zoomPhotoIndex < 0) {
+        tryCloseModal();
+      }
     });
     document.body.appendChild(backdrop);
 
     const handlePickedFiles = (fileList) => {
       const files = Array.from(fileList || []).filter(Boolean);
       if (files.length === 0) return;
-      if (state.mode === 'queue') {
-        enqueuePhotoFiles(files);
-      } else {
-        processInstantPhotoFile(files[0]);
-      }
+      addFilesToStaging(files);
     };
 
     backdrop.querySelector('#pi-ocr-file-camera').addEventListener('change', (e) => {
@@ -133,11 +141,22 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.open && state.step !== 'loading') closeModal();
+      if (e.key !== 'Escape' || !state.open || state.step === 'loading') return;
+      if (state.zoomPhotoIndex >= 0) {
+        state.zoomPhotoIndex = -1;
+        renderModal();
+        return;
+      }
+      if (state.confirmOpen) {
+        state.confirmOpen = false;
+        renderModal();
+        return;
+      }
+      tryCloseModal();
     });
   }
 
-  function compressImageToBase64(file, maxDim = 1600, quality = 0.88) {
+  function compressImageToBase64(file, maxDim = 1600, quality = 0.86) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('사진 파일을 읽을 수 없습니다.'));
@@ -159,7 +178,8 @@
           ctx.drawImage(img, 0, 0, w, h);
           const dataUrl = canvas.toDataURL('image/jpeg', quality);
           const base64 = dataUrl.split(',')[1];
-          resolve({ base64, mimeType: 'image/jpeg', previewUrl: dataUrl });
+          const sizeKb = Math.max(1, Math.round((base64.length * 3) / 4 / 1024));
+          resolve({ base64, mimeType: 'image/jpeg', previewUrl: dataUrl, sizeKb });
         };
         img.src = reader.result;
       };
@@ -167,9 +187,55 @@
     });
   }
 
+  async function addFilesToStaging(files) {
+    state.stagingBusy = true;
+    state.errorMsg = '';
+    renderModal();
+
+    try {
+      const quality = state.mode === 'queue' ? 0.86 : 0.88;
+      if (state.mode === 'instant') {
+        const compressed = await compressImageToBase64(files[0], 1600, quality);
+        state.stagedPhotos = [{
+          id: photoUidSeq++,
+          name: files[0].name || '모니터 사진',
+          base64: compressed.base64,
+          mimeType: compressed.mimeType,
+          previewUrl: compressed.previewUrl,
+          sizeKb: compressed.sizeKb
+        }];
+      } else {
+        const remainingSlots = Math.max(0, MAX_STAGED_PHOTOS - state.stagedPhotos.length);
+        const toProcess = files.slice(0, remainingSlots);
+        for (let i = 0; i < toProcess.length; i++) {
+          const f = toProcess[i];
+          const compressed = await compressImageToBase64(f, 1600, quality);
+          state.stagedPhotos.push({
+            id: photoUidSeq++,
+            name: f.name || `모니터 사진 ${state.stagedPhotos.length + 1}`,
+            base64: compressed.base64,
+            mimeType: compressed.mimeType,
+            previewUrl: compressed.previewUrl,
+            sizeKb: compressed.sizeKb
+          });
+        }
+      }
+    } catch (err) {
+      alert(err.message || '사진을 불러오는 중 오류가 발생했습니다.');
+    } finally {
+      state.stagingBusy = false;
+      renderModal();
+    }
+  }
+
   function getCurrentScope() {
     const ctx = state.ctx || {};
     return state.selectedBlock === 'CURRENT' ? (ctx.activeSectionTitle || 'ALL') : state.selectedBlock;
+  }
+
+  function getScopeDisplayName() {
+    const scope = getCurrentScope();
+    return scope === 'ALL' ? '전체 블록' : scope;
   }
 
   function getTargetItems() {
@@ -240,7 +306,20 @@
     }
   }
 
-  async function enqueuePhotoFiles(files) {
+  async function submitConfirmedPhotos() {
+    state.confirmOpen = false;
+    state.zoomPhotoIndex = -1;
+    const photos = state.stagedPhotos.slice();
+    if (photos.length === 0) return;
+
+    if (state.mode === 'queue') {
+      await enqueueStagedPhotos(photos);
+    } else {
+      await processInstantStagedPhoto(photos[0]);
+    }
+  }
+
+  async function enqueueStagedPhotos(photos) {
     const targetItems = getTargetItems();
     if (targetItems.length === 0) {
       state.step = 'error';
@@ -249,7 +328,7 @@
       return;
     }
 
-    const total = files.length;
+    const total = photos.length;
     const sectionTitle = getCurrentScope();
     const dateLabel = formatNowLabel();
     const succeeded = [];
@@ -265,11 +344,10 @@
 
     try {
       for (let i = 0; i < total; i++) {
-        const file = files[i];
+        const photo = photos[i];
         state.loadingTitle = `사진 접수 중 (${i + 1} / ${total}장)`;
-        state.loadingSub = `${file.name || `사진 ${i + 1}`} 압축 및 시트 대기열 저장 중...`;
-        const compressed = await compressImageToBase64(file, 1600, 0.86);
-        state.previewUrl = compressed.previewUrl;
+        state.loadingSub = `${photo.name} 시트 대기열에 등록 중...`;
+        state.previewUrl = photo.previewUrl;
         renderModal();
 
         const res = await fetch(state.ctx.gasUrl, {
@@ -282,9 +360,9 @@
             stoppedPolicy: state.stoppedPolicy,
             overwriteExisting: state.overwriteExisting,
             dateLabel: dateLabel,
-            photoName: file.name || `모니터 사진 ${i + 1}`,
-            mimeType: compressed.mimeType,
-            imageBase64: compressed.base64
+            photoName: photo.name,
+            mimeType: photo.mimeType,
+            imageBase64: photo.base64
           })
         });
 
@@ -301,7 +379,7 @@
             state.needApiKey = true;
             throw new Error(data.error || 'GEMINI_API_KEY가 필요합니다.');
           }
-          failed.push(`${file.name || `사진 ${i + 1}`}: ${(data && data.error) || '접수 실패'}`);
+          failed.push(`${photo.name}: ${(data && data.error) || '접수 실패'}`);
         } else {
           succeeded.push(data.jobId);
           if (data.triggerScheduled === false) anyTriggerWarning = true;
@@ -312,6 +390,8 @@
         throw new Error(failed[0]);
       }
 
+      // 접수 성공 후 미리보기 장바구니 비우기
+      state.stagedPhotos = [];
       state.queuedSummary = {
         count: succeeded.length,
         failed: failed,
@@ -329,7 +409,7 @@
     }
   }
 
-  async function processInstantPhotoFile(file) {
+  async function processInstantStagedPhoto(photo) {
     const targetItems = getTargetItems();
     if (targetItems.length === 0) {
       state.step = 'error';
@@ -341,15 +421,12 @@
     state.step = 'loading';
     state.errorMsg = '';
     state.needApiKey = false;
+    state.previewUrl = photo.previewUrl;
     state.loadingTitle = '제어실 모니터 숫자를 인식하고 있습니다...';
-    state.loadingSub = '점검표 항목(U/V/W, BRG, VIB, 전류 등)과 1:1 매칭 중 (약 5~15초)';
+    state.loadingSub = '점검표 항목(U/V/W, BRG, VIB, 전류 등)과 1:1 매칭 중 (약 5~10초)';
     renderModal();
 
     try {
-      const compressed = await compressImageToBase64(file);
-      state.previewUrl = compressed.previewUrl;
-      renderModal();
-
       const compactItems = targetItems.map((it) => ({
         key: it.key,
         blockTitle: it.blockTitle || it.sectionTitle || '',
@@ -365,8 +442,8 @@
           action: 'ocrFill',
           sheetName: state.ctx.activeSheet || '',
           stoppedPolicy: state.stoppedPolicy,
-          mimeType: compressed.mimeType,
-          imageBase64: compressed.base64,
+          mimeType: photo.mimeType,
+          imageBase64: photo.base64,
           items: compactItems
         })
       });
@@ -392,6 +469,7 @@
         state.checkedMap[m.key] = true;
         state.editedValues[m.key] = m.value;
       });
+      state.stagedPhotos = [];
       state.step = 'review';
       renderModal();
     } catch (err) {
@@ -453,6 +531,142 @@
       </div>`;
   }
 
+  function renderOverlaysHtml() {
+    let html = '';
+
+    // 1. 썸네일 확대 보기 라이트박스
+    if (state.zoomPhotoIndex >= 0 && state.stagedPhotos[state.zoomPhotoIndex]) {
+      const idx = state.zoomPhotoIndex;
+      const p = state.stagedPhotos[idx];
+      html += `
+        <div id="pi-ocr-zoom-overlay" class="fixed inset-0 z-[10060] bg-slate-950/92 flex flex-col p-4">
+          <div class="flex items-center justify-between text-white pb-3 shrink-0">
+            <div class="min-w-0">
+              <div class="text-sm font-black truncate">사진 확인 (${idx + 1} / ${state.stagedPhotos.length})</div>
+              <div class="text-[11px] text-slate-300 truncate">${escapeHtml(p.name)} · ${p.sizeKb}KB</div>
+            </div>
+            <button type="button" id="pi-ocr-zoom-close"
+              class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold shrink-0">닫기</button>
+          </div>
+          <div class="flex-1 min-h-0 flex items-center justify-center overflow-auto">
+            <img src="${p.previewUrl}" alt="확대 사진" class="max-w-full max-h-full rounded-xl object-contain shadow-2xl" />
+          </div>
+          <div class="pt-3 flex items-center justify-center gap-2 shrink-0">
+            <button type="button" id="pi-ocr-zoom-delete"
+              class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black">
+              🗑️ 이 사진 삭제하고 다시 찍기
+            </button>
+            <button type="button" id="pi-ocr-zoom-ok"
+              class="px-4 py-2.5 rounded-xl bg-white text-slate-900 text-xs font-black">
+              선명함 · 확인 완료
+            </button>
+          </div>
+        </div>`;
+    }
+
+    // 2. 최종 업로드 확인 팝업
+    if (state.confirmOpen && state.stagedPhotos.length > 0) {
+      const isQueue = state.mode === 'queue';
+      const ctx = state.ctx || {};
+      const thumbsHtml = state.stagedPhotos.map((p, idx) => `
+        <div class="relative w-16 h-12 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-slate-100">
+          <img src="${p.previewUrl}" alt="사진 ${idx + 1}" class="w-full h-full object-cover" />
+          <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-900/75 text-white text-[9px] font-black">${idx + 1}</span>
+        </div>`).join('');
+
+      html += `
+        <div id="pi-ocr-confirm-overlay" class="fixed inset-0 z-[10055] bg-slate-900/65 flex items-center justify-center p-4">
+          <div class="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div class="px-4 py-3 bg-slate-900 text-white">
+              <h4 class="text-sm font-black">${isQueue ? '📤 최종 업로드 확인' : '🔍 AI 분석 시작 확인'}</h4>
+            </div>
+            <div class="p-4 space-y-3">
+              <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+                ${thumbsHtml}
+              </div>
+              <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1.5">
+                <div class="flex justify-between gap-2">
+                  <span class="text-slate-500 font-semibold">대상 시트</span>
+                  <span class="text-slate-900 font-black truncate">${escapeHtml(ctx.activeSheet || '-')}</span>
+                </div>
+                <div class="flex justify-between gap-2">
+                  <span class="text-slate-500 font-semibold">대상 블록</span>
+                  <span class="text-slate-800 font-bold truncate">${escapeHtml(getScopeDisplayName())}</span>
+                </div>
+                <div class="flex justify-between gap-2">
+                  <span class="text-slate-500 font-semibold">올릴 사진</span>
+                  <span class="text-blue-700 font-black">총 ${state.stagedPhotos.length}장</span>
+                </div>
+                ${isQueue ? `
+                  <div class="flex justify-between gap-2">
+                    <span class="text-slate-500 font-semibold">입력 규칙</span>
+                    <span class="text-slate-800 font-bold">${state.overwriteExisting ? '기존값 덮어쓰기' : '빈칸만 자동입력'}</span>
+                  </div>` : ''}
+              </div>
+              <p class="text-xs font-bold text-slate-700 text-center">
+                ${isQueue
+                  ? `선택한 사진 <strong>${state.stagedPhotos.length}장</strong>을 서버에 올리시겠습니까?`
+                  : '이 사진으로 AI 숫자 분석을 시작할까요?'}
+              </p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" id="pi-ocr-confirm-cancel"
+                  class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">
+                  취소 (다시 확인)
+                </button>
+                <button type="button" id="pi-ocr-confirm-ok"
+                  class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-md shadow-blue-500/20">
+                  ${isQueue ? '네, 지금 올리기' : '네, 분석 시작'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    return html;
+  }
+
+  function bindOverlayHandlers(modal) {
+    const zoomClose = modal.querySelector('#pi-ocr-zoom-close');
+    const zoomOk = modal.querySelector('#pi-ocr-zoom-ok');
+    const zoomDelete = modal.querySelector('#pi-ocr-zoom-delete');
+    if (zoomClose) {
+      zoomClose.addEventListener('click', () => {
+        state.zoomPhotoIndex = -1;
+        renderModal();
+      });
+    }
+    if (zoomOk) {
+      zoomOk.addEventListener('click', () => {
+        state.zoomPhotoIndex = -1;
+        renderModal();
+      });
+    }
+    if (zoomDelete) {
+      zoomDelete.addEventListener('click', () => {
+        if (state.zoomPhotoIndex >= 0) {
+          state.stagedPhotos.splice(state.zoomPhotoIndex, 1);
+          state.zoomPhotoIndex = -1;
+          renderModal();
+        }
+      });
+    }
+
+    const confirmCancel = modal.querySelector('#pi-ocr-confirm-cancel');
+    const confirmOk = modal.querySelector('#pi-ocr-confirm-ok');
+    if (confirmCancel) {
+      confirmCancel.addEventListener('click', () => {
+        state.confirmOpen = false;
+        renderModal();
+      });
+    }
+    if (confirmOk) {
+      confirmOk.addEventListener('click', () => {
+        submitConfirmedPhotos();
+      });
+    }
+  }
+
   function bindQueueStatusHandlers(modal) {
     const refBtn = modal.querySelector('#pi-ocr-queue-refresh');
     if (refBtn) {
@@ -481,7 +695,7 @@
       <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-sm md:text-base font-black truncate">📷 제어실 모니터 사진 자동입력</h3>
-          <p class="text-[11px] text-slate-300 font-medium truncate mt-0.5">${escapeHtml(ctx.activeSheet || '예방점검')} · ${state.mode === 'queue' ? '사진 올리고 닫으면 서버가 자동 입력' : 'AI 인식 후 확인하고 시트에 저장'}</p>
+          <p class="text-[11px] text-slate-300 font-medium truncate mt-0.5">${escapeHtml(ctx.activeSheet || '예방점검')} · ${state.mode === 'queue' ? '사진 확인 후 올리면 서버가 자동 입력' : '사진 확인 후 AI 인식 및 검수'}</p>
         </div>
         <button type="button" id="pi-ocr-close-x" ${state.step === 'loading' ? 'disabled' : ''}
           class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 disabled:opacity-40">✕</button>
@@ -489,6 +703,8 @@
 
     if (state.step === 'select') {
       const isQueue = state.mode === 'queue';
+      const stagedCount = state.stagedPhotos.length;
+
       const policyBtn = (id, label, desc) => {
         const active = state.stoppedPolicy === id;
         return `
@@ -504,6 +720,43 @@
       const sectionOptions = [`<option value="ALL" ${currentScope === 'ALL' ? 'selected' : ''}>전체 블록 (${(ctx.items || []).length}개 항목)</option>`]
         .concat(sections.map((s) => `<option value="${escapeHtml(s)}" ${currentScope === s ? 'selected' : ''}>${escapeHtml(s)}</option>`))
         .join('');
+
+      const stagedTrayHtml = state.stagingBusy
+        ? `<div class="rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4 text-center space-y-2">
+            <div class="w-6 h-6 border-3 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto"></div>
+            <p class="text-xs font-bold text-blue-800">사진 미리보기 준비 중...</p>
+          </div>`
+        : stagedCount > 0
+          ? `<div class="rounded-2xl border-2 border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-black text-blue-900">📸 첨부된 사진 미리보기 (${stagedCount}장)</span>
+                  <span class="text-[10px] font-semibold text-slate-500">· 사진 눌러 크게 보기</span>
+                </div>
+                <button type="button" id="pi-ocr-clear-staged"
+                  class="text-[11px] font-bold text-rose-600 hover:text-rose-700 px-2 py-0.5 rounded-lg hover:bg-rose-50">
+                  전체 삭제
+                </button>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                ${state.stagedPhotos.map((p, idx) => `
+                  <div class="relative group rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
+                    <button type="button" data-ocr-zoom="${idx}" class="block w-full text-left focus:outline-none">
+                      <img src="${p.previewUrl}" alt="첨부 사진 ${idx + 1}" class="w-full h-24 object-cover bg-slate-100" />
+                      <div class="px-2 py-1 flex items-center justify-between gap-1 bg-white">
+                        <span class="text-[10px] font-extrabold text-slate-700 truncate">${idx + 1}. ${escapeHtml(p.name)}</span>
+                        <span class="text-[9px] font-bold text-blue-600 shrink-0">확대</span>
+                      </div>
+                    </button>
+                    <button type="button" data-ocr-del="${idx}" title="이 사진 삭제"
+                      class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center shadow">
+                      ✕
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>`
+          : '';
 
       modal.innerHTML = `
         ${headerHtml}
@@ -526,7 +779,7 @@
 
           ${isQueue ? `
             <div class="rounded-xl bg-blue-50/80 border border-blue-200/80 px-3 py-2 text-[11px] font-semibold text-blue-900 leading-relaxed">
-              사진을 시트 대기열에 1~2초 만에 올리고 <strong>폰을 끄거나 창을 닫아도</strong> 구글 서버가 알아서 시트에 입력합니다. (여러 장 동시 선택 가능)
+              사진을 찍거나 고르면 <strong>먼저 미리보기에 담깁니다.</strong> 잘못 찍은 사진은 삭제하고, 최종 확인 후 올리시면 폰을 꺼도 자동 입력됩니다.
             </div>` : ''}
 
           <div>
@@ -555,27 +808,41 @@
               <span class="text-xs font-bold text-slate-700">이미 입력된 칸은 유지하고 빈칸만 자동 입력</span>
             </label>` : ''}
 
-          <div class="pt-0.5">
-            <label class="block text-[11px] font-extrabold text-slate-500 mb-2">3. 제어실 모니터 사진 촬영 / 선택</label>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button type="button" id="pi-ocr-btn-camera"
-                class="py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-black shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 active:scale-95 transition-all">
-                <span>${isQueue ? '📷 찍어서 바로 접수' : '📷 카메라로 바로 찍기'}</span>
+          <div class="pt-0.5 space-y-2.5">
+            <label class="block text-[11px] font-extrabold text-slate-500">3. 제어실 모니터 사진 촬영 / 선택 (미리보기 확인 후 전송)</label>
+
+            ${stagedTrayHtml}
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button type="button" id="pi-ocr-btn-camera" ${state.stagingBusy ? 'disabled' : ''}
+                class="py-3 px-4 rounded-2xl ${stagedCount > 0 ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200' : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20'} text-xs md:text-sm font-black flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50">
+                <span>${stagedCount > 0 ? (isQueue ? '📷 1장 더 찍기' : '📷 다시 찍기') : '📷 카메라로 찍기'}</span>
               </button>
-              <button type="button" id="pi-ocr-btn-gallery"
-                class="py-3.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-extrabold flex items-center justify-center gap-2 active:scale-95 transition-all">
-                <span>${isQueue ? '🖼️ 앨범 선택 (여러 장)' : '🖼️ 사진 / 앨범에서 선택'}</span>
+              <button type="button" id="pi-ocr-btn-gallery" ${state.stagingBusy ? 'disabled' : ''}
+                class="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-xs md:text-sm font-extrabold flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50">
+                <span>${stagedCount > 0 ? (isQueue ? '🖼️ 앨범에서 추가' : '🖼️ 다른 사진 선택') : (isQueue ? '🖼️ 앨범 선택 (여러 장)' : '🖼️ 사진 / 앨범 선택')}</span>
               </button>
             </div>
+
+            ${stagedCount > 0 ? `
+              <button type="button" id="pi-ocr-submit-staged" ${state.stagingBusy ? 'disabled' : ''}
+                class="w-full py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-black shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 active:scale-[0.99] transition-all disabled:opacity-50">
+                <span>${isQueue ? `✅ 최종 확인 · ${stagedCount}장 서버에 올리기` : '✅ 최종 확인 · 이 사진으로 AI 분석 시작'}</span>
+              </button>` : ''}
           </div>
 
           ${renderQueueStatusBlock()}
-        </div>`;
+        </div>
+        ${renderOverlaysHtml()}`;
 
-      modal.querySelector('#pi-ocr-close-x').addEventListener('click', closeModal);
+      modal.querySelector('#pi-ocr-close-x').addEventListener('click', tryCloseModal);
       modal.querySelectorAll('[data-ocr-mode]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.mode = btn.getAttribute('data-ocr-mode');
+          const nextMode = btn.getAttribute('data-ocr-mode');
+          state.mode = nextMode;
+          if (nextMode === 'instant' && state.stagedPhotos.length > 1) {
+            state.stagedPhotos = [state.stagedPhotos[0]];
+          }
           savePreferredMode(state.mode);
           renderModal();
         });
@@ -596,6 +863,32 @@
           state.overwriteExisting = !keepChk.checked;
         });
       }
+      modal.querySelectorAll('[data-ocr-del]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.getAttribute('data-ocr-del'));
+          if (!isNaN(idx)) {
+            state.stagedPhotos.splice(idx, 1);
+            renderModal();
+          }
+        });
+      });
+      modal.querySelectorAll('[data-ocr-zoom]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-ocr-zoom'));
+          if (!isNaN(idx)) {
+            state.zoomPhotoIndex = idx;
+            renderModal();
+          }
+        });
+      });
+      const clearBtn = modal.querySelector('#pi-ocr-clear-staged');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          state.stagedPhotos = [];
+          renderModal();
+        });
+      }
       modal.querySelector('#pi-ocr-btn-camera').addEventListener('click', () => {
         document.getElementById('pi-ocr-file-camera').click();
       });
@@ -603,7 +896,15 @@
         const inputId = isQueue ? 'pi-ocr-file-gallery-multi' : 'pi-ocr-file-gallery-single';
         document.getElementById(inputId).click();
       });
+      const submitBtn = modal.querySelector('#pi-ocr-submit-staged');
+      if (submitBtn) {
+        submitBtn.addEventListener('click', () => {
+          state.confirmOpen = true;
+          renderModal();
+        });
+      }
       bindQueueStatusHandlers(modal);
+      bindOverlayHandlers(modal);
       return;
     }
 
@@ -684,7 +985,7 @@
           <p class="text-sm font-extrabold text-rose-700 leading-relaxed">${escapeHtml(state.errorMsg)}</p>
           ${apiKeyGuide}
           <div class="flex items-center justify-center gap-2 pt-1">
-            <button type="button" id="pi-ocr-retry" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold hover:bg-blue-700">다시 시도</button>
+            <button type="button" id="pi-ocr-retry" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold hover:bg-blue-700">이전으로 (사진 유지)</button>
             <button type="button" id="pi-ocr-close-err" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200">닫기</button>
           </div>
         </div>`;
@@ -796,8 +1097,19 @@
     });
   }
 
+  function tryCloseModal() {
+    if (state.step === 'select' && state.stagedPhotos.length > 0) {
+      if (!confirm(`아직 올리지 않은 사진 ${state.stagedPhotos.length}장이 있습니다. 창을 닫을까요?`)) {
+        return;
+      }
+    }
+    closeModal();
+  }
+
   function closeModal() {
     state.open = false;
+    state.confirmOpen = false;
+    state.zoomPhotoIndex = -1;
     const backdrop = document.getElementById('pi-ocr-backdrop');
     if (backdrop) backdrop.classList.remove('open');
   }
@@ -811,6 +1123,10 @@
       stoppedPolicy: 'numbers',
       overwriteExisting: false,
       selectedBlock: 'CURRENT',
+      stagedPhotos: [],
+      stagingBusy: false,
+      confirmOpen: false,
+      zoomPhotoIndex: -1,
       previewUrl: '',
       loadingTitle: '',
       loadingSub: '',
