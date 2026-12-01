@@ -118,6 +118,11 @@
     });
     document.body.appendChild(backdrop);
 
+    // 확대 보기·최종 확인 오버레이는 backdrop(backdrop-filter) 밖의 body 최상단에 배치해 겹침/투명 버그 원천 차단
+    const overlayRoot = document.createElement('div');
+    overlayRoot.id = 'pi-ocr-overlay-root';
+    document.body.appendChild(overlayRoot);
+
     const handlePickedFiles = (fileList) => {
       const files = Array.from(fileList || []).filter(Boolean);
       if (files.length === 0) return;
@@ -531,51 +536,60 @@
       </div>`;
   }
 
-  function renderOverlaysHtml() {
+  function renderOverlays() {
+    const overlayRoot = document.getElementById('pi-ocr-overlay-root');
+    if (!overlayRoot) return;
+    if (!state.open || state.step !== 'select') {
+      overlayRoot.innerHTML = '';
+      return;
+    }
+
     let html = '';
 
-    // 1. 썸네일 확대 보기 라이트박스
+    // 1. 썸네일 확대 보기 라이트박스 (100% 불투명 다크 배경 + safe-area 적용)
     if (state.zoomPhotoIndex >= 0 && state.stagedPhotos[state.zoomPhotoIndex]) {
       const idx = state.zoomPhotoIndex;
       const p = state.stagedPhotos[idx];
       html += `
-        <div id="pi-ocr-zoom-overlay" class="fixed inset-0 z-[10060] bg-slate-950/92 flex flex-col p-4">
-          <div class="flex items-center justify-between text-white pb-3 shrink-0">
+        <div id="pi-ocr-zoom-overlay"
+          style="position:fixed;inset:0;z-index:20020;background-color:#020617;display:flex;flex-direction:column;padding:calc(16px + env(safe-area-inset-top, 0px)) 16px calc(18px + env(safe-area-inset-bottom, 0px));">
+          <div class="flex items-center justify-between gap-3 pb-3 border-b border-slate-800 shrink-0" style="color:#ffffff;">
             <div class="min-w-0">
               <div class="text-sm font-black truncate">사진 확인 (${idx + 1} / ${state.stagedPhotos.length})</div>
               <div class="text-[11px] text-slate-300 truncate">${escapeHtml(p.name)} · ${p.sizeKb}KB</div>
             </div>
             <button type="button" id="pi-ocr-zoom-close"
-              class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold shrink-0">닫기</button>
+              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-extrabold shrink-0">닫기</button>
           </div>
-          <div class="flex-1 min-h-0 flex items-center justify-center overflow-auto">
+          <div class="flex-1 min-h-0 flex items-center justify-center overflow-auto py-3">
             <img src="${p.previewUrl}" alt="확대 사진" class="max-w-full max-h-full rounded-xl object-contain shadow-2xl" />
           </div>
-          <div class="pt-3 flex items-center justify-center gap-2 shrink-0">
+          <div class="pt-3 border-t border-slate-800 flex items-center justify-center gap-2 shrink-0">
             <button type="button" id="pi-ocr-zoom-delete"
               class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black">
               🗑️ 이 사진 삭제하고 다시 찍기
             </button>
             <button type="button" id="pi-ocr-zoom-ok"
-              class="px-4 py-2.5 rounded-xl bg-white text-slate-900 text-xs font-black">
+              class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs font-black">
               선명함 · 확인 완료
             </button>
           </div>
         </div>`;
     }
 
-    // 2. 최종 업로드 확인 팝업
+    // 2. 최종 업로드 확인 팝업 (불투명 어두운 배경)
     if (state.confirmOpen && state.stagedPhotos.length > 0) {
       const isQueue = state.mode === 'queue';
       const ctx = state.ctx || {};
       const thumbsHtml = state.stagedPhotos.map((p, idx) => `
         <div class="relative w-16 h-12 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-slate-100">
           <img src="${p.previewUrl}" alt="사진 ${idx + 1}" class="w-full h-full object-cover" />
-          <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-900/75 text-white text-[9px] font-black">${idx + 1}</span>
+          <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-900 text-white text-[9px] font-black">${idx + 1}</span>
         </div>`).join('');
 
       html += `
-        <div id="pi-ocr-confirm-overlay" class="fixed inset-0 z-[10055] bg-slate-900/65 flex items-center justify-center p-4">
+        <div id="pi-ocr-confirm-overlay"
+          style="position:fixed;inset:0;z-index:20010;background-color:rgba(15,23,42,0.78);display:flex;align-items:center;justify-content:center;padding:16px;">
           <div class="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
             <div class="px-4 py-3 bg-slate-900 text-white">
               <h4 class="text-sm font-black">${isQueue ? '📤 최종 업로드 확인' : '🔍 AI 분석 시작 확인'}</h4>
@@ -623,7 +637,8 @@
         </div>`;
     }
 
-    return html;
+    overlayRoot.innerHTML = html;
+    bindOverlayHandlers(overlayRoot);
   }
 
   function bindOverlayHandlers(modal) {
@@ -717,8 +732,12 @@
           </button>`;
       };
 
-      const sectionOptions = [`<option value="ALL" ${currentScope === 'ALL' ? 'selected' : ''}>전체 블록 (${(ctx.items || []).length}개 항목)</option>`]
-        .concat(sections.map((s) => `<option value="${escapeHtml(s)}" ${currentScope === s ? 'selected' : ''}>${escapeHtml(s)}</option>`))
+      const allItems = Array.isArray(ctx.items) ? ctx.items : [];
+      const sectionOptions = [`<option value="ALL" ${currentScope === 'ALL' ? 'selected' : ''}>전체 (${sections.length}개 블록 · 총 ${allItems.length}개 항목)</option>`]
+        .concat(sections.map((s, idx) => {
+          const cnt = allItems.filter((it) => (it.sectionTitle || it.blockTitle) === s).length;
+          return `<option value="${escapeHtml(s)}" ${currentScope === s ? 'selected' : ''}>${idx + 1}. ${escapeHtml(s)} (${cnt}개 항목)</option>`;
+        }))
         .join('');
 
       const stagedTrayHtml = state.stagingBusy
@@ -789,7 +808,7 @@
               ${sectionOptions}
             </select>
             <p class="text-[11px] text-slate-400 font-medium mt-1">
-              현재 대상: <strong class="text-slate-600">${targetCount}개 항목</strong>${targetCount > 200 ? ' (블록을 좁히면 더 빠르고 정확합니다!)' : ''}
+              현재 대상: <strong class="text-slate-600">${currentScope === 'ALL' ? `${sections.length}개 블록 · ` : ''}${targetCount}개 항목</strong>${targetCount > 200 ? ' (블록을 좁히면 더 빠르고 정확합니다!)' : ''}
             </p>
           </div>
 
@@ -832,8 +851,7 @@
           </div>
 
           ${renderQueueStatusBlock()}
-        </div>
-        ${renderOverlaysHtml()}`;
+        </div>`;
 
       modal.querySelector('#pi-ocr-close-x').addEventListener('click', tryCloseModal);
       modal.querySelectorAll('[data-ocr-mode]').forEach((btn) => {
@@ -904,9 +922,11 @@
         });
       }
       bindQueueStatusHandlers(modal);
-      bindOverlayHandlers(modal);
+      renderOverlays();
       return;
     }
+
+    renderOverlays();
 
     if (state.step === 'loading') {
       modal.innerHTML = `
@@ -1112,6 +1132,8 @@
     state.zoomPhotoIndex = -1;
     const backdrop = document.getElementById('pi-ocr-backdrop');
     if (backdrop) backdrop.classList.remove('open');
+    const overlayRoot = document.getElementById('pi-ocr-overlay-root');
+    if (overlayRoot) overlayRoot.innerHTML = '';
   }
 
   function openPreventivePhotoOcr(ctx) {
