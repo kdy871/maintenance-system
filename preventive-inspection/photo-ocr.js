@@ -10,58 +10,104 @@
   const MAX_STAGED_PHOTOS = 15;
 
   let photoUidSeq = 1;
-  let modalHistoryActive = false;
-  let ignoreNextPopstate = false;
+  let historyStackDepth = 0; // 0: 닫힘, 1: #ocr-modal, 2: #ocr-zoom 또는 #ocr-confirm
+  let suppressPopstateCount = 0;
 
-  function pushModalHistorySentinel() {
+  function pushOcrHash(hash) {
     try {
-      window.history.pushState({ piOcrModal: true }, '', window.location.href);
-      modalHistoryActive = true;
+      const baseUrl = window.location.pathname + window.location.search;
+      window.history.pushState({ piOcrHash: hash }, '', baseUrl + hash);
+      historyStackDepth++;
     } catch {}
   }
 
+  function popOcrHash(steps) {
+    const n = Math.min(Number(steps || 1), historyStackDepth);
+    if (n <= 0) return;
+    historyStackDepth -= n;
+    suppressPopstateCount++;
+    try {
+      window.history.go(-n);
+    } catch {
+      suppressPopstateCount = Math.max(0, suppressPopstateCount - 1);
+    }
+  }
+
+  function openZoomAt(idx) {
+    if (state.zoomPhotoIndex < 0) {
+      pushOcrHash('#ocr-zoom');
+    }
+    state.zoomPhotoIndex = idx;
+    renderModal();
+  }
+
+  function closeZoomOverlay(fromPopstate) {
+    const wasOpen = state.zoomPhotoIndex >= 0;
+    state.zoomPhotoIndex = -1;
+    if (wasOpen && !fromPopstate && historyStackDepth >= 2) {
+      popOcrHash(1);
+    }
+    renderModal();
+  }
+
+  function openConfirmOverlay() {
+    if (!state.confirmOpen) {
+      pushOcrHash('#ocr-confirm');
+    }
+    state.confirmOpen = true;
+    renderModal();
+  }
+
+  function closeConfirmOverlay(fromPopstate) {
+    const wasOpen = state.confirmOpen;
+    state.confirmOpen = false;
+    if (wasOpen && !fromPopstate && historyStackDepth >= 2) {
+      popOcrHash(1);
+    }
+    renderModal();
+  }
+
   function handleWindowPopstate() {
-    if (ignoreNextPopstate) {
-      ignoreNextPopstate = false;
+    if (suppressPopstateCount > 0) {
+      suppressPopstateCount--;
       return;
     }
     if (!state.open) {
-      modalHistoryActive = false;
+      historyStackDepth = 0;
       return;
     }
 
-    // 1. 확대 사진 창이 열려 있으면 확대 창만 닫고 팝업 유지
+    historyStackDepth = Math.max(0, historyStackDepth - 1);
+
+    // 1. 확대 사진 창(#ocr-zoom) -> 뒤로가기 시 #ocr-modal로 자연 복귀 (확대 창만 닫힘)
     if (state.zoomPhotoIndex >= 0) {
       state.zoomPhotoIndex = -1;
-      pushModalHistorySentinel();
       renderModal();
       return;
     }
 
-    // 2. 최종 업로드 확인 창이 열려 있으면 확인 창만 닫고 팝업 유지
+    // 2. 최종 확인 창(#ocr-confirm) -> 뒤로가기 시 #ocr-modal로 자연 복귀 (확인 창만 닫힘)
     if (state.confirmOpen) {
       state.confirmOpen = false;
-      pushModalHistorySentinel();
       renderModal();
       return;
     }
 
     // 3. 업로드/분석 진행 중에는 실수 뒤로가기 차단
     if (state.step === 'loading') {
-      pushModalHistorySentinel();
+      pushOcrHash('#ocr-modal');
       return;
     }
 
     // 4. 아직 올리지 않은 사진이 있으면 실수 이탈 확인
     if (state.step === 'select' && state.stagedPhotos.length > 0) {
       if (!confirm(`아직 올리지 않은 사진 ${state.stagedPhotos.length}장이 있습니다. 창을 닫을까요?`)) {
-        pushModalHistorySentinel();
+        pushOcrHash('#ocr-modal');
         return;
       }
     }
 
-    // 5. 사진 자동입력 팝업만 닫고 예방점검 화면에 그대로 머무름
-    modalHistoryActive = false;
+    // 5. 사진 자동입력 팝업(#ocr-modal)만 닫고 예방점검 화면에 그대로 머무름
     closeModal({ fromPopstate: true });
   }
 
@@ -213,19 +259,24 @@
           return;
         }
         if (e.key === 'Escape') {
-          state.zoomPhotoIndex = -1;
-          renderModal();
+          closeZoomOverlay(false);
           return;
         }
       }
       if (e.key !== 'Escape') return;
       if (state.confirmOpen) {
-        state.confirmOpen = false;
-        renderModal();
+        closeConfirmOverlay(false);
         return;
       }
       tryCloseModal();
     });
+
+    // 이전 새로고침 등으로 URL에 남은 #ocr-* 해시 정리
+    try {
+      if (window.location.hash && window.location.hash.indexOf('#ocr-') === 0) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    } catch {}
 
     window.addEventListener('popstate', handleWindowPopstate);
   }
@@ -381,6 +432,9 @@
   }
 
   async function submitConfirmedPhotos() {
+    if (state.confirmOpen && historyStackDepth >= 2) {
+      popOcrHash(1);
+    }
     state.confirmOpen = false;
     state.zoomPhotoIndex = -1;
     const photos = state.stagedPhotos.slice();
@@ -742,16 +796,10 @@
     const zoomStage = modal.querySelector('#pi-ocr-zoom-stage');
 
     if (zoomClose) {
-      zoomClose.addEventListener('click', () => {
-        state.zoomPhotoIndex = -1;
-        renderModal();
-      });
+      zoomClose.addEventListener('click', () => closeZoomOverlay(false));
     }
     if (zoomOk) {
-      zoomOk.addEventListener('click', () => {
-        state.zoomPhotoIndex = -1;
-        renderModal();
-      });
+      zoomOk.addEventListener('click', () => closeZoomOverlay(false));
     }
     if (zoomPrev) {
       zoomPrev.addEventListener('click', () => {
@@ -798,7 +846,8 @@
         if (state.zoomPhotoIndex >= 0) {
           state.stagedPhotos.splice(state.zoomPhotoIndex, 1);
           if (state.stagedPhotos.length === 0) {
-            state.zoomPhotoIndex = -1;
+            closeZoomOverlay(false);
+            return;
           } else if (state.zoomPhotoIndex >= state.stagedPhotos.length) {
             state.zoomPhotoIndex = state.stagedPhotos.length - 1;
           }
@@ -810,10 +859,7 @@
     const confirmCancel = modal.querySelector('#pi-ocr-confirm-cancel');
     const confirmOk = modal.querySelector('#pi-ocr-confirm-ok');
     if (confirmCancel) {
-      confirmCancel.addEventListener('click', () => {
-        state.confirmOpen = false;
-        renderModal();
-      });
+      confirmCancel.addEventListener('click', () => closeConfirmOverlay(false));
     }
     if (confirmOk) {
       confirmOk.addEventListener('click', () => {
@@ -1035,8 +1081,7 @@
         btn.addEventListener('click', () => {
           const idx = Number(btn.getAttribute('data-ocr-zoom'));
           if (!isNaN(idx)) {
-            state.zoomPhotoIndex = idx;
-            renderModal();
+            openZoomAt(idx);
           }
         });
       });
@@ -1056,10 +1101,7 @@
       });
       const submitBtn = modal.querySelector('#pi-ocr-submit-staged');
       if (submitBtn) {
-        submitBtn.addEventListener('click', () => {
-          state.confirmOpen = true;
-          renderModal();
-        });
+        submitBtn.addEventListener('click', () => openConfirmOverlay());
       }
       bindQueueStatusHandlers(modal);
       renderOverlays();
@@ -1276,15 +1318,11 @@
     const overlayRoot = document.getElementById('pi-ocr-overlay-root');
     if (overlayRoot) overlayRoot.innerHTML = '';
 
-    // 버튼(✕/닫기)으로 닫았을 때 추가해 둔 히스토리 1단계 정리 (이후 뒤로가기 정상 동작)
-    if (!fromPopstate && modalHistoryActive) {
-      modalHistoryActive = false;
-      ignoreNextPopstate = true;
-      try {
-        window.history.back();
-      } catch {
-        ignoreNextPopstate = false;
-      }
+    // 버튼(✕/닫기)으로 닫았을 때 쌓아둔 #ocr-* 히스토리를 깔끔하게 정리
+    if (!fromPopstate && historyStackDepth > 0) {
+      popOcrHash(historyStackDepth);
+    } else if (fromPopstate) {
+      historyStackDepth = 0;
     }
   }
 
@@ -1319,8 +1357,8 @@
     };
     const backdrop = document.getElementById('pi-ocr-backdrop');
     backdrop.classList.add('open');
-    if (!wasAlreadyOpen && !modalHistoryActive) {
-      pushModalHistorySentinel();
+    if (!wasAlreadyOpen && historyStackDepth === 0) {
+      pushOcrHash('#ocr-modal');
     }
     renderModal();
     fetchQueueStatus(false);
