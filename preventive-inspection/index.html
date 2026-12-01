@@ -215,6 +215,11 @@
                         <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
                         <span>미입력 일괄 정상</span>
                     </button>
+                    <button type="button" onclick="toggleValueInputMode()" id="inputmode-toggle-btn" title="값 입력 스마트폰 키보드 전환 (숫자패드 / 문자)"
+                        class="px-3 py-2 rounded-xl text-xs font-extrabold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                        <i data-lucide="keyboard" class="w-3.5 h-3.5"></i>
+                        <span id="inputmode-toggle-label">123 숫자패드</span>
+                    </button>
                 </div>
             </div>
         </section>
@@ -304,11 +309,63 @@
         let activePartId = 'turbine';
         let activeSectionTitle = 'ALL';
         let statusFilter = 'all';
+        const VALUE_INPUTMODE_KEY = 'prev_insp_val_inputmode_v1';
+        let valueInputMode = 'decimal'; // 'decimal' (스마트폰 숫자패드) | 'text' (한글·문자 키보드)
         let workingValues = {}; // { [itemKey]: { value: string, note: string } }
         let dirtyKeys = new Set();
         let isDemoMode = false;
 
+        function readValueInputMode() {
+            try {
+                const saved = localStorage.getItem(VALUE_INPUTMODE_KEY);
+                if (saved === 'text' || saved === 'decimal') return saved;
+            } catch {}
+            return 'decimal';
+        }
+
+        function updateInputModeButtonUI() {
+            const btn = document.getElementById('inputmode-toggle-btn');
+            const lbl = document.getElementById('inputmode-toggle-label');
+            if (!btn || !lbl) return;
+            if (valueInputMode === 'decimal') {
+                btn.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 shrink-0 flex items-center gap-1 active:scale-95 transition-all';
+                lbl.textContent = '123 숫자패드';
+            } else {
+                btn.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 shrink-0 flex items-center gap-1 active:scale-95 transition-all';
+                lbl.textContent = '가나다 문자';
+            }
+        }
+
+        function toggleValueInputMode() {
+            valueInputMode = valueInputMode === 'decimal' ? 'text' : 'decimal';
+            try { localStorage.setItem(VALUE_INPUTMODE_KEY, valueInputMode); } catch {}
+            document.querySelectorAll('.val-text-input').forEach(el => {
+                el.setAttribute('inputmode', valueInputMode);
+            });
+            updateInputModeButtonUI();
+            showToast(valueInputMode === 'decimal'
+                ? '값 입력 키보드: 스마트폰 숫자패드(123)로 설정됨'
+                : '값 입력 키보드: 한글·문자(가나다)로 설정됨');
+        }
+
+        function handleValueEnterKey(e, currentIdx) {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const inputs = Array.from(document.querySelectorAll('.val-text-input'));
+            const curEl = document.getElementById(`val-${currentIdx}`);
+            const pos = inputs.indexOf(curEl);
+            if (pos >= 0 && pos + 1 < inputs.length) {
+                const nextEl = inputs[pos + 1];
+                nextEl.focus();
+                nextEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else if (curEl) {
+                curEl.blur();
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
+            valueInputMode = readValueInputMode();
+            updateInputModeButtonUI();
             lucide.createIcons();
             updateLiveClock();
             setInterval(updateLiveClock, 10000);
@@ -1156,10 +1213,14 @@
                     } else {
                         valControl = `
                             <input type="text" id="val-${item._idx}"
+                                inputmode="${valueInputMode}"
+                                enterkeyhint="next"
+                                autocomplete="off"
                                 value="${escapeAttr(cur.value)}"
                                 oninput="updateValue(${item._idx}, this.value, false)"
+                                onkeydown="handleValueEnterKey(event, ${item._idx})"
                                 placeholder="값 입력"
-                                class="sheet-cell-input">`;
+                                class="sheet-cell-input val-text-input">`;
                     }
 
                     rowsHtml += `
@@ -1186,7 +1247,8 @@
                                     ${valControl}
                                 </div>
                                 <div class="p-1.5 md:p-2 flex items-center">
-                                    <input type="text"
+                                    <input type="text" id="note-${item._idx}"
+                                        inputmode="text"
                                         value="${escapeAttr(cur.note)}"
                                         oninput="updateNote(${item._idx}, this.value)"
                                         placeholder="내용 메모"
