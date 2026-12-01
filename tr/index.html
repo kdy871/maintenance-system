@@ -3,7 +3,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <meta name="theme-color" content="#f8fafc">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
     <title>EP Manager (Google Sheets API)</title>
 
     <!-- Tailwind CSS -->
@@ -1341,6 +1348,7 @@
         }
         console.log("Babel script execution finished.");
     </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="ep"></script>
 </body>
 
 </html>

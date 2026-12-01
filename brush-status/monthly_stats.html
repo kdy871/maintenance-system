@@ -3,7 +3,15 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <meta name="theme-color" content="#1e293b">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
+    <title>브러쉬 월별 교체 통계</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
@@ -164,7 +172,7 @@
         .month-col {
             font-weight: 700;
             color: var(--text-dark);
-            font-size: 1, 1rem;
+            font-size: 1.1rem;
             width: 180px;
         }
 
@@ -423,6 +431,7 @@
             });
         }
     </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="brush"></script>
 </body>
 
 </html>

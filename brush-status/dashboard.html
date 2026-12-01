@@ -3,7 +3,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <meta name="theme-color" content="#333333">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
     <title>브러쉬 관리 대시보드</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
@@ -375,6 +382,7 @@
             });
         }
     </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="brush" data-hide-bottom-nav="true"></script>
 </body>
 
 </html>

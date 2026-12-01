@@ -3,7 +3,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
     <title>설비 예방점검 시트</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -224,7 +231,7 @@
     </main>
 
     <!-- 하단 고정 저장 바 -->
-    <div class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 md:px-6 shadow-[0_-8px_20px_-8px_rgba(15,23,42,0.1)]">
+    <div class="op-safe-bottom-bar fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 md:px-6 shadow-[0_-8px_20px_-8px_rgba(15,23,42,0.1)]">
         <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
             <div class="min-w-0">
                 <p class="text-xs md:text-sm font-bold text-slate-800 truncate" id="bottom-summary">점검 대기 중</p>
@@ -1196,6 +1203,7 @@
             return escapeHtml(str).replace(/`/g, '&#96;');
         }
     </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="preventive" data-hide-bottom-nav="true"></script>
 </body>
 
 </html>

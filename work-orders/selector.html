@@ -3,280 +3,662 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>부서 선택 - 작업지시서 시스템</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
+    <title>설비 작업지시서 관리</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;700&family=Pretendard:wght@300;400;600;800&display=swap"
-        rel="stylesheet">
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
         body {
-            font-family: 'Pretendard', 'Outfit', sans-serif;
-            background-color: #f8fafc;
-            background-image:
-                radial-gradient(at 0% 0%, rgba(186, 230, 253, 0.4) 0px, transparent 50%),
-                radial-gradient(at 100% 0%, rgba(187, 247, 208, 0.4) 0px, transparent 50%),
-                radial-gradient(at 100% 100%, rgba(224, 242, 254, 0.4) 0px, transparent 50%),
-                radial-gradient(at 0% 100%, rgba(220, 252, 231, 0.4) 0px, transparent 50%);
-            background-attachment: fixed;
-            color: #1e293b;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
             min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
         }
 
-        .premium-card {
-            background: rgba(255, 255, 255, 0.8);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(255, 255, 255, 0.5);
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
         }
 
-        .premium-card:hover {
-            transform: translateY(-4px);
-            background: rgba(255, 255, 255, 0.95);
-            box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.1);
-            border-color: #3b82f6;
-        }
-
-        .premium-card:active {
-            transform: scale(0.98);
-        }
-
-        .brand-text {
-            background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
         }
     </style>
 </head>
 
-<body class="flex flex-col items-center justify-center p-6 md:p-12">
+<body class="pb-20">
 
-    <div class="max-w-4xl w-full flex flex-col items-center">
-        <!-- Header -->
-        <header class="text-center mb-6 md:mb-12 animate-fade-in">
-            <!-- Logo Main Title (Compact Style) - Link to Dashboard -->
-            <a href="../index.html"
-                class="group inline-flex items-center gap-3 md:gap-5 bg-white/90 backdrop-blur-md px-6 py-4 md:px-10 md:py-6 rounded-full shadow-lg border border-white/50 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer active:scale-95 no-underline relative overflow-visible">
-                <img src="../logo.png" alt="Logo" class="w-10 h-10 md:w-16 md:h-16 object-contain">
-                <div class="flex flex-col items-center leading-none gap-1 md:gap-3">
-                    <span class="text-2xl md:text-5xl font-black text-slate-900 tracking-tighter brand-text">ONE
-                        PLANT</span>
-                    <span
-                        class="text-xs md:text-lg font-bold text-slate-400 uppercase tracking-[0.2em] md:tracking-[0.3em]">전기부
-                        · 작업지시서 관리</span>
+    <!-- 상단 바 (예방점검과 동일 스타일) -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 px-3 py-2.5 md:px-6 shadow-sm">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="../index.html"
+                    class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition-colors">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black text-slate-900 tracking-tight truncate">작업지시서</h1>
+                        <span id="urgent-header-badge"
+                            class="hidden text-[10px] font-extrabold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0"></span>
+                    </div>
+                    <p class="text-[10px] md:text-xs font-semibold text-slate-400 truncate">파트별 실시간 오더 현황 · 항목 클릭 시 시트 바로 입력</p>
                 </div>
-                <!-- Stylish Home Indicator (Floating) -->
-                <div
-                    class="absolute -bottom-1 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1 bg-white shadow-xl rounded-full border border-blue-50 opacity-0 group-hover:opacity-100 group-hover:-bottom-3 transition-all duration-300 whitespace-nowrap">
-                    <i data-lucide="home" class="w-3 h-3 text-blue-500"></i>
-                    <span class="text-[9px] md:text-xs font-bold text-slate-600 uppercase tracking-wider">Main
-                        Dashboard</span>
-                </div>
-            </a>
-        </header>
+            </div>
 
-        <!-- Department Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full max-w-5xl">
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="loadCurrentPart(true)" id="refresh-btn" title="시트 최신 항목 불러오기"
+                    class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors active:scale-95">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refresh-icon"></i>
+                    <span class="hidden sm:inline">시트 새로고침</span>
+                </button>
+                <a href="./total_stats.html"
+                    class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">통합 통계</span>
+                </a>
+                <a id="sheet-origin-link" href="#" target="_blank" rel="noopener noreferrer"
+                    class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-colors">
+                    <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">시트 원본</span>
+                </a>
+            </div>
+        </div>
+    </header>
 
-            <!-- Turbine Electrical (Active) -->
-            <a href="./index.html"
-                class="premium-card p-5 md:p-8 rounded-3xl md:rounded-[2rem] flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 group relative overflow-hidden">
-                <div
-                    class="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 mb-0 md:mb-6 flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                    <i data-lucide="zap" class="w-6 h-6 md:w-8 md:h-8"></i>
-                </div>
-                <div class="flex-1">
-                    <h3
-                        class="text-xl md:text-2xl font-bold text-slate-900 mb-1 md:mb-2 group-hover:text-blue-600 transition-colors">
-                        터빈전기과
-                    </h3>
-                    <p
-                        class="text-slate-500 text-xs md:text-sm leading-relaxed mb-0 md:mb-6 line-clamp-1 md:line-clamp-none">
-                        터빈/발전기 전기 설비 작업지시서 실시간 모니터링</p>
-                </div>
-                <div
-                    class="mt-auto hidden md:flex items-center text-xs font-black text-blue-600 uppercase tracking-wider">
-                    시스템 접속 <i data-lucide="arrow-right"
-                        class="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform"></i>
-                </div>
-                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 md:hidden ml-auto"></i>
-            </a>
+    <main class="max-w-7xl mx-auto px-2.5 md:px-6 mt-3 space-y-3">
 
-            <!-- Boiler Electrical (Active) -->
-            <a href="./boiler.html"
-                class="premium-card p-5 md:p-8 rounded-3xl md:rounded-[2rem] flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 group relative overflow-hidden">
-                <div
-                    class="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-orange-50 flex items-center justify-center text-orange-600 mb-0 md:mb-6 flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                    <i data-lucide="flame" class="w-6 h-6 md:w-8 md:h-8"></i>
-                </div>
-                <div class="flex-1">
-                    <h3
-                        class="text-xl md:text-2xl font-bold text-slate-900 mb-1 md:mb-2 group-hover:text-orange-600 transition-colors">
-                        보일러전기과
-                    </h3>
-                    <p
-                        class="text-slate-500 text-xs md:text-sm leading-relaxed mb-0 md:mb-6 line-clamp-1 md:line-clamp-none">
-                        보일러 전기 설비 작업지시서 실시간 모니터링</p>
-                </div>
-                <div
-                    class="mt-auto hidden md:flex items-center text-xs font-black text-orange-600 uppercase tracking-wider">
-                    시스템 접속 <i data-lucide="arrow-right"
-                        class="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform"></i>
-                </div>
-                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 md:hidden ml-auto"></i>
-            </a>
+        <!-- 상단 컨트롤 패널 (예방점검과 동일 구조) -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
 
-            <!-- Power Equipment (Active) -->
-            <a href="./power.html"
-                class="premium-card p-5 md:p-8 rounded-3xl md:rounded-[2rem] flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 group relative overflow-hidden">
-                <div
-                    class="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 mb-0 md:mb-6 flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                    <i data-lucide="power" class="w-6 h-6 md:w-8 md:h-8"></i>
+            <!-- 1단계: 담당 파트 선택 (5개 과) -->
+            <div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
+                    <span class="text-[10px] font-bold text-slate-400" id="active-dept-label">연동 부서: 터빈전기과</span>
                 </div>
-                <div class="flex-1">
-                    <h3
-                        class="text-xl md:text-2xl font-bold text-slate-900 mb-1 md:mb-2 group-hover:text-blue-600 transition-colors">
-                        전력기기과
-                    </h3>
-                    <p
-                        class="text-slate-500 text-xs md:text-sm leading-relaxed mb-0 md:mb-6 line-clamp-1 md:line-clamp-none">
-                        수변전 설비 및 전력기기 관리 시스템 실시간 모니터링</p>
+                <div id="part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 md:gap-2">
+                    <!-- Dynamic Part Buttons -->
                 </div>
-                <div
-                    class="mt-auto hidden md:flex items-center text-xs font-black text-blue-600 uppercase tracking-wider">
-                    시스템 접속 <i data-lucide="arrow-right"
-                        class="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform"></i>
-                </div>
-                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 md:hidden ml-auto"></i>
-            </a>
+            </div>
 
-            <!-- Electronic Circuits (Active) -->
-            <a href="./electronics.html"
-                class="premium-card p-5 md:p-8 rounded-3xl md:rounded-[2rem] flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 group relative overflow-hidden">
-                <div
-                    class="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-purple-50 flex items-center justify-center text-purple-600 mb-0 md:mb-6 flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                    <i data-lucide="cpu" class="w-6 h-6 md:w-8 md:h-8"></i>
+            <!-- 2단계: 월별 시트 선택 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span id="part-accent-bar" class="w-1.5 h-4 rounded-full bg-blue-600"></span>
+                    <span class="text-xs font-extrabold text-slate-700" id="month-bar-title">터빈전기 · 작업지시서</span>
                 </div>
-                <div class="flex-1">
-                    <h3
-                        class="text-xl md:text-2xl font-bold text-slate-900 mb-1 md:mb-2 group-hover:text-purple-600 transition-colors">
-                        전자회로과
-                    </h3>
-                    <p
-                        class="text-slate-500 text-xs md:text-sm leading-relaxed mb-0 md:mb-6 line-clamp-1 md:line-clamp-none">
-                        제어 설비 및 전자회로 수리 이력 시스템 실시간 모니터링</p>
+                <div id="month-buttons-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    <!-- Dynamic Month Buttons -->
                 </div>
-                <div
-                    class="mt-auto hidden md:flex items-center text-xs font-black text-purple-600 uppercase tracking-wider">
-                    시스템 접속 <i data-lucide="arrow-right"
-                        class="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform"></i>
-                </div>
-                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 md:hidden ml-auto"></i>
-            </a>
+            </div>
 
-            <!-- Desulfurization Electrical (Active) -->
-            <a href="./desulfurization.html"
-                class="premium-card p-5 md:p-8 rounded-3xl md:rounded-[2rem] flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 group relative overflow-hidden">
-                <div
-                    class="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 mb-0 md:mb-6 flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                    <i data-lucide="droplets" class="w-6 h-6 md:w-8 md:h-8"></i>
+            <!-- 요약 지표 + 완료율 진행 바 -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center pt-0.5">
+                <div class="md:col-span-6 flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="setStatusFilter('pending')"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-extrabold hover:bg-amber-100 transition-colors">
+                        <i data-lucide="clock" class="w-3.5 h-3.5 text-amber-600"></i>
+                        <span>미완료 <strong id="stat-pending">0</strong>건</span>
+                    </button>
+                    <button type="button" onclick="setStatusFilter('urgent')"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-700 text-xs font-extrabold hover:bg-rose-100 transition-colors">
+                        <i data-lucide="alert-circle" class="w-3.5 h-3.5 text-rose-600"></i>
+                        <span>긴급 마감 <strong id="stat-urgent">0</strong>건</span>
+                    </button>
+                    <button type="button" onclick="setStatusFilter('completed')"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-extrabold hover:bg-emerald-100 transition-colors">
+                        <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+                        <span>완료 <strong id="stat-completed">0</strong>건</span>
+                    </button>
                 </div>
-                <div class="flex-1">
-                    <h3
-                        class="text-xl md:text-2xl font-bold text-slate-900 mb-1 md:mb-2 group-hover:text-emerald-600 transition-colors">
-                        탈황전기과
-                    </h3>
-                    <p
-                        class="text-slate-500 text-xs md:text-sm leading-relaxed mb-0 md:mb-6 line-clamp-1 md:line-clamp-none">
-                        탈황 환경 설비 작업 현황 시스템 실시간 모니터링</p>
-                </div>
-                <div
-                    class="mt-auto hidden md:flex items-center text-xs font-black text-emerald-600 uppercase tracking-wider">
-                    시스템 접속 <i data-lucide="arrow-right"
-                        class="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform"></i>
-                </div>
-                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 md:hidden ml-auto"></i>
-            </a>
 
-            <!-- Statistics Board (Active) -->
-            <a href="./total_stats.html"
-                class="premium-card p-5 md:p-8 rounded-3xl md:rounded-[2rem] flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 group relative overflow-hidden">
-                <div
-                    class="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 mb-0 md:mb-6 flex-shrink-0 group-hover:scale-110 transition-transform duration-300">
-                    <i data-lucide="bar-chart-3" class="w-6 h-6 md:w-8 md:h-8"></i>
+                <div class="md:col-span-6 flex flex-col justify-center">
+                    <div class="flex items-center justify-between text-[11px] font-bold mb-1">
+                        <span class="text-slate-500 flex items-center gap-1">
+                            <i data-lucide="activity" class="w-3 h-3 text-blue-600"></i>
+                            <span id="progress-label">전체 완료율</span>
+                        </span>
+                        <span id="progress-text" class="text-blue-700">0 / 0 (0%)</span>
+                    </div>
+                    <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div id="progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
                 </div>
-                <div class="flex-1">
-                    <h3
-                        class="text-xl md:text-2xl font-bold text-slate-900 mb-1 md:mb-2 group-hover:text-indigo-600 transition-colors">
-                        통합 통계 현황
-                    </h3>
-                    <p
-                        class="text-slate-500 text-xs md:text-sm leading-relaxed mb-0 md:mb-6 line-clamp-1 md:line-clamp-none">
-                        전 부서 작업량 및 공량(M/H) 실시간 통합 분석</p>
-                </div>
-                <div
-                    class="mt-auto hidden md:flex items-center text-xs font-black text-indigo-600 uppercase tracking-wider">
-                    시스템 접속 <i data-lucide="arrow-right"
-                        class="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform"></i>
-                </div>
-                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 md:hidden ml-auto"></i>
-            </a>
+            </div>
 
+            <!-- 검색 + 빠른 필터 -->
+            <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="search-input" oninput="renderTaskList()"
+                        placeholder="설계자, 작업명, 오더번호 검색..."
+                        class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white">
+                </div>
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    <button type="button" onclick="setStatusFilter('pending')" data-sfilter="pending"
+                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white shrink-0">미완료만</button>
+                    <button type="button" onclick="setStatusFilter('urgent')" data-sfilter="urgent"
+                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">긴급 마감</button>
+                    <button type="button" onclick="setStatusFilter('all')" data-sfilter="all"
+                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">전체 보기</button>
+                    <button type="button" onclick="setStatusFilter('completed')" data-sfilter="completed"
+                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">완료만</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 로딩 / 에러 -->
+        <div id="loading-box" class="hidden bg-white rounded-2xl border border-slate-200 p-10 text-center shadow-sm">
+            <div class="w-9 h-9 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-sm font-bold text-slate-600">구글 시트 작업지시서를 불러오는 중...</p>
         </div>
 
-        <footer class="mt-16 text-center">
-            <p class="text-slate-400 text-xs font-medium uppercase tracking-widest">
-                &copy; 2024 One Plant Corp. Integrated System.
-            </p>
-        </footer>
-    </div>
-
-    <!-- Loading Overlay -->
-    <div id="loading-overlay"
-        class="fixed inset-0 hidden items-center justify-center z-[9999] bg-white/80 backdrop-blur-md transition-opacity duration-300">
-        <div class="flex flex-col items-center">
-            <div class="w-12 h-12 border-4 border-blue-600/20 border-t-blue-600 rounded-full animate-spin mb-4"></div>
-            <p class="text-slate-900 font-bold animate-pulse text-lg tracking-tight">시스템 접속 중...</p>
-            <p class="text-slate-400 text-xs font-medium mt-2">Connecting to Department Board</p>
+        <div id="error-box" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-5 text-center space-y-2">
+            <i data-lucide="alert-triangle" class="w-7 h-7 text-rose-500 mx-auto"></i>
+            <p class="text-xs md:text-sm font-bold text-rose-800" id="error-msg">시트 데이터를 불러오지 못했습니다.</p>
+            <button type="button" onclick="loadCurrentPart(true)"
+                class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">다시 시도</button>
         </div>
+
+        <!-- 작업지시서 리스트 카드 (예방점검 네이비 헤더 + 기존 미완료 리스트 형태) -->
+        <section id="list-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <!-- 네이비 상단 헤더 바 -->
+            <div class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="clipboard-list" class="w-4 h-4 text-blue-400 shrink-0"></i>
+                    <h2 id="list-header-title" class="text-xs md:text-sm font-extrabold truncate">터빈전기 · 전체 미완료 리스트</h2>
+                    <span id="list-count-badge" class="text-[11px] font-black bg-white/15 text-white px-2.5 py-0.5 rounded-full shrink-0">0건</span>
+                </div>
+                <button type="button" onclick="openNewTaskModal()"
+                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <span>새 작업 등록</span>
+                </button>
+            </div>
+
+            <!-- 리스트 본문 -->
+            <div id="task-list" class="divide-y divide-slate-100"></div>
+
+            <!-- 빈 상태 -->
+            <div id="empty-state" class="hidden text-center py-14 px-4 space-y-3">
+                <i data-lucide="inbox" class="w-10 h-10 text-slate-300 mx-auto"></i>
+                <p id="empty-state-msg" class="text-slate-400 font-bold text-sm">표시할 작업지시서가 없습니다.</p>
+                <button type="button" onclick="openNewTaskModal()"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm active:scale-95 transition-all">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <span id="empty-state-btn-label">새 작업 등록하기</span>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 토스트 -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
     </div>
 
     <script>
-        lucide.createIcons();
+        // 5개 과 작업지시서 기존 GAS URL · 시트 URL · 캐시키 100% 호환 유지
+        const PARTS = [
+            {
+                id: 'turbine',
+                label: '터빈전기',
+                fullName: '터빈전기과',
+                icon: 'zap',
+                activeCls: 'bg-blue-600 text-white border-blue-600 shadow-sm',
+                accentBg: 'bg-blue-600',
+                gasUrl: 'https://script.google.com/macros/s/AKfycbxWHz_YXzcB1GK_2nuDrsoj0utHHKzuIOBxOwGb7GEDEf4d29yO5Sghia6H60g9kHDKUA/exec',
+                sheetUrl: 'https://docs.google.com/spreadsheets/d/1Dh4-ZV7K_1PjFZtXGHfFBebwIYeWCdOkffF0O8Pw-MA/edit#gid=0',
+                cacheKey: 'task_data_cache'
+            },
+            {
+                id: 'boiler',
+                label: '보일러전기',
+                fullName: '보일러전기과',
+                icon: 'flame',
+                activeCls: 'bg-orange-500 text-white border-orange-500 shadow-sm',
+                accentBg: 'bg-orange-500',
+                gasUrl: 'https://script.google.com/macros/s/AKfycbztiL9SS1UnMbM00yKfiDLnNkLNjmAGCP1vwDs0mcjUohp9lgDy9NB9z47SvulvIeuGFQ/exec',
+                sheetUrl: 'https://docs.google.com/spreadsheets/d/1TcDO3gBhGU5Ch_iv0MW9iiNY2ctFv2siAihPLu6y_5o/edit?usp=sharing',
+                cacheKey: 'task_data_cache_boiler'
+            },
+            {
+                id: 'power',
+                label: '전력기기',
+                fullName: '전력기기과',
+                icon: 'power',
+                activeCls: 'bg-indigo-600 text-white border-indigo-600 shadow-sm',
+                accentBg: 'bg-indigo-600',
+                gasUrl: 'https://script.google.com/macros/s/AKfycbwJJQj2kHIXFm4yjlV5hTQbNShlZ1lwVYZC37mXHOxnT_W5SHztcUkY9yEv-tNZnana/exec',
+                sheetUrl: 'https://docs.google.com/spreadsheets/d/1EtIYppwVIcPW8zLqhd56bzMXRD4DAjHQtWENs_SCK2Y/edit?usp=sharing',
+                cacheKey: 'task_data_cache_power'
+            },
+            {
+                id: 'electronics',
+                label: '전자회로',
+                fullName: '전자회로과',
+                icon: 'cpu',
+                activeCls: 'bg-purple-600 text-white border-purple-600 shadow-sm',
+                accentBg: 'bg-purple-600',
+                gasUrl: 'https://script.google.com/macros/s/AKfycbwsP64-5IFbT8aqGm8sGqG4xbzJVX8lEhMS23coatKlcTlpgiwlw5xpU5Q1i4cQbCmU/exec',
+                sheetUrl: 'https://docs.google.com/spreadsheets/d/1vSxo3wmohv78hCGhoG_ZXD6j8mCZJzCVEnj9TqTld7I/edit?usp=sharing',
+                cacheKey: 'task_data_cache_electronics'
+            },
+            {
+                id: 'desulfurization',
+                label: '탈황전기',
+                fullName: '탈황전기과',
+                icon: 'droplets',
+                activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm',
+                accentBg: 'bg-emerald-600',
+                gasUrl: 'https://script.google.com/macros/s/AKfycbyPvldzj-jHf2FP3NmyTCPCUV_P6v57FdxBPZEWGaNpfwTIKYfZkKYf13aWJEO0U72CZA/exec',
+                sheetUrl: 'https://docs.google.com/spreadsheets/d/1QLLhWWcSkqX7X1Hihf3gBD08NBqcBHgHT9LY4mWfMME/edit?usp=sharing',
+                cacheKey: 'task_data_cache_desulfurization'
+            }
+        ];
 
-        // Handle navigation with loading overlay
-        function handleNavigation(event) {
-            const link = event.currentTarget;
-            if (link.tagName === 'A' && link.getAttribute('href') && !link.getAttribute('href').startsWith('#')) {
-                event.preventDefault();
-                const url = link.href;
+        let activePartId = 'turbine';
+        let activeMonth = 'ALL';
+        let statusFilter = 'pending'; // 기본: 미완료만
+        let tasksByPart = {}; // { [partId]: Task[] }
 
-                const overlay = document.getElementById('loading-overlay');
-                overlay.classList.remove('hidden');
-                overlay.classList.add('flex');
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
 
-                // Navigate after a short delay for smooth transition
-                setTimeout(() => {
-                    window.location.href = url;
-                }, 300);
+        function getActivePart() {
+            return PARTS.find((p) => p.id === activePartId) || PARTS[0];
+        }
+
+        function isCompletedTask(t) {
+            const s = String(t.status || '');
+            return s.includes('완료') && !s.includes('미완료');
+        }
+
+        function isPendingTask(t) {
+            return String(t.status || '').includes('미완료');
+        }
+
+        function sortTasks(rawTasks) {
+            return [...rawTasks].sort((a, b) => {
+                if (Boolean(a.isUrgent) !== Boolean(b.isUrgent)) return a.isUrgent ? -1 : 1;
+                const aPend = isPendingTask(a);
+                const bPend = isPendingTask(b);
+                if (aPend !== bPend) return aPend ? -1 : 1;
+                if (a.deadline === '기한없음' && b.deadline === '기한없음') return 0;
+                if (a.deadline === '기한없음') return 1;
+                if (b.deadline === '기한없음') return -1;
+                const da = new Date(a.deadline);
+                const db = new Date(b.deadline);
+                return aPend ? da - db : db - da;
+            });
+        }
+
+        function getCachedPendingCount(part) {
+            if (Array.isArray(tasksByPart[part.id])) {
+                return tasksByPart[part.id].filter(isPendingTask).length;
+            }
+            try {
+                const raw = localStorage.getItem(part.cacheKey);
+                if (!raw) return null;
+                const arr = JSON.parse(raw);
+                if (!Array.isArray(arr)) return null;
+                return arr.filter(isPendingTask).length;
+            } catch {
+                return null;
             }
         }
 
-        // Attach to all premium cards that are links
-        document.querySelectorAll('a.premium-card').forEach(link => {
-            link.addEventListener('click', handleNavigation);
-        });
+        function renderPartButtons() {
+            const bar = document.getElementById('part-buttons-bar');
+            bar.innerHTML = PARTS.map((p) => {
+                const isSelected = p.id === activePartId;
+                const pendCount = getCachedPendingCount(p);
+                const badgeHtml = pendCount !== null
+                    ? `<span class="text-[10px] font-black px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-white/20 text-white' : (pendCount > 0 ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-400')}">${pendCount}</span>`
+                    : '';
+                return `
+                    <button type="button" onclick="selectPart('${p.id}')"
+                        class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border text-xs md:text-sm font-extrabold transition-all active:scale-95 ${isSelected
+                            ? p.activeCls
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'}">
+                        <i data-lucide="${p.icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                        <span class="truncate">${escapeHtml(p.label)}</span>
+                        ${badgeHtml}
+                    </button>`;
+            }).join('');
 
-        // Hide overlay on page show (for back button support)
-        window.onpageshow = function (event) {
-            if (event.persisted) {
-                document.getElementById('loading-overlay').classList.add('hidden');
-                document.getElementById('loading-overlay').classList.remove('flex');
+            const part = getActivePart();
+            document.getElementById('active-dept-label').textContent = `연동 부서: ${part.fullName}`;
+            document.getElementById('month-bar-title').textContent = `${part.label} · 작업지시서`;
+            document.getElementById('part-accent-bar').className = `w-1.5 h-4 rounded-full ${part.accentBg}`;
+            document.getElementById('progress-bar').className = `h-full ${part.accentBg} rounded-full transition-all duration-300`;
+            document.getElementById('sheet-origin-link').href = part.sheetUrl;
+            lucide.createIcons();
+        }
+
+        const FIXED_MONTHS = ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'];
+
+        function renderMonthButtons() {
+            const tasks = tasksByPart[activePartId] || [];
+            const extraMonths = new Set();
+            const pendingByMonth = {};
+            const totalByMonth = {};
+
+            tasks.forEach((t) => {
+                if (!t.sheet) return;
+                const m = String(t.sheet).trim();
+                totalByMonth[m] = (totalByMonth[m] || 0) + 1;
+                if (isPendingTask(t)) pendingByMonth[m] = (pendingByMonth[m] || 0) + 1;
+                if (!FIXED_MONTHS.includes(m)) extraMonths.add(m);
+            });
+
+            const allMonths = FIXED_MONTHS.concat(Array.from(extraMonths).sort((a, b) => a.localeCompare(b, 'ko')));
+            const bar = document.getElementById('month-buttons-bar');
+            const btns = [{ key: 'ALL', label: '전체' }].concat(allMonths.map((m) => ({ key: m, label: m })));
+
+            bar.innerHTML = btns.map((b) => {
+                const isActive = b.key === activeMonth;
+                const pend = b.key === 'ALL' ? 0 : (pendingByMonth[b.key] || 0);
+                const hasAny = b.key === 'ALL' || (totalByMonth[b.key] || 0) > 0;
+                const dotHtml = pend > 0
+                    ? `<span class="ml-1 inline-block w-1.5 h-1.5 rounded-full ${isActive ? 'bg-amber-300' : 'bg-amber-500'}"></span>`
+                    : '';
+                return `
+                    <button type="button" onclick="selectMonth('${escapeHtml(b.key)}')"
+                        class="px-2.5 py-1.5 rounded-lg text-xs font-extrabold border shrink-0 transition-all active:scale-95 flex items-center ${isActive
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : (hasAny
+                                ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                : 'bg-white/70 text-slate-400 border-slate-200/70 hover:bg-white hover:text-slate-600')}">
+                        <span>${escapeHtml(b.label)}</span>${dotHtml}
+                    </button>`;
+            }).join('');
+        }
+
+        function openNewTaskModal() {
+            const part = getActivePart();
+            const targetSheet = activeMonth !== 'ALL' ? activeMonth : `${new Date().getMonth() + 1}월`;
+            if (typeof openWorkOrderNewRowEditor === 'function') {
+                openWorkOrderNewRowEditor({
+                    gasUrl: part.gasUrl,
+                    spreadsheetUrl: part.sheetUrl,
+                    deptLabel: part.fullName,
+                    targetSheet: targetSheet,
+                    onSaved: (savedSheet) => {
+                        if (savedSheet && activeMonth !== 'ALL') activeMonth = savedSheet;
+                        loadCurrentPart(true);
+                    }
+                });
             }
-        };
+        }
+
+        function selectPart(partId) {
+            if (activePartId === partId) return;
+            activePartId = partId;
+            activeMonth = 'ALL';
+            try { localStorage.setItem('wo_last_selected_part', partId); } catch {}
+            renderPartButtons();
+            loadCurrentPart(false);
+        }
+
+        function selectMonth(monthKey) {
+            activeMonth = monthKey;
+            renderMonthButtons();
+            renderTaskList();
+        }
+
+        function setStatusFilter(filter) {
+            statusFilter = filter;
+            document.querySelectorAll('.status-filter-btn').forEach((btn) => {
+                const isMatch = btn.getAttribute('data-sfilter') === filter;
+                if (isMatch) {
+                    btn.className = `status-filter-btn px-3 py-2 rounded-xl text-xs font-bold shrink-0 ${filter === 'urgent' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`;
+                } else {
+                    btn.className = 'status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0';
+                }
+            });
+            renderTaskList();
+        }
+
+        function renderTaskList() {
+            const part = getActivePart();
+            const allTasks = tasksByPart[activePartId] || [];
+            const monthScoped = activeMonth === 'ALL'
+                ? allTasks
+                : allTasks.filter((t) => String(t.sheet || '').trim() === activeMonth);
+
+            // 통계 & 진행률 업데이트
+            const totalCount = monthScoped.length;
+            const pendingTasks = monthScoped.filter(isPendingTask);
+            const urgentTasks = pendingTasks.filter((t) => t.isUrgent);
+            const completedTasks = monthScoped.filter(isCompletedTask);
+            const rate = totalCount > 0 ? Math.round((completedTasks.length / totalCount) * 100) : 0;
+
+            document.getElementById('stat-pending').textContent = pendingTasks.length.toLocaleString();
+            document.getElementById('stat-urgent').textContent = urgentTasks.length.toLocaleString();
+            document.getElementById('stat-completed').textContent = completedTasks.length.toLocaleString();
+            document.getElementById('progress-label').textContent = `${activeMonth === 'ALL' ? '전체' : activeMonth} 완료율`;
+            document.getElementById('progress-text').textContent = `${completedTasks.length} / ${totalCount} (${rate}%)`;
+            document.getElementById('progress-bar').style.width = `${rate}%`;
+
+            const urgentBadge = document.getElementById('urgent-header-badge');
+            if (urgentTasks.length > 0) {
+                urgentBadge.textContent = `긴급 ${urgentTasks.length}건`;
+                urgentBadge.classList.remove('hidden');
+            } else {
+                urgentBadge.classList.add('hidden');
+            }
+
+            // 필터 + 검색 적용
+            const query = (document.getElementById('search-input').value || '').trim().toLowerCase();
+            let filtered = monthScoped;
+            if (statusFilter === 'pending') filtered = pendingTasks;
+            else if (statusFilter === 'urgent') filtered = urgentTasks;
+            else if (statusFilter === 'completed') filtered = completedTasks;
+
+            if (query) {
+                filtered = filtered.filter((t) =>
+                    [t.title, t.designer, t.orderNo, t.sheet, t.status]
+                        .some((v) => String(v ?? '').toLowerCase().includes(query))
+                );
+            }
+
+            const filterLabelMap = {
+                pending: '미완료 리스트',
+                urgent: '긴급 마감 리스트',
+                completed: '완료 리스트',
+                all: '전체 리스트'
+            };
+            document.getElementById('list-header-title').textContent =
+                `${part.label} · ${activeMonth === 'ALL' ? '전체' : activeMonth} ${filterLabelMap[statusFilter]}`;
+            document.getElementById('list-count-badge').textContent = `${filtered.length}건`;
+
+            const listEl = document.getElementById('task-list');
+            const emptyEl = document.getElementById('empty-state');
+            const emptyMsg = document.getElementById('empty-state-msg');
+            const emptyBtnLabel = document.getElementById('empty-state-btn-label');
+            listEl.innerHTML = '';
+            emptyEl.classList.toggle('hidden', filtered.length > 0);
+            if (filtered.length === 0) {
+                const scopeLabel = activeMonth === 'ALL' ? `${new Date().getMonth() + 1}월` : activeMonth;
+                emptyMsg.textContent = activeMonth === 'ALL'
+                    ? '표시할 작업지시서가 없습니다.'
+                    : `${activeMonth}에 표시할 작업지시서가 없습니다.`;
+                emptyBtnLabel.textContent = `${scopeLabel} 새 작업 등록하기`;
+            }
+
+            filtered.forEach((task) => {
+                const isComp = isCompletedTask(task);
+                const row = document.createElement('div');
+                row.className = `px-4 py-3.5 md:px-5 md:py-4 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4 cursor-pointer transition-colors hover:bg-blue-50/40 active:bg-blue-50/70 ${isComp ? 'bg-slate-50/50 opacity-75' : (task.isUrgent ? 'bg-rose-50/25' : 'bg-white')}`;
+                row.title = '클릭하여 시트 내용 입력 / 수정';
+                row.addEventListener('click', () => {
+                    if (typeof openWorkOrderRowEditor === 'function') {
+                        openWorkOrderRowEditor(task, {
+                            gasUrl: part.gasUrl,
+                            spreadsheetUrl: part.sheetUrl,
+                            onSaved: () => loadCurrentPart(true)
+                        });
+                    }
+                });
+
+                const dDayBadge = (!isComp && task.isUrgent)
+                    ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 shrink-0">D-${task.daysLeft === 0 ? 'DAY' : task.daysLeft}</span>`
+                    : '';
+
+                row.innerHTML = `
+                    <div class="flex-1 flex flex-col md:flex-row md:items-center gap-2 md:gap-4 min-w-0">
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-extrabold text-slate-600">${escapeHtml(task.sheet || '-')}</span>
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${isComp ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100/80 text-amber-800'}">#${escapeHtml(task.status || '미지정')}</span>
+                            ${dDayBadge}
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-[10px] font-bold text-slate-400">오더: ${escapeHtml(task.orderNo || '-')}</p>
+                            <h3 class="font-bold text-slate-900 text-sm md:text-[15px] truncate">${escapeHtml(task.title)}</h3>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between md:justify-end gap-4 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
+                        <div class="flex items-center gap-4 text-slate-600 text-xs font-bold">
+                            <div class="flex items-center gap-1.5"><i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i><span>${escapeHtml(task.designer || '미지정')}</span></div>
+                            <div class="flex items-center gap-1.5 min-w-[90px]"><i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i><span class="${!isComp && task.isUrgent ? 'text-rose-600 font-extrabold' : ''}">${escapeHtml(task.deadline || '기한없음')}</span></div>
+                        </div>
+                        <span class="inline-flex items-center gap-0.5 text-[11px] font-extrabold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg shrink-0">
+                            입력 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                        </span>
+                    </div>
+                `;
+                listEl.appendChild(row);
+            });
+
+            lucide.createIcons();
+        }
+
+        async function loadCurrentPart(forceRefresh) {
+            const part = getActivePart();
+            const loadingBox = document.getElementById('loading-box');
+            const errorBox = document.getElementById('error-box');
+            const listCard = document.getElementById('list-card');
+            const refreshIcon = document.getElementById('refresh-icon');
+
+            errorBox.classList.add('hidden');
+            refreshIcon.classList.add('animate-spin');
+
+            // 1. 로컬 캐시 즉시 표시 (기존 캐시 키 100% 공유)
+            let hasCached = false;
+            try {
+                const cachedRaw = localStorage.getItem(part.cacheKey);
+                if (cachedRaw) {
+                    const parsed = JSON.parse(cachedRaw);
+                    if (Array.isArray(parsed)) {
+                        tasksByPart[part.id] = sortTasks(parsed);
+                        hasCached = true;
+                        renderPartButtons();
+                        renderMonthButtons();
+                        renderTaskList();
+                        loadingBox.classList.add('hidden');
+                        listCard.classList.remove('hidden');
+                    }
+                }
+            } catch (e) {
+                console.warn('Cache parse error:', e);
+            }
+
+            if (!hasCached || forceRefresh) {
+                if (!hasCached) {
+                    loadingBox.classList.remove('hidden');
+                    listCard.classList.add('hidden');
+                }
+            }
+
+            // 2. 구글 시트 최신 데이터 동기화
+            try {
+                const res = await fetch(`${part.gasUrl}?_t=${Date.now()}`, {
+                    method: 'GET',
+                    redirect: 'follow',
+                    cache: 'no-cache'
+                });
+                if (!res.ok) throw new Error(`HTTP 오류 (${res.status})`);
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+
+                const sorted = sortTasks(data.tasks || []);
+                tasksByPart[part.id] = sorted;
+                localStorage.setItem(part.cacheKey, JSON.stringify(sorted));
+
+                // 요청 사이에 사용자가 다른 파트로 바꿨을 수 있으므로 현재 파트일 때만 UI 갱신
+                if (activePartId === part.id) {
+                    renderPartButtons();
+                    renderMonthButtons();
+                    renderTaskList();
+                    listCard.classList.remove('hidden');
+                    if (forceRefresh) showToast(`[${part.fullName}] 최신 작업지시서를 불러왔습니다.`);
+                } else {
+                    renderPartButtons();
+                }
+            } catch (err) {
+                console.error('Work order fetch failed:', err);
+                if (activePartId === part.id && !hasCached) {
+                    errorBox.classList.remove('hidden');
+                    listCard.classList.add('hidden');
+                    document.getElementById('error-msg').textContent = `데이터를 불러오지 못했습니다: ${err.message}`;
+                }
+            } finally {
+                if (activePartId === part.id) {
+                    loadingBox.classList.add('hidden');
+                }
+                refreshIcon.classList.remove('animate-spin');
+            }
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'pointer-events-none');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'pointer-events-none');
+                el.classList.remove('opacity-100');
+            }, 2800);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const deptParam = params.get('dept');
+            const savedPart = localStorage.getItem('wo_last_selected_part');
+            if (deptParam && PARTS.some((p) => p.id === deptParam)) {
+                activePartId = deptParam;
+            } else if (savedPart && PARTS.some((p) => p.id === savedPart)) {
+                activePartId = savedPart;
+            }
+            lucide.createIcons();
+            renderPartButtons();
+            setStatusFilter('pending');
+            loadCurrentPart(false);
+        });
     </script>
+    <script src="./row-editor.js"></script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>
 
 </html>

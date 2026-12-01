@@ -1,0 +1,64 @@
+{
+  "name": "ONE PLANT 설비 통합 관리",
+  "short_name": "ONE PLANT",
+  "description": "발전소 설비 작업지시서, 예방점검, 브러쉬, Soot Blower, EP 설비 통합 관리 웹앱",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafc",
+  "theme_color": "#f8fafc",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icons/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "작업지시서",
+      "short_name": "지시서",
+      "url": "./work-orders/selector.html",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "예방점검",
+      "short_name": "예방점검",
+      "url": "./preventive-inspection/index.html",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "브러쉬 현황",
+      "short_name": "브러쉬",
+      "url": "./brush-status/inspector.html",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "EP 설비 관리",
+      "short_name": "EP 설비",
+      "url": "./tr/index.html",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
