@@ -10,6 +10,60 @@
   const MAX_STAGED_PHOTOS = 15;
 
   let photoUidSeq = 1;
+  let modalHistoryActive = false;
+  let ignoreNextPopstate = false;
+
+  function pushModalHistorySentinel() {
+    try {
+      window.history.pushState({ piOcrModal: true }, '', window.location.href);
+      modalHistoryActive = true;
+    } catch {}
+  }
+
+  function handleWindowPopstate() {
+    if (ignoreNextPopstate) {
+      ignoreNextPopstate = false;
+      return;
+    }
+    if (!state.open) {
+      modalHistoryActive = false;
+      return;
+    }
+
+    // 1. 확대 사진 창이 열려 있으면 확대 창만 닫고 팝업 유지
+    if (state.zoomPhotoIndex >= 0) {
+      state.zoomPhotoIndex = -1;
+      pushModalHistorySentinel();
+      renderModal();
+      return;
+    }
+
+    // 2. 최종 업로드 확인 창이 열려 있으면 확인 창만 닫고 팝업 유지
+    if (state.confirmOpen) {
+      state.confirmOpen = false;
+      pushModalHistorySentinel();
+      renderModal();
+      return;
+    }
+
+    // 3. 업로드/분석 진행 중에는 실수 뒤로가기 차단
+    if (state.step === 'loading') {
+      pushModalHistorySentinel();
+      return;
+    }
+
+    // 4. 아직 올리지 않은 사진이 있으면 실수 이탈 확인
+    if (state.step === 'select' && state.stagedPhotos.length > 0) {
+      if (!confirm(`아직 올리지 않은 사진 ${state.stagedPhotos.length}장이 있습니다. 창을 닫을까요?`)) {
+        pushModalHistorySentinel();
+        return;
+      }
+    }
+
+    // 5. 사진 자동입력 팝업만 닫고 예방점검 화면에 그대로 머무름
+    modalHistoryActive = false;
+    closeModal({ fromPopstate: true });
+  }
 
   let state = {
     open: false,
@@ -172,6 +226,8 @@
       }
       tryCloseModal();
     });
+
+    window.addEventListener('popstate', handleWindowPopstate);
   }
 
   function compressImageToBase64(file, maxDim = 1600, quality = 0.86) {
@@ -1210,7 +1266,8 @@
     closeModal();
   }
 
-  function closeModal() {
+  function closeModal(opts) {
+    const fromPopstate = Boolean(opts && opts.fromPopstate === true);
     state.open = false;
     state.confirmOpen = false;
     state.zoomPhotoIndex = -1;
@@ -1218,10 +1275,22 @@
     if (backdrop) backdrop.classList.remove('open');
     const overlayRoot = document.getElementById('pi-ocr-overlay-root');
     if (overlayRoot) overlayRoot.innerHTML = '';
+
+    // 버튼(✕/닫기)으로 닫았을 때 추가해 둔 히스토리 1단계 정리 (이후 뒤로가기 정상 동작)
+    if (!fromPopstate && modalHistoryActive) {
+      modalHistoryActive = false;
+      ignoreNextPopstate = true;
+      try {
+        window.history.back();
+      } catch {
+        ignoreNextPopstate = false;
+      }
+    }
   }
 
   function openPreventivePhotoOcr(ctx) {
     ensureDOM();
+    const wasAlreadyOpen = state.open;
     state = {
       open: true,
       mode: readPreferredMode(),
@@ -1250,6 +1319,9 @@
     };
     const backdrop = document.getElementById('pi-ocr-backdrop');
     backdrop.classList.add('open');
+    if (!wasAlreadyOpen && !modalHistoryActive) {
+      pushModalHistorySentinel();
+    }
     renderModal();
     fetchQueueStatus(false);
   }
