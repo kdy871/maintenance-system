@@ -201,6 +201,11 @@
                         class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">미입력만</button>
                     <button type="button" onclick="setStatusFilter('issue')" data-sfilter="issue"
                         class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">주의/이상</button>
+                    <button type="button" onclick="openPhotoOcrModal()"
+                        class="px-3 py-2 rounded-xl text-xs font-extrabold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                        <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                        <span>사진 자동입력</span>
+                    </button>
                     <button type="button" onclick="fillVisibleDropdownDefaults()"
                         class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 shrink-0 flex items-center gap-1 active:scale-95">
                         <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
@@ -1025,6 +1030,42 @@
             }
         }
 
+        function openPhotoOcrModal() {
+            if (isDemoMode) {
+                showToast('구글 Apps Script 연동 후 사진 자동입력을 사용할 수 있습니다.');
+                return;
+            }
+            if (!sheetData.items || sheetData.items.length === 0) {
+                showToast('먼저 시트 점검 항목을 불러와 주세요.');
+                return;
+            }
+            if (typeof openPreventivePhotoOcr === 'function') {
+                openPreventivePhotoOcr({
+                    gasUrl: GAS_WEB_APP_URL,
+                    activeSheet: sheetData.activeSheet,
+                    activeSectionTitle: activeSectionTitle,
+                    items: sheetData.items,
+                    workingValues: workingValues,
+                    onApply: (matchedEntries) => {
+                        let appliedCount = 0;
+                        matchedEntries.forEach(entry => {
+                            if (!workingValues[entry.key]) {
+                                workingValues[entry.key] = { value: '', note: '' };
+                            }
+                            workingValues[entry.key].value = entry.value;
+                            markDirtyState(entry.key);
+                            appliedCount++;
+                        });
+                        if (appliedCount > 0) {
+                            persistDraft();
+                            renderSheetTable();
+                            showToast(`사진에서 ${appliedCount}개 항목을 자동 입력했습니다! 확인 후 [시트에 저장]을 눌러주세요.`);
+                        }
+                    }
+                });
+            }
+        }
+
         function fillVisibleDropdownDefaults() {
             const visible = getVisibleItems();
             let count = 0;
@@ -1203,6 +1244,7 @@
             return escapeHtml(str).replace(/`/g, '&#96;');
         }
     </script>
+    <script src="./photo-ocr.js"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="preventive" data-hide-bottom-nav="true"></script>
 </body>
 

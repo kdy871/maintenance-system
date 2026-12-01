@@ -50,13 +50,23 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  const bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+  let payload = {};
+  try {
+    payload = JSON.parse(bodyText);
+  } catch (parseErr) {
+    return jsonResponse({ success: false, error: '요청 JSON 파싱 오류: ' + parseErr.toString() });
+  }
+
+  // [신규] 제어실 모니터 사진 AI 자동 인식 (시트 쓰기 없음 -> Lock 없이 즉시 처리)
+  if (payload && payload.action === 'ocrFill') {
+    return handleOcrFill(payload);
+  }
+
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
 
   try {
-    const bodyText = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
-    const payload = JSON.parse(bodyText);
-
     const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     const sheetName = payload.sheetName ? String(payload.sheetName) : '';
     const sheet = (sheetName && ss.getSheetByName(sheetName)) || ss.getSheets()[0];
@@ -532,4 +542,176 @@ function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * [신규] 제어실 모니터 사진 -> Gemini Vision으로 숫자/상태 추출 후 점검표 항목 자동 매칭
+ * - API 키 설정: Apps Script 좌측 [프로젝트 설정(톱니바퀴)] -> [스크립트 속성] -> 속성 추가:
+ *   속성 이름: GEMINI_API_KEY / 값: Google AI Studio에서 발급한 API 키
+ * - (선택) 모델 변경 필요 시 스크립트 속성 GEMINI_MODEL 에 모델명 입력 (기본: gemini-2.5-flash)
+ */
+function handleOcrFill(payload) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+    if (!apiKey) {
+      return jsonResponse({
+        success: false,
+        needApiKey: true,
+        error: 'Apps Script 프로젝트 설정(스크립트 속성)에 GEMINI_API_KEY가 등록되어 있지 않습니다.'
+      });
+    }
+
+    const imageBase64 = String(payload.imageBase64 || '').trim();
+    const mimeType = String(payload.mimeType || 'image/jpeg').trim();
+    const targetItems = Array.isArray(payload.items) ? payload.items : [];
+    const stoppedPolicy = String(payload.stoppedPolicy || 'numbers'); // 'numbers' | 'skip' | 'label'
+
+    if (!imageBase64) {
+      return jsonResponse({ success: false, error: '전송된 사진 데이터가 비어 있습니다.' });
+    }
+    if (targetItems.length === 0) {
+      return jsonResponse({ success: false, error: '매칭할 점검표 항목이 없습니다.' });
+    }
+
+    // 토큰 절약 & 정확도 향상을 위해 항목 리스트를 간결한 표 형식으로 정리 (최대 250항목)
+    const limitedItems = targetItems.slice(0, 250);
+    const validKeySet = {};
+    const itemLines = limitedItems.map(function (it, idx) {
+      validKeySet[it.key] = true;
+      const metaStr = Array.isArray(it.meta) ? it.meta.filter(Boolean).join(' | ') : (it.label || '');
+      const optStr = Array.isArray(it.options) && it.options.length > 0 ? (' [선택지: ' + it.options.join('/') + ']') : '';
+      return (idx + 1) + '. key="' + it.key + '" | 블록="' + (it.blockTitle || '') + '" | 항목="' + metaStr + '"' + optStr;
+    }).join('\n');
+
+    let stoppedRule = '정지 중(0 rpm 등)인 설비라도 모니터에 숫자가 표시되어 있으면 그 숫자를 그대로 입력합니다.';
+    if (stoppedPolicy === 'skip') {
+      stoppedRule = '정지 중(0 rpm 또는 전류 1A 미만 정지 상태)인 설비는 matches 배열에 포함하지 말고, 현재 운전 중인 설비만 매칭하세요.';
+    } else if (stoppedPolicy === 'label') {
+      stoppedRule = '정지 중(0 rpm 또는 전류 1A 미만 정지 상태)인 설비의 점검값은 "정지"로 입력하세요 (단, 선택지가 있으면 그중 가장 유사한 값 선택).';
+    }
+
+    const promptText = [
+      '당신은 발전소 전기설비 예방점검 전문가입니다. 첨부된 제어실(DCS/HMI) 모니터 사진에서 수치와 상태를 정확히 읽어 아래 [점검표 항목 목록]의 key와 1:1로 매칭하세요.',
+      '',
+      '[엄격한 매칭 규칙]',
+      '1. 호기(Unit) 일치 필수: 사진에 "#3 UNIT" / "3호기"가 보이면 반드시 3호기 항목에만 매칭하고, 1/2/4호기 항목에는 절대 매칭하지 마세요.',
+      '2. 설비명·세부채널 1:1 매칭: 예) SLP A/B/C/D, WIND TEMP U/V/W, TOP/BTM BRG TEMP, VIB X/Y, 전류(amp) 등 각 행의 기기명과 세부 항목명이 정확히 일치하는 항목만 매칭하세요.',
+      '3. 단위는 빼고 순수 숫자(예: "37.7", "170.7", "89")만 value에 넣으세요. 소수점과 음수(-)를 정확히 읽으세요.',
+      '4. 점검표에 U/V/W 또는 X/Y가 하나로 합쳐진 단일 행만 있을 경우, 해당 채널들 중 최고값(MAX) 숫자를 value에 넣고 sourceLabel에 전체 값을 적어주세요. 반대로 U, V, W가 각각 별도 행이면 반드시 각 상(phase) 값을 개별 매칭하세요.',
+      '5. 정지 설비 규칙: ' + stoppedRule,
+      '6. 사진에서 확인되지 않거나 불확실한 항목은 절대 추측하지 말고 matches에서 제외하세요.',
+      '7. key 값은 반드시 아래 목록에 있는 문자열 그대로 정확히 복사해 반환하세요.',
+      '',
+      '[출력 JSON 형식 - 반드시 이 JSON 객체만 출력]',
+      '{',
+      '  "detectedTitle": "사진 상단의 호기/시스템명 (예: 3호기 P3300 SEA WATER LIFT PUMP SYSTEM)",',
+      '  "detectedTime": "사진에 표시된 시각 (없으면 빈 문자열)",',
+      '  "summary": "인식 요약 한 줄",',
+      '  "matches": [',
+      '    { "key": "목록의 정확한 key", "value": "추출된 값", "sourceLabel": "모니터의 원래 항목명과 값 (예: SLP D WIND TEMP U = 37.7℃)", "confidence": "high 또는 medium" }',
+      '  ]',
+      '}',
+      '',
+      '[점검표 항목 목록]',
+      itemLines
+    ].join('\n');
+
+    const modelName = String(props.getProperty('GEMINI_MODEL') || 'gemini-2.5-flash').trim();
+    const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(apiKey);
+
+    const requestBody = {
+      contents: [
+        {
+          parts: [
+            { text: promptText },
+            {
+              inline_data: {
+                mime_type: mimeType,
+                data: imageBase64
+              }
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json'
+      }
+    };
+
+    const httpRes = UrlFetchApp.fetch(apiUrl, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(requestBody),
+      muteHttpExceptions: true
+    });
+
+    const statusCode = httpRes.getResponseCode();
+    const resText = httpRes.getContentText();
+
+    if (statusCode < 200 || statusCode >= 300) {
+      let errDetail = resText;
+      try {
+        const parsedErr = JSON.parse(resText);
+        if (parsedErr && parsedErr.error && parsedErr.error.message) {
+          errDetail = parsedErr.error.message;
+        }
+      } catch (e) {}
+      return jsonResponse({
+        success: false,
+        error: 'Gemini API 오류 (HTTP ' + statusCode + '): ' + errDetail
+      });
+    }
+
+    const geminiJson = JSON.parse(resText);
+    const rawText = geminiJson &&
+      geminiJson.candidates &&
+      geminiJson.candidates[0] &&
+      geminiJson.candidates[0].content &&
+      geminiJson.candidates[0].content.parts &&
+      geminiJson.candidates[0].content.parts[0] &&
+      geminiJson.candidates[0].content.parts[0].text
+      ? String(geminiJson.candidates[0].content.parts[0].text).trim()
+      : '';
+
+    if (!rawText) {
+      return jsonResponse({ success: false, error: 'AI 응답에서 인식 결과를 읽지 못했습니다.' });
+    }
+
+    // 혹시 코드블록(```json ... ```)이 섞여 들어온 경우 정리
+    const cleanedJsonText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleanedJsonText);
+
+    const rawMatches = Array.isArray(parsed.matches) ? parsed.matches : [];
+    const safeMatches = [];
+    const seenKey = {};
+    for (let i = 0; i < rawMatches.length; i++) {
+      const m = rawMatches[i];
+      if (!m || !m.key || !validKeySet[m.key] || seenKey[m.key]) continue;
+      const val = String(m.value === undefined || m.value === null ? '' : m.value).trim();
+      if (val === '') continue;
+      seenKey[m.key] = true;
+      safeMatches.push({
+        key: m.key,
+        value: val,
+        sourceLabel: String(m.sourceLabel || '').trim(),
+        confidence: String(m.confidence || 'high')
+      });
+    }
+
+    return jsonResponse({
+      success: true,
+      model: modelName,
+      detectedTitle: String(parsed.detectedTitle || ''),
+      detectedTime: String(parsed.detectedTime || ''),
+      summary: String(parsed.summary || ('총 ' + safeMatches.length + '개 항목을 인식했습니다.')),
+      matches: safeMatches
+    });
+  } catch (err) {
+    return jsonResponse({
+      success: false,
+      error: '사진 인식 처리 중 오류: ' + err.toString()
+    });
+  }
 }
