@@ -12,12 +12,19 @@
  */
 
 const WEBAPP_SPREADSHEET_ID = '1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8';
+const OCR_QUEUE_SHEET_NAME = 'OCR_대기열';
+const OCR_CHUNK_SIZE = 45000;
 
 function doGet(e) {
   try {
+    const action = e && e.parameter && e.parameter.action ? String(e.parameter.action) : '';
+    if (action === 'ocrQueueStatus') {
+      return handleGetOcrQueueStatus();
+    }
+
     const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const sheets = ss.getSheets().filter(function (s) {
-      return !s.isSheetHidden() && s.getName() !== '점검이력_DB';
+      return !s.isSheetHidden() && s.getName() !== '점검이력_DB' && s.getName() !== OCR_QUEUE_SHEET_NAME;
     });
 
     if (sheets.length === 0) {
@@ -61,6 +68,17 @@ function doPost(e) {
   // [신규] 제어실 모니터 사진 AI 자동 인식 (시트 쓰기 없음 -> Lock 없이 즉시 처리)
   if (payload && payload.action === 'ocrFill') {
     return handleOcrFill(payload);
+  }
+
+  // [신규] 사진 백그라운드 자동입력 대기열 등록 (드라이브 없이 숨김 시트 분할 임시저장 -> 1~2초 내 응답)
+  if (payload && payload.action === 'enqueueOcrPhoto') {
+    return handleEnqueueOcrPhoto(payload);
+  }
+
+  // [신규] 대기열 수동 즉시 실행 (테스트 또는 빠른 확인용)
+  if (payload && payload.action === 'runOcrQueueNow') {
+    processOcrQueue();
+    return handleGetOcrQueueStatus();
   }
 
   const lock = LockService.getScriptLock();
@@ -551,27 +569,36 @@ function jsonResponse(obj) {
  * - (선택) 모델 변경 필요 시 스크립트 속성 GEMINI_MODEL 에 모델명 입력 (기본: gemini-2.5-flash)
  */
 function handleOcrFill(payload) {
+  const res = runGeminiOcrCore_(
+    String(payload.imageBase64 || '').trim(),
+    String(payload.mimeType || 'image/jpeg').trim(),
+    Array.isArray(payload.items) ? payload.items : [],
+    String(payload.stoppedPolicy || 'numbers')
+  );
+  return jsonResponse(res);
+}
+
+/**
+ * [공통 엔진] 제어실 모니터 사진 -> Gemini Vision 인식 및 항목 매칭 (즉시 모드 / 백그라운드 대기열 공용)
+ */
+function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
   try {
     const props = PropertiesService.getScriptProperties();
     const apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
     if (!apiKey) {
-      return jsonResponse({
+      return {
         success: false,
         needApiKey: true,
+        retryable: false,
         error: 'Apps Script 프로젝트 설정(스크립트 속성)에 GEMINI_API_KEY가 등록되어 있지 않습니다.'
-      });
+      };
     }
-
-    const imageBase64 = String(payload.imageBase64 || '').trim();
-    const mimeType = String(payload.mimeType || 'image/jpeg').trim();
-    const targetItems = Array.isArray(payload.items) ? payload.items : [];
-    const stoppedPolicy = String(payload.stoppedPolicy || 'numbers'); // 'numbers' | 'skip' | 'label'
 
     if (!imageBase64) {
-      return jsonResponse({ success: false, error: '전송된 사진 데이터가 비어 있습니다.' });
+      return { success: false, retryable: false, error: '전송된 사진 데이터가 비어 있습니다.' };
     }
-    if (targetItems.length === 0) {
-      return jsonResponse({ success: false, error: '매칭할 점검표 항목이 없습니다.' });
+    if (!Array.isArray(targetItems) || targetItems.length === 0) {
+      return { success: false, retryable: false, error: '매칭할 점검표 항목이 없습니다.' };
     }
 
     // [속도 최적화] 긴 key 문자열 대신 짧은 숫자 번호(1..N)로 매핑 + 블록명 중복 제거 (입력 토큰 ~75% 절감)
@@ -702,10 +729,11 @@ function handleOcrFill(payload) {
           errDetail = parsedErr.error.message;
         }
       } catch (e) {}
-      return jsonResponse({
+      return {
         success: false,
+        retryable: (statusCode === 503 || statusCode === 429 || statusCode === 500),
         error: 'Gemini API 오류 (HTTP ' + statusCode + ', 시도: ' + triedModels.join(' → ') + '): ' + errDetail
-      });
+      };
     }
 
     const geminiJson = JSON.parse(resText);
@@ -722,7 +750,7 @@ function handleOcrFill(payload) {
       : (respParts[0] && respParts[0].text ? String(respParts[0].text).trim() : '');
 
     if (!rawText) {
-      return jsonResponse({ success: false, error: 'AI 응답에서 인식 결과를 읽지 못했습니다.' });
+      return { success: false, retryable: true, error: 'AI 응답에서 인식 결과를 읽지 못했습니다.' };
     }
 
     // 혹시 코드블록(```json ... ```)이 섞여 들어온 경우 정리
@@ -770,7 +798,7 @@ function handleOcrFill(payload) {
     const elapsedSec = ((Date.now() - startedAtMs) / 1000).toFixed(1);
     const detectedTitle = String(parsed.t || parsed.detectedTitle || '');
     const modelInfo = usedModel + ', ' + elapsedSec + '초' + (triedModels.length > 1 ? ', 우회 ' + (triedModels.length - 1) + '회' : '');
-    return jsonResponse({
+    return {
       success: true,
       model: usedModel,
       elapsedSec: Number(elapsedSec),
@@ -778,13 +806,385 @@ function handleOcrFill(payload) {
       detectedTime: String(parsed.detectedTime || ''),
       summary: (detectedTitle ? (detectedTitle + ' · ') : '') + '총 ' + safeMatches.length + '개 항목 인식 완료 (' + modelInfo + ')',
       matches: safeMatches
-    });
+    };
   } catch (err) {
+    return {
+      success: false,
+      retryable: true,
+      error: '사진 인식 처리 중 오류: ' + err.toString()
+    };
+  }
+}
+
+/**
+ * [신규] 드라이브 없이 숨김 시트(OCR_대기열)에 사진을 분할 임시저장하고 1~2초 내 즉시 응답
+ * - 폰을 끄거나 웹을 닫아도 구글 서버 백그라운드 트리거(processOcrQueue)가 자동으로 인식·입력 후 임시 사진 삭제
+ */
+function getOrCreateOcrQueueSheet_(ss) {
+  let qSheet = ss.getSheetByName(OCR_QUEUE_SHEET_NAME);
+  if (!qSheet) {
+    qSheet = ss.insertSheet(OCR_QUEUE_SHEET_NAME);
+    qSheet.getRange(1, 1, 1, 12).setValues([[
+      'jobId', 'createdAt', 'sheetName', 'sectionTitle', 'stoppedPolicy',
+      'overwrite', 'dateLabel', 'status', 'summary', 'retryCount', 'mimeType', 'chunkCount'
+    ]]);
+    qSheet.hideSheet();
+  } else if (!qSheet.isSheetHidden()) {
+    qSheet.hideSheet();
+  }
+  return qSheet;
+}
+
+function handleEnqueueOcrPhoto(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) {
     return jsonResponse({
       success: false,
-      error: '사진 인식 처리 중 오류: ' + err.toString()
+      needApiKey: true,
+      error: 'Apps Script 프로젝트 설정(스크립트 속성)에 GEMINI_API_KEY가 등록되어 있지 않습니다.'
     });
   }
+
+  const imageBase64 = String(payload.imageBase64 || '').trim();
+  if (!imageBase64) {
+    return jsonResponse({ success: false, error: '전송된 사진 데이터가 비어 있습니다.' });
+  }
+
+  const sheetName = String(payload.sheetName || '').trim();
+  const sectionTitle = String(payload.sectionTitle || 'ALL').trim() || 'ALL';
+  const stoppedPolicy = String(payload.stoppedPolicy || 'numbers').trim() || 'numbers';
+  const overwriteExisting = Boolean(payload.overwriteExisting);
+  const dateLabel = String(payload.dateLabel || '').trim() || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy년 M월 d일 HH:mm');
+  const mimeType = String(payload.mimeType || 'image/jpeg').trim() || 'image/jpeg';
+  const photoName = String(payload.photoName || '모니터 사진').trim();
+
+  // 구글 시트 1셀 50,000자 제한을 피해 45,000자씩 안전 분할
+  const chunks = [];
+  for (let i = 0; i < imageBase64.length; i += OCR_CHUNK_SIZE) {
+    chunks.push(imageBase64.substring(i, i + OCR_CHUNK_SIZE));
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  let jobId = '';
+  let triggerScheduled = false;
+
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const qSheet = getOrCreateOcrQueueSheet_(ss);
+
+    const neededCols = 12 + chunks.length;
+    if (qSheet.getMaxColumns() < neededCols) {
+      qSheet.insertColumnsAfter(qSheet.getMaxColumns(), neededCols - qSheet.getMaxColumns());
+    }
+
+    const now = new Date();
+    jobId = 'OCR_' + Utilities.formatDate(now, 'Asia/Seoul', 'yyyyMMdd_HHmmss') + '_' + Math.floor(Math.random() * 900 + 100);
+    const createdAt = Utilities.formatDate(now, 'Asia/Seoul', 'MM/dd HH:mm:ss');
+
+    const rowValues = [
+      jobId,
+      createdAt,
+      sheetName,
+      sectionTitle,
+      stoppedPolicy,
+      overwriteExisting ? 'TRUE' : 'FALSE',
+      dateLabel,
+      '대기중',
+      photoName + ' (서버 자동 처리 대기)',
+      0,
+      mimeType,
+      chunks.length
+    ].concat(chunks);
+
+    const targetRow = qSheet.getLastRow() + 1;
+    qSheet.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
+    SpreadsheetApp.flush();
+
+    triggerScheduled = scheduleOcrQueueWorker_(5000);
+  } catch (err) {
+    return jsonResponse({ success: false, error: '대기열 등록 중 오류: ' + err.toString() });
+  } finally {
+    lock.releaseLock();
+  }
+
+  return jsonResponse({
+    success: true,
+    jobId: jobId,
+    status: '대기중',
+    triggerScheduled: triggerScheduled,
+    message: triggerScheduled
+      ? '사진 접수 완료! 이제 폰을 끄거나 웹을 닫으셔도 서버가 자동으로 시트에 입력합니다.'
+      : '사진은 대기열에 저장되었으나 자동 트리거 예약에 실패했습니다. [지금 바로 처리]를 누르거나 트리거 권한을 확인해 주세요.'
+  });
+}
+
+function handleGetOcrQueueStatus() {
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const qSheet = ss.getSheetByName(OCR_QUEUE_SHEET_NAME);
+    if (!qSheet || qSheet.getLastRow() <= 1) {
+      return jsonResponse({ success: true, jobs: [], pendingCount: 0 });
+    }
+
+    const lastRow = qSheet.getLastRow();
+    const startRow = Math.max(2, lastRow - 19);
+    const numRows = lastRow - startRow + 1;
+    const vals = qSheet.getRange(startRow, 1, numRows, 10).getDisplayValues();
+
+    const jobs = [];
+    let pendingCount = 0;
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const r = vals[i];
+      if (!r[0]) continue;
+      const st = String(r[7] || '').trim();
+      if (st === '대기중' || st === '처리중' || st === '재시도대기') pendingCount++;
+      jobs.push({
+        jobId: r[0],
+        createdAt: r[1],
+        sheetName: r[2],
+        sectionTitle: r[3],
+        dateLabel: r[6],
+        status: st,
+        summary: r[8],
+        retryCount: Number(r[9] || 0)
+      });
+    }
+
+    return jsonResponse({
+      success: true,
+      pendingCount: pendingCount,
+      jobs: jobs
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, error: '대기열 조회 오류: ' + err.toString() });
+  }
+}
+
+function clearOcrQueueTriggers_() {
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    for (let i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === 'processOcrQueue') {
+        ScriptApp.deleteTrigger(triggers[i]);
+      }
+    }
+  } catch (e) {}
+}
+
+function scheduleOcrQueueWorker_(delayMs) {
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    for (let i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === 'processOcrQueue') {
+        return true; // 이미 예약된 워커가 있음
+      }
+    }
+    ScriptApp.newTrigger('processOcrQueue')
+      .timeBased()
+      .after(Math.max(1000, delayMs || 5000))
+      .create();
+    return true;
+  } catch (e) {
+    Logger.log('scheduleOcrQueueWorker_ error: ' + e.toString());
+    return false;
+  }
+}
+
+/**
+ * [백그라운드 자동 워커] 구글 서버에서 자동 실행되어 OCR_대기열 사진을 인식 -> 시트 E:F열 자동 입력 -> 임시 사진 삭제
+ */
+function processOcrQueue() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) {
+    return; // 다른 워커가 이미 처리 중
+  }
+
+  clearOcrQueueTriggers_();
+  const workerStartMs = Date.now();
+  let needRescheduleDelay = 0;
+
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const qSheet = ss.getSheetByName(OCR_QUEUE_SHEET_NAME);
+    if (!qSheet || qSheet.getLastRow() <= 1) return;
+
+    const lastRow = qSheet.getLastRow();
+    const metaVals = qSheet.getRange(2, 1, lastRow - 1, 12).getValues();
+
+    for (let i = 0; i < metaVals.length; i++) {
+      const rowNum = i + 2;
+      const status = String(metaVals[i][7] || '').trim();
+      const retryCount = Number(metaVals[i][9] || 0);
+
+      if (status !== '대기중' && status !== '재시도대기') {
+        continue;
+      }
+
+      // 실행 시간 4분 초과 방지 (남은 사진이 있으면 10초 뒤 새 실행으로 안전 이어받기)
+      if (Date.now() - workerStartMs > 230000) {
+        needRescheduleDelay = 10000;
+        break;
+      }
+
+      const sheetName = String(metaVals[i][2] || '').trim();
+      const sectionTitle = String(metaVals[i][3] || 'ALL').trim() || 'ALL';
+      const stoppedPolicy = String(metaVals[i][4] || 'numbers').trim() || 'numbers';
+      const overwriteExisting = String(metaVals[i][5] || '').toUpperCase() === 'TRUE';
+      const dateLabel = String(metaVals[i][6] || '').trim() || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy년 M월 d일 HH:mm');
+      const mimeType = String(metaVals[i][10] || 'image/jpeg').trim() || 'image/jpeg';
+      const chunkCount = Number(metaVals[i][11] || 0);
+
+      qSheet.getRange(rowNum, 8, 1, 2).setValues([['처리중', 'AI 사진 분석 중...']]);
+      SpreadsheetApp.flush();
+
+      if (chunkCount <= 0) {
+        qSheet.getRange(rowNum, 8, 1, 2).setValues([['오류', '임시 사진 데이터가 비어 있습니다.']]);
+        continue;
+      }
+
+      const chunkRow = qSheet.getRange(rowNum, 13, 1, chunkCount).getValues()[0];
+      const imageBase64 = chunkRow.map(function (c) { return String(c || ''); }).join('');
+
+      const targetSheet = (sheetName && ss.getSheetByName(sheetName)) || ss.getSheets().filter(function (s) {
+        return !s.isSheetHidden() && s.getName() !== '점검이력_DB' && s.getName() !== OCR_QUEUE_SHEET_NAME;
+      })[0];
+
+      if (!targetSheet) {
+        qSheet.getRange(rowNum, 8, 1, 2).setValues([['오류', '대상 시트(' + sheetName + ')를 찾지 못했습니다.']]);
+        qSheet.getRange(rowNum, 13, 1, chunkCount).clearContent();
+        continue;
+      }
+
+      const parsed = parseInspectionSheet(targetSheet);
+      let candidateItems = parsed.items || [];
+      if (sectionTitle && sectionTitle !== 'ALL') {
+        const filtered = candidateItems.filter(function (it) {
+          return (it.sectionTitle || it.blockTitle) === sectionTitle;
+        });
+        if (filtered.length > 0) candidateItems = filtered;
+      }
+
+      const ocrResult = runGeminiOcrCore_(imageBase64, mimeType, candidateItems, stoppedPolicy);
+
+      if (ocrResult && ocrResult.success) {
+        const writeStats = writeOcrMatchesToSheet_(targetSheet, parsed, ocrResult.matches || [], dateLabel, overwriteExisting);
+        const titlePrefix = ocrResult.detectedTitle ? (ocrResult.detectedTitle + ' · ') : '';
+        const skipNote = writeStats.skippedCount > 0 ? (' (기존값 ' + writeStats.skippedCount + '건 유지)') : '';
+        const doneSummary = titlePrefix + writeStats.writtenCount + '건 자동입력 완료' + skipNote + ' (' + ocrResult.model + ', ' + ocrResult.elapsedSec + '초)';
+
+        qSheet.getRange(rowNum, 8, 1, 2).setValues([['완료', doneSummary]]);
+        // 처리 완료 즉시 임시 사진 데이터 삭제 (시트 용량 깔끔하게 유지)
+        qSheet.getRange(rowNum, 13, 1, chunkCount).clearContent();
+        qSheet.getRange(rowNum, 12).setValue(0);
+        SpreadsheetApp.flush();
+      } else {
+        const nextRetry = retryCount + 1;
+        const canRetry = Boolean(ocrResult && ocrResult.retryable) && nextRetry < 5;
+        const errMsg = (ocrResult && ocrResult.error) ? String(ocrResult.error).substring(0, 220) : '인식 실패';
+        if (canRetry) {
+          qSheet.getRange(rowNum, 8, 1, 3).setValues([['재시도대기', '자동 재시도 예정 (' + nextRetry + '/5): ' + errMsg, nextRetry]]);
+          if (!needRescheduleDelay || needRescheduleDelay > 60000) needRescheduleDelay = 60000;
+        } else {
+          qSheet.getRange(rowNum, 8, 1, 3).setValues([['오류', errMsg, nextRetry]]);
+          qSheet.getRange(rowNum, 13, 1, chunkCount).clearContent();
+          qSheet.getRange(rowNum, 12).setValue(0);
+        }
+        SpreadsheetApp.flush();
+      }
+    }
+
+    // 오래된 완료/오류 로그 정리 (최근 80건만 유지)
+    const afterLastRow = qSheet.getLastRow();
+    if (afterLastRow > 101) {
+      const checkCount = afterLastRow - 81;
+      const oldStatuses = qSheet.getRange(2, 8, checkCount, 1).getValues();
+      let deletableTopRows = 0;
+      for (let k = 0; k < oldStatuses.length; k++) {
+        const st = String(oldStatuses[k][0] || '').trim();
+        if (st === '완료' || st === '오류') deletableTopRows++;
+        else break;
+      }
+      if (deletableTopRows > 0) {
+        qSheet.deleteRows(2, deletableTopRows);
+      }
+    }
+  } finally {
+    lock.releaseLock();
+    if (needRescheduleDelay > 0) {
+      scheduleOcrQueueWorker_(needRescheduleDelay);
+    }
+  }
+}
+
+/**
+ * OCR 매칭 결과를 예방점검 시트의 현재 입력칸(E:F열)에 안전하게 기록
+ */
+function writeOcrMatchesToSheet_(sheet, parsed, matches, dateLabel, overwriteExisting) {
+  if (!parsed || !parsed.blocks || parsed.blocks.length === 0 || !Array.isArray(matches) || matches.length === 0) {
+    return { writtenCount: 0, skippedCount: 0 };
+  }
+
+  const blockById = {};
+  for (let b = 0; b < parsed.blocks.length; b++) {
+    blockById[parsed.blocks[b].id] = parsed.blocks[b];
+  }
+  const itemByKey = {};
+  for (let i = 0; i < parsed.items.length; i++) {
+    itemByKey[parsed.items[i].key] = parsed.items[i];
+  }
+
+  const targetColByBlockId = {};
+  const writtenBlockIds = {};
+  let writtenCount = 0;
+  let skippedCount = 0;
+
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    const item = m && m.key ? itemByKey[m.key] : null;
+    if (!item) continue;
+
+    const blk = blockById[item.blockId];
+    if (!blk) continue;
+
+    let activePair = targetColByBlockId[blk.id];
+    if (!activePair) {
+      activePair = blk.dates && blk.dates.length > 0 ? blk.dates[0] : null;
+      if (!activePair) {
+        activePair = createFirstDateColumnPairForBlock(sheet, blk, dateLabel);
+      }
+      targetColByBlockId[blk.id] = activePair;
+    }
+
+    const cell = sheet.getRange(item.row, activePair.valCol);
+    if (!overwriteExisting) {
+      const existingVal = String(cell.getDisplayValue() || '').trim();
+      if (existingVal !== '') {
+        skippedCount++;
+        continue;
+      }
+    }
+
+    cell.setValue(m.value);
+    writtenBlockIds[blk.id] = true;
+    writtenCount++;
+  }
+
+  // 실제 값이 1건 이상 입력된 블록의 날짜 헤더(예: E1, E46)만 갱신
+  if (writtenCount > 0) {
+    const touchedIds = Object.keys(writtenBlockIds);
+    for (let t = 0; t < touchedIds.length; t++) {
+      const blk = blockById[touchedIds[t]];
+      const pair = targetColByBlockId[touchedIds[t]];
+      if (blk && pair) {
+        sheet.getRange(blk.dateHeaderRow, pair.valCol).setValue(dateLabel);
+      }
+    }
+    SpreadsheetApp.flush();
+  }
+
+  return { writtenCount: writtenCount, skippedCount: skippedCount };
 }
 
 /**

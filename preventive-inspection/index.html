@@ -1333,6 +1333,9 @@
                     activeSectionTitle: activeSectionTitle,
                     items: sheetData.items,
                     workingValues: workingValues,
+                    onQueueRefresh: () => {
+                        loadFromSheet(false, sheetData.activeSheet);
+                    },
                     onApply: (matchedEntries) => {
                         let appliedCount = 0;
                         matchedEntries.forEach(entry => {

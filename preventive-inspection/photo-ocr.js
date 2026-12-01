@@ -1,15 +1,26 @@
 /**
  * ONE PLANT 예방점검 - 제어실 모니터 사진 AI 자동입력 모듈
- * - 스마트폰 카메라 촬영 또는 앨범 사진 선택 -> 클라이언트 자동 압축 -> GAS(Gemini Vision) 분석
- * - 바로 시트에 덮어쓰지 않고 검수 팝업에서 확인/수정 후 웹 입력 칸에 반영합니다.
+ * - 모드 1 [백그라운드 자동입력]: 사진을 숨김 시트(OCR_대기열)에 1~2초 만에 접수 -> 폰을 끄거나 웹을 닫아도 구글 서버가 자동 인식·입력
+ * - 모드 2 [바로 분석 후 검수]: 즉시 Gemini Vision 분석 -> 검수 팝업에서 확인/수정 후 웹 입력 칸에 반영
  */
 (function (global) {
+  const MODE_STORAGE_KEY = 'pi_ocr_preferred_mode_v1';
+
   let state = {
     open: false,
-    step: 'select', // 'select' | 'loading' | 'review' | 'error'
+    mode: 'queue', // 'queue' | 'instant'
+    step: 'select', // 'select' | 'loading' | 'queued' | 'review' | 'error'
     stoppedPolicy: 'numbers', // 'numbers' | 'skip' | 'label'
-    selectedBlock: 'CURRENT', // 'CURRENT' | blockTitle
+    overwriteExisting: false,
+    selectedBlock: 'CURRENT', // 'CURRENT' | 'ALL' | blockTitle
     previewUrl: '',
+    loadingTitle: '',
+    loadingSub: '',
+    queuedSummary: null,
+    queueJobs: [],
+    queuePendingCount: 0,
+    queueLoading: false,
+    queueRunningNow: false,
     result: null,
     checkedMap: {},
     editedValues: {},
@@ -25,6 +36,30 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function formatNowLabel() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${y}년 ${m}월 ${day}일 ${hh}:${mm}`;
+  }
+
+  function readPreferredMode() {
+    try {
+      const m = localStorage.getItem(MODE_STORAGE_KEY);
+      if (m === 'queue' || m === 'instant') return m;
+    } catch {}
+    return 'queue';
+  }
+
+  function savePreferredMode(m) {
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, m);
+    } catch {}
   }
 
   function ensureDOM() {
@@ -63,20 +98,39 @@
     backdrop.innerHTML = `
       <div id="pi-ocr-modal" role="dialog" aria-modal="true" aria-label="제어실 모니터 사진 자동입력"></div>
       <input type="file" id="pi-ocr-file-camera" accept="image/*" capture="environment" style="display:none" />
-      <input type="file" id="pi-ocr-file-gallery" accept="image/*" style="display:none" />
+      <input type="file" id="pi-ocr-file-gallery-single" accept="image/*" style="display:none" />
+      <input type="file" id="pi-ocr-file-gallery-multi" accept="image/*" multiple style="display:none" />
     `;
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop && state.step !== 'loading') closeModal();
     });
     document.body.appendChild(backdrop);
 
-    const onFilePicked = (e) => {
-      const file = e.target.files && e.target.files[0];
-      e.target.value = '';
-      if (file) processPhotoFile(file);
+    const handlePickedFiles = (fileList) => {
+      const files = Array.from(fileList || []).filter(Boolean);
+      if (files.length === 0) return;
+      if (state.mode === 'queue') {
+        enqueuePhotoFiles(files);
+      } else {
+        processInstantPhotoFile(files[0]);
+      }
     };
-    backdrop.querySelector('#pi-ocr-file-camera').addEventListener('change', onFilePicked);
-    backdrop.querySelector('#pi-ocr-file-gallery').addEventListener('change', onFilePicked);
+
+    backdrop.querySelector('#pi-ocr-file-camera').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      handlePickedFiles(files);
+    });
+    backdrop.querySelector('#pi-ocr-file-gallery-single').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      handlePickedFiles(files);
+    });
+    backdrop.querySelector('#pi-ocr-file-gallery-multi').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      handlePickedFiles(files);
+    });
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && state.open && state.step !== 'loading') closeModal();
@@ -113,10 +167,15 @@
     });
   }
 
+  function getCurrentScope() {
+    const ctx = state.ctx || {};
+    return state.selectedBlock === 'CURRENT' ? (ctx.activeSectionTitle || 'ALL') : state.selectedBlock;
+  }
+
   function getTargetItems() {
     const ctx = state.ctx || {};
     const allItems = Array.isArray(ctx.items) ? ctx.items : [];
-    const targetSec = state.selectedBlock === 'CURRENT' ? (ctx.activeSectionTitle || 'ALL') : state.selectedBlock;
+    const targetSec = getCurrentScope();
     if (targetSec === 'ALL') return allItems;
     return allItems.filter((it) => (it.sectionTitle || it.blockTitle) === targetSec);
   }
@@ -132,7 +191,145 @@
     return out;
   }
 
-  async function processPhotoFile(file) {
+  async function fetchQueueStatus(silent) {
+    const ctx = state.ctx || {};
+    if (!ctx.gasUrl) return;
+    if (!silent) {
+      state.queueLoading = true;
+      renderModal();
+    }
+    try {
+      const sep = ctx.gasUrl.includes('?') ? '&' : '?';
+      const res = await fetch(`${ctx.gasUrl}${sep}action=ocrQueueStatus&t=${Date.now()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success) {
+        state.queueJobs = Array.isArray(data.jobs) ? data.jobs : [];
+        state.queuePendingCount = Number(data.pendingCount || 0);
+      }
+    } catch {} finally {
+      state.queueLoading = false;
+      if (state.open && (state.step === 'select' || state.step === 'queued')) {
+        renderModal();
+      }
+    }
+  }
+
+  async function triggerRunQueueNow() {
+    const ctx = state.ctx || {};
+    if (!ctx.gasUrl || state.queueRunningNow) return;
+    state.queueRunningNow = true;
+    renderModal();
+    try {
+      const res = await fetch(ctx.gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'runOcrQueueNow' })
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        state.queueJobs = Array.isArray(data.jobs) ? data.jobs : state.queueJobs;
+        state.queuePendingCount = Number(data.pendingCount || 0);
+        if (typeof ctx.onQueueRefresh === 'function') {
+          ctx.onQueueRefresh();
+        }
+      }
+    } catch {} finally {
+      state.queueRunningNow = false;
+      if (state.open) renderModal();
+    }
+  }
+
+  async function enqueuePhotoFiles(files) {
+    const targetItems = getTargetItems();
+    if (targetItems.length === 0) {
+      state.step = 'error';
+      state.errorMsg = '매칭할 점검표 항목이 없습니다. 시트를 먼저 불러와 주세요.';
+      renderModal();
+      return;
+    }
+
+    const total = files.length;
+    const sectionTitle = getCurrentScope();
+    const dateLabel = formatNowLabel();
+    const succeeded = [];
+    const failed = [];
+    let anyTriggerWarning = false;
+
+    state.step = 'loading';
+    state.errorMsg = '';
+    state.needApiKey = false;
+    state.loadingTitle = `사진을 시트 대기열에 올리는 중... (0 / ${total})`;
+    state.loadingSub = '사진당 1~2초만 걸리며, 접수 후 바로 폰을 끄셔도 됩니다.';
+    renderModal();
+
+    try {
+      for (let i = 0; i < total; i++) {
+        const file = files[i];
+        state.loadingTitle = `사진 접수 중 (${i + 1} / ${total}장)`;
+        state.loadingSub = `${file.name || `사진 ${i + 1}`} 압축 및 시트 대기열 저장 중...`;
+        const compressed = await compressImageToBase64(file, 1600, 0.86);
+        state.previewUrl = compressed.previewUrl;
+        renderModal();
+
+        const res = await fetch(state.ctx.gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'enqueueOcrPhoto',
+            sheetName: state.ctx.activeSheet || '',
+            sectionTitle: sectionTitle,
+            stoppedPolicy: state.stoppedPolicy,
+            overwriteExisting: state.overwriteExisting,
+            dateLabel: dateLabel,
+            photoName: file.name || `모니터 사진 ${i + 1}`,
+            mimeType: compressed.mimeType,
+            imageBase64: compressed.base64
+          })
+        });
+
+        const text = await res.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error('Apps Script 응답 형식이 올바르지 않습니다. 최신 예방점검 Apps Script(WebApp.gs)를 배포했는지 확인해 주세요.');
+        }
+
+        if (!data || data.success === false) {
+          if (data && data.needApiKey) {
+            state.needApiKey = true;
+            throw new Error(data.error || 'GEMINI_API_KEY가 필요합니다.');
+          }
+          failed.push(`${file.name || `사진 ${i + 1}`}: ${(data && data.error) || '접수 실패'}`);
+        } else {
+          succeeded.push(data.jobId);
+          if (data.triggerScheduled === false) anyTriggerWarning = true;
+        }
+      }
+
+      if (succeeded.length === 0 && failed.length > 0) {
+        throw new Error(failed[0]);
+      }
+
+      state.queuedSummary = {
+        count: succeeded.length,
+        failed: failed,
+        anyTriggerWarning: anyTriggerWarning,
+        sheetName: state.ctx.activeSheet || '',
+        sectionTitle: sectionTitle
+      };
+      state.step = 'queued';
+      renderModal();
+      fetchQueueStatus(true);
+    } catch (err) {
+      state.step = 'error';
+      state.errorMsg = err.message || '대기열 접수 중 오류가 발생했습니다.';
+      renderModal();
+    }
+  }
+
+  async function processInstantPhotoFile(file) {
     const targetItems = getTargetItems();
     if (targetItems.length === 0) {
       state.step = 'error';
@@ -144,6 +341,8 @@
     state.step = 'loading';
     state.errorMsg = '';
     state.needApiKey = false;
+    state.loadingTitle = '제어실 모니터 숫자를 인식하고 있습니다...';
+    state.loadingSub = '점검표 항목(U/V/W, BRG, VIB, 전류 등)과 1:1 매칭 중 (약 5~15초)';
     renderModal();
 
     try {
@@ -202,25 +401,94 @@
     }
   }
 
+  function renderQueueStatusBlock() {
+    const jobs = (state.queueJobs || []).slice(0, 6);
+    const statusBadge = (st) => {
+      if (st === '완료') return '<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-black shrink-0">완료</span>';
+      if (st === '처리중') return '<span class="px-1.5 py-0.5 rounded-md bg-blue-100 text-blue-700 text-[10px] font-black shrink-0 animate-pulse">처리중</span>';
+      if (st === '재시도대기') return '<span class="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 text-[10px] font-black shrink-0">재시도</span>';
+      if (st === '오류') return '<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-black shrink-0">오류</span>';
+      return '<span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black shrink-0">대기중</span>';
+    };
+
+    const listHtml = state.queueLoading && jobs.length === 0
+      ? `<div class="text-[11px] text-slate-400 font-medium py-3 text-center">처리 현황 불러오는 중...</div>`
+      : jobs.length === 0
+        ? `<div class="text-[11px] text-slate-400 font-medium py-2.5 text-center">아직 백그라운드 접수 내역이 없습니다.</div>`
+        : `<div class="divide-y divide-slate-100 max-h-40 overflow-y-auto">
+            ${jobs.map((j) => `
+              <div class="py-2 flex items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    ${statusBadge(j.status)}
+                    <span class="text-[11px] font-extrabold text-slate-800 truncate">${escapeHtml(j.sheetName || '-')}</span>
+                    <span class="text-[10px] text-slate-400 font-semibold shrink-0">${escapeHtml(j.createdAt || '')}</span>
+                  </div>
+                  <p class="text-[10px] text-slate-500 font-medium mt-0.5 leading-snug break-all">${escapeHtml(j.summary || '')}</p>
+                </div>
+              </div>
+            `).join('')}
+          </div>`;
+
+    return `
+      <div class="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-[11px] font-black text-slate-700">📋 최근 백그라운드 처리 현황</span>
+            ${state.queuePendingCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black">진행 ${state.queuePendingCount}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            ${state.queuePendingCount > 0 ? `
+              <button type="button" id="pi-ocr-run-now" ${state.queueRunningNow ? 'disabled' : ''}
+                class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-extrabold disabled:opacity-50">
+                ${state.queueRunningNow ? '실행 중...' : '⚡ 지금 처리'}
+              </button>` : ''}
+            <button type="button" id="pi-ocr-queue-refresh"
+              class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[10px] font-bold">
+              새로고침
+            </button>
+          </div>
+        </div>
+        ${listHtml}
+      </div>`;
+  }
+
+  function bindQueueStatusHandlers(modal) {
+    const refBtn = modal.querySelector('#pi-ocr-queue-refresh');
+    if (refBtn) {
+      refBtn.addEventListener('click', () => {
+        fetchQueueStatus(false);
+        if (state.ctx && typeof state.ctx.onQueueRefresh === 'function') {
+          state.ctx.onQueueRefresh();
+        }
+      });
+    }
+    const runBtn = modal.querySelector('#pi-ocr-run-now');
+    if (runBtn) {
+      runBtn.addEventListener('click', () => triggerRunQueueNow());
+    }
+  }
+
   function renderModal() {
     const modal = document.getElementById('pi-ocr-modal');
     if (!modal) return;
     const ctx = state.ctx || {};
     const sections = getUniqueSections();
-    const currentScope = state.selectedBlock === 'CURRENT' ? (ctx.activeSectionTitle || 'ALL') : state.selectedBlock;
+    const currentScope = getCurrentScope();
     const targetCount = getTargetItems().length;
 
     const headerHtml = `
       <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-sm md:text-base font-black truncate">📷 제어실 모니터 사진 자동입력</h3>
-          <p class="text-[11px] text-slate-300 font-medium truncate mt-0.5">${escapeHtml(ctx.activeSheet || '예방점검')} · AI 인식 후 확인하고 시트에 저장</p>
+          <p class="text-[11px] text-slate-300 font-medium truncate mt-0.5">${escapeHtml(ctx.activeSheet || '예방점검')} · ${state.mode === 'queue' ? '사진 올리고 닫으면 서버가 자동 입력' : 'AI 인식 후 확인하고 시트에 저장'}</p>
         </div>
         <button type="button" id="pi-ocr-close-x" ${state.step === 'loading' ? 'disabled' : ''}
           class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 disabled:opacity-40">✕</button>
       </div>`;
 
     if (state.step === 'select') {
+      const isQueue = state.mode === 'queue';
       const policyBtn = (id, label, desc) => {
         const active = state.stoppedPolicy === id;
         return `
@@ -239,7 +507,28 @@
 
       modal.innerHTML = `
         ${headerHtml}
-        <div class="p-4 md:p-5 space-y-4">
+        <div class="p-4 md:p-5 space-y-3.5">
+          <!-- 입력 방식 선택 탭 -->
+          <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200/80">
+            <button type="button" data-ocr-mode="queue"
+              class="py-2 px-2.5 rounded-xl text-xs font-black transition-all ${isQueue
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'}">
+              ⚡ 올리고 바로 닫기
+            </button>
+            <button type="button" data-ocr-mode="instant"
+              class="py-2 px-2.5 rounded-xl text-xs font-black transition-all ${!isQueue
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'}">
+              👀 바로 분석 후 검수
+            </button>
+          </div>
+
+          ${isQueue ? `
+            <div class="rounded-xl bg-blue-50/80 border border-blue-200/80 px-3 py-2 text-[11px] font-semibold text-blue-900 leading-relaxed">
+              사진을 시트 대기열에 1~2초 만에 올리고 <strong>폰을 끄거나 창을 닫아도</strong> 구글 서버가 알아서 시트에 입력합니다. (여러 장 동시 선택 가능)
+            </div>` : ''}
+
           <div>
             <label class="block text-[11px] font-extrabold text-slate-500 mb-1.5">1. 매칭할 점검표 블록 선택</label>
             <select id="pi-ocr-block-select"
@@ -260,25 +549,37 @@
             </div>
           </div>
 
-          <div class="pt-1">
+          ${isQueue ? `
+            <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none">
+              <input type="checkbox" id="pi-ocr-keep-existing" ${!state.overwriteExisting ? 'checked' : ''} class="w-4 h-4 accent-blue-600 shrink-0" />
+              <span class="text-xs font-bold text-slate-700">이미 입력된 칸은 유지하고 빈칸만 자동 입력</span>
+            </label>` : ''}
+
+          <div class="pt-0.5">
             <label class="block text-[11px] font-extrabold text-slate-500 mb-2">3. 제어실 모니터 사진 촬영 / 선택</label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button type="button" id="pi-ocr-btn-camera"
                 class="py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-black shadow-md shadow-blue-500/20 flex items-center justify-center gap-2 active:scale-95 transition-all">
-                <span>📷 카메라로 바로 찍기</span>
+                <span>${isQueue ? '📷 찍어서 바로 접수' : '📷 카메라로 바로 찍기'}</span>
               </button>
               <button type="button" id="pi-ocr-btn-gallery"
                 class="py-3.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-extrabold flex items-center justify-center gap-2 active:scale-95 transition-all">
-                <span>🖼️ 사진 / 앨범에서 선택</span>
+                <span>${isQueue ? '🖼️ 앨범 선택 (여러 장)' : '🖼️ 사진 / 앨범에서 선택'}</span>
               </button>
             </div>
-            <p class="text-[11px] text-slate-400 text-center mt-2.5">
-              사진을 찍으면 즉시 시트에 저장되지 않고, 인식 결과 검수 후 웹 입력 칸에 채워집니다.
-            </p>
           </div>
+
+          ${renderQueueStatusBlock()}
         </div>`;
 
       modal.querySelector('#pi-ocr-close-x').addEventListener('click', closeModal);
+      modal.querySelectorAll('[data-ocr-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.mode = btn.getAttribute('data-ocr-mode');
+          savePreferredMode(state.mode);
+          renderModal();
+        });
+      });
       modal.querySelector('#pi-ocr-block-select').addEventListener('change', (e) => {
         state.selectedBlock = e.target.value;
         renderModal();
@@ -289,12 +590,20 @@
           renderModal();
         });
       });
+      const keepChk = modal.querySelector('#pi-ocr-keep-existing');
+      if (keepChk) {
+        keepChk.addEventListener('change', () => {
+          state.overwriteExisting = !keepChk.checked;
+        });
+      }
       modal.querySelector('#pi-ocr-btn-camera').addEventListener('click', () => {
         document.getElementById('pi-ocr-file-camera').click();
       });
       modal.querySelector('#pi-ocr-btn-gallery').addEventListener('click', () => {
-        document.getElementById('pi-ocr-file-gallery').click();
+        const inputId = isQueue ? 'pi-ocr-file-gallery-multi' : 'pi-ocr-file-gallery-single';
+        document.getElementById(inputId).click();
       });
+      bindQueueStatusHandlers(modal);
       return;
     }
 
@@ -305,10 +614,56 @@
           ${state.previewUrl ? `<img src="${state.previewUrl}" alt="업로드 사진" class="max-h-44 mx-auto rounded-xl border border-slate-200 shadow-sm object-contain" />` : ''}
           <div class="w-10 h-10 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mx-auto"></div>
           <div>
-            <p class="text-sm font-black text-slate-800">제어실 모니터 숫자를 인식하고 있습니다...</p>
-            <p class="text-xs text-slate-400 mt-1">점검표 항목(U/V/W, BRG, VIB, 전류 등)과 1:1 매칭 중 (약 3~7초)</p>
+            <p class="text-sm font-black text-slate-800">${escapeHtml(state.loadingTitle || '처리 중...')}</p>
+            <p class="text-xs text-slate-400 mt-1">${escapeHtml(state.loadingSub || '')}</p>
           </div>
         </div>`;
+      return;
+    }
+
+    if (state.step === 'queued') {
+      const qs = state.queuedSummary || { count: 1, failed: [], anyTriggerWarning: false };
+      modal.innerHTML = `
+        ${headerHtml}
+        <div class="p-5 space-y-4">
+          <div class="text-center space-y-2 py-2">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 font-black text-xl flex items-center justify-center mx-auto">✓</div>
+            <h4 class="text-base font-black text-slate-900">${qs.count}장 서버 접수 완료!</h4>
+            <p class="text-xs font-semibold text-slate-600 leading-relaxed">
+              이제 <strong>폰 화면을 끄거나 웹을 닫으셔도</strong><br/>
+              구글 서버가 알아서 인식해 <strong>[${escapeHtml(qs.sheetName)}]</strong> 시트에 자동 입력합니다.
+            </p>
+            ${qs.anyTriggerWarning ? `
+              <p class="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                자동 예약 트리거 등록이 제한되어 있습니다. 아래 [⚡ 지금 처리] 버튼을 누르시거나 Apps Script 권한을 확인해 주세요.
+              </p>` : ''}
+            ${qs.failed && qs.failed.length > 0 ? `
+              <p class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+                일부 실패: ${escapeHtml(qs.failed.join(', '))}
+              </p>` : ''}
+          </div>
+
+          ${renderQueueStatusBlock()}
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" id="pi-ocr-add-more"
+              class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold">
+              + 사진 더 올리기
+            </button>
+            <button type="button" id="pi-ocr-done-close"
+              class="py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">
+              닫기 (폰 꺼도 됨)
+            </button>
+          </div>
+        </div>`;
+
+      modal.querySelector('#pi-ocr-close-x').addEventListener('click', closeModal);
+      modal.querySelector('#pi-ocr-add-more').addEventListener('click', () => {
+        state.step = 'select';
+        renderModal();
+      });
+      modal.querySelector('#pi-ocr-done-close').addEventListener('click', closeModal);
+      bindQueueStatusHandlers(modal);
       return;
     }
 
@@ -451,10 +806,19 @@
     ensureDOM();
     state = {
       open: true,
+      mode: readPreferredMode(),
       step: 'select',
       stoppedPolicy: 'numbers',
+      overwriteExisting: false,
       selectedBlock: 'CURRENT',
       previewUrl: '',
+      loadingTitle: '',
+      loadingSub: '',
+      queuedSummary: null,
+      queueJobs: [],
+      queuePendingCount: 0,
+      queueLoading: true,
+      queueRunningNow: false,
       result: null,
       checkedMap: {},
       editedValues: {},
@@ -465,6 +829,7 @@
     const backdrop = document.getElementById('pi-ocr-backdrop');
     backdrop.classList.add('open');
     renderModal();
+    fetchQueueStatus(false);
   }
 
   global.openPreventivePhotoOcr = openPreventivePhotoOcr;
