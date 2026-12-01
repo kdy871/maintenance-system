@@ -106,11 +106,14 @@
             </a>
         </header>
 
-        <!-- Quick Access Folders (모바일: 7개 목록 완전 통일 규격 / PC: 기존 3열 유지) -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-8 mb-3 md:mb-10">
+        <!-- 통합 래퍼 (모바일: 7개 단일 세로 리스트로 순서 지정 / PC: 기존 상단 3열 + 하단 4열 그대로 유지) -->
+        <div class="flex flex-col gap-3 md:block mb-auto">
+
+        <!-- Quick Access Folders (PC: 기존 3열 유지) -->
+        <div class="contents md:grid md:grid-cols-3 md:gap-8 md:mb-10">
             <!-- 1. 위험성 평가 발행 -->
             <a href="https://advsnet.komipo.co.kr:19091/login/login01?loginCode=rsm" target="_blank" rel="noopener noreferrer"
-                class="app-card min-h-[76px] md:min-h-0 p-4 md:p-6 rounded-2xl border border-slate-200/70 md:border-slate-100 shadow-sm flex items-center gap-3.5 md:gap-4 hover:border-blue-200 group transition-all w-full text-left">
+                class="order-1 md:order-none app-card min-h-[76px] md:min-h-0 p-4 md:p-6 rounded-2xl border border-slate-200/70 md:border-slate-100 shadow-sm flex items-center gap-3.5 md:gap-4 hover:border-blue-200 group transition-all w-full text-left">
                 <div
                     class="w-12 h-12 rounded-2xl md:rounded-xl bg-blue-50 flex-shrink-0 flex items-center justify-center text-blue-600 group-hover:scale-110 transition-transform">
                     <i data-lucide="shield-check" class="w-6 h-6"></i>
@@ -128,9 +131,9 @@
                 <i data-lucide="zap" class="hidden md:block w-4 h-4 text-blue-400 ml-auto shrink-0 group-hover:animate-pulse"></i>
             </a>
 
-            <!-- 2. 예방점검 -->
+            <!-- 3. 예방점검 -->
             <a id="preventive-inspection-btn" href="./preventive-inspection/index.html"
-                class="app-card min-h-[76px] md:min-h-0 p-4 md:p-6 rounded-2xl border border-slate-200/70 md:border-slate-100 shadow-sm flex items-center gap-3.5 md:gap-4 hover:border-violet-200 group transition-all">
+                class="order-3 md:order-none app-card min-h-[76px] md:min-h-0 p-4 md:p-6 rounded-2xl border border-slate-200/70 md:border-slate-100 shadow-sm flex items-center gap-3.5 md:gap-4 hover:border-violet-200 group transition-all">
                 <div
                     class="w-12 h-12 rounded-2xl md:rounded-xl bg-violet-50 flex-shrink-0 flex items-center justify-center text-violet-600 group-hover:scale-110 transition-transform">
                     <i data-lucide="clipboard-check" class="w-6 h-6"></i>
@@ -148,9 +151,9 @@
                 <i data-lucide="arrow-right" class="hidden md:block w-4 h-4 text-slate-300 ml-auto shrink-0 group-hover:text-violet-400"></i>
             </a>
 
-            <!-- 3. 전기부 회비 -->
+            <!-- 7. 전기부 회비 내역 -->
             <a href="./dues-app/index.html"
-                class="app-card min-h-[76px] md:min-h-0 p-4 md:p-6 rounded-2xl border border-slate-200/70 md:border-slate-100 shadow-sm flex items-center gap-3.5 md:gap-4 hover:border-teal-200 group transition-all">
+                class="order-7 md:order-none app-card min-h-[76px] md:min-h-0 p-4 md:p-6 rounded-2xl border border-slate-200/70 md:border-slate-100 shadow-sm flex items-center gap-3.5 md:gap-4 hover:border-teal-200 group transition-all">
                 <div
                     class="w-12 h-12 rounded-2xl md:rounded-xl bg-teal-50 flex-shrink-0 flex items-center justify-center text-teal-600 group-hover:scale-110 transition-transform">
                     <i data-lucide="coins" class="w-6 h-6"></i>
@@ -169,11 +172,11 @@
             </a>
         </div>
 
-        <!-- Scalable Grid Layout (모바일: 위 3개와 100% 동일 규격 / PC: 기존 4열 세로 카드 유지) -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-8 mb-auto">
+        <!-- Scalable Grid Layout (PC: 기존 4열 세로 카드 유지) -->
+        <div class="contents md:grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 md:gap-8">
 
-            <!-- 4. 작업지시서 -->
-            <a href="./work-orders/selector.html" class="group block">
+            <!-- 2. 작업지시서 -->
+            <a href="./work-orders/selector.html" class="order-2 md:order-none group block">
                 <div
                     class="app-card min-h-[76px] md:min-h-0 h-full p-4 md:p-8 rounded-2xl md:rounded-[2rem] border border-slate-200/70 md:border-slate-100 shadow-sm relative overflow-hidden flex flex-row md:flex-col items-center md:items-start gap-3.5 md:gap-0">
                     <div
@@ -200,8 +203,8 @@
                 </div>
             </a>
 
-            <!-- 5. 브러쉬 교체 (모바일: 우측 인라인 관리자 버튼으로 높이 100% 통일 / PC: 기존 하단 버튼 유지) -->
-            <div class="group block relative h-full">
+            <!-- 4. 브러쉬 교체 (모바일: 우측 인라인 관리자 버튼으로 높이 100% 통일 / PC: 기존 하단 버튼 유지) -->
+            <div class="order-4 md:order-none group block relative h-full">
                 <div
                     class="app-card min-h-[76px] md:min-h-0 h-full p-4 md:p-8 rounded-2xl md:rounded-[2rem] border border-slate-200/70 md:border-slate-100 shadow-sm relative overflow-hidden flex flex-row md:flex-col items-center md:items-stretch gap-2 md:gap-0">
                     <a href="./brush-status/inspector.html"
@@ -235,8 +238,8 @@
                 </div>
             </div>
 
-            <!-- 6. Soot Blower -->
-            <a href="./soot-blower-app/index.html" class="group block">
+            <!-- 5. Soot Blower -->
+            <a href="./soot-blower-app/index.html" class="order-5 md:order-none group block">
                 <div
                     class="app-card min-h-[76px] md:min-h-0 h-full p-4 md:p-8 rounded-2xl md:rounded-[2rem] border border-slate-200/70 md:border-slate-100 shadow-sm relative overflow-hidden flex flex-row md:flex-col items-center md:items-start gap-3.5 md:gap-0">
                     <div
@@ -261,8 +264,8 @@
                 </div>
             </a>
 
-            <!-- 7. EP 설비 관리 -->
-            <a href="./tr/index.html" class="group block">
+            <!-- 6. EP 설비 관리 -->
+            <a href="./tr/index.html" class="order-6 md:order-none group block">
                 <div
                     class="app-card min-h-[76px] md:min-h-0 h-full p-4 md:p-8 rounded-2xl md:rounded-[2rem] border border-slate-200/70 md:border-slate-100 shadow-sm relative overflow-hidden flex flex-row md:flex-col items-center md:items-start gap-3.5 md:gap-0">
                     <div
@@ -286,6 +289,8 @@
                     <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 shrink-0 md:hidden"></i>
                 </div>
             </a>
+
+        </div>
 
         </div>
 
