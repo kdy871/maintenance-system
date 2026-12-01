@@ -635,6 +635,19 @@
                             total: data.items.length,
                             items: compactItems
                         }));
+                        // 예방점검 즉시 열기용 전체 시트 캐시도 함께 저장 (임시저장 draft 키는 건드리지 않음)
+                        if (data.activeSheet) {
+                            const spId = data.spreadsheetId || '1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8';
+                            try {
+                                localStorage.setItem(`prev_insp_sheet_cache_v1::${spId}::${data.activeSheet}`, JSON.stringify({
+                                    ...data,
+                                    _cachedAt: Date.now()
+                                }));
+                                if (!localStorage.getItem(`prev_insp_last_sheet_v1::${spId}`)) {
+                                    localStorage.setItem(`prev_insp_last_sheet_v1::${spId}`, data.activeSheet);
+                                }
+                            } catch {}
+                        }
                     }
                 } catch (e) {
                     console.warn('Pre-fetch failed (preventive_inspection):', e);

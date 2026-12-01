@@ -142,9 +142,13 @@
         <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
             <!-- 1단계: 담당 파트 선택 (5개 파트 + 기타 공용) -->
             <div>
-                <div class="flex items-center justify-between mb-1.5">
+                <div class="flex items-center justify-between gap-2 mb-1.5">
                     <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
-                    <span class="text-[10px] font-bold text-slate-400" id="active-sheet-label">연동 시트: -</span>
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span id="sync-status-pill"
+                            class="hidden items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0"></span>
+                        <span class="text-[10px] font-bold text-slate-400 truncate" id="active-sheet-label">연동 시트: -</span>
+                    </div>
                 </div>
                 <div id="part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 md:gap-2">
                     <!-- Dynamic Part Buttons -->
@@ -282,6 +286,14 @@
             { id: 'quarterly', label: '분기', keywords: ['분기'] }
         ];
 
+        const SHEET_CACHE_PREFIX = `prev_insp_sheet_cache_v1::${SPREADSHEET_ID}::`;
+        const LAST_SHEET_KEY = `prev_insp_last_sheet_v1::${SPREADSHEET_ID}`;
+        const sheetCacheMem = {};
+        let latestLoadToken = 0;
+        let isWarmingSiblings = false;
+        let hasWarmedSession = false;
+        let isSavingSheet = false;
+
         let sheetData = {
             sheetNames: [],
             activeSheet: '',
@@ -300,8 +312,218 @@
             lucide.createIcons();
             updateLiveClock();
             setInterval(updateLiveClock, 10000);
-            loadFromSheet(false);
+            loadFromSheet(false, readLastSheetName());
         });
+
+        function setSyncPill(mode, text) {
+            const pill = document.getElementById('sync-status-pill');
+            if (!pill) return;
+            if (!mode || mode === 'hidden') {
+                pill.className = 'hidden items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0';
+                pill.innerHTML = '';
+                return;
+            }
+            if (mode === 'syncing') {
+                pill.className = 'inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 bg-blue-50 text-blue-600';
+                pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span><span>${escapeHtml(text || '최신 확인 중')}</span>`;
+            } else if (mode === 'synced') {
+                pill.className = 'inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 bg-emerald-50 text-emerald-700';
+                pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>${escapeHtml(text || '최신')}</span>`;
+            } else if (mode === 'offline') {
+                pill.className = 'inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 bg-amber-50 text-amber-700';
+                pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>${escapeHtml(text || '오프라인 캐시')}</span>`;
+            }
+        }
+
+        function readLastSheetName() {
+            try {
+                return localStorage.getItem(LAST_SHEET_KEY) || '';
+            } catch {
+                return '';
+            }
+        }
+
+        function writeLastSheetName(sheetName) {
+            if (!sheetName) return;
+            try {
+                localStorage.setItem(LAST_SHEET_KEY, sheetName);
+            } catch {}
+        }
+
+        function readSheetCache(sheetName) {
+            if (sheetName && sheetCacheMem[sheetName]) {
+                return sheetCacheMem[sheetName];
+            }
+            try {
+                let targetKey = sheetName ? (SHEET_CACHE_PREFIX + sheetName) : '';
+                if (!targetKey) {
+                    const last = readLastSheetName();
+                    if (last) targetKey = SHEET_CACHE_PREFIX + last;
+                }
+                if (targetKey) {
+                    const raw = localStorage.getItem(targetKey);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && Array.isArray(parsed.items)) {
+                            if (parsed.activeSheet) sheetCacheMem[parsed.activeSheet] = parsed;
+                            return parsed;
+                        }
+                    }
+                }
+                if (!sheetName) {
+                    for (let i = 0; i < localStorage.length; i++) {
+                        const k = localStorage.key(i);
+                        if (k && k.startsWith(SHEET_CACHE_PREFIX)) {
+                            const raw = localStorage.getItem(k);
+                            if (!raw) continue;
+                            const parsed = JSON.parse(raw);
+                            if (parsed && Array.isArray(parsed.items)) {
+                                if (parsed.activeSheet) sheetCacheMem[parsed.activeSheet] = parsed;
+                                return parsed;
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('Sheet cache read error:', e);
+            }
+            return null;
+        }
+
+        function writeSheetCache(sheetName, data) {
+            if (!sheetName || !data || !Array.isArray(data.items)) return;
+            const payload = {
+                success: true,
+                spreadsheetId: data.spreadsheetId || SPREADSHEET_ID,
+                sheetNames: data.sheetNames || [],
+                activeSheet: sheetName,
+                blocks: data.blocks || [],
+                dates: data.dates || [],
+                items: data.items.map(({ _idx, ...rest }) => rest),
+                updatedAt: data.updatedAt || new Date().toISOString(),
+                _cachedAt: Date.now()
+            };
+            sheetCacheMem[sheetName] = payload;
+            const storageKey = SHEET_CACHE_PREFIX + sheetName;
+            const serialized = JSON.stringify(payload);
+            try {
+                localStorage.setItem(storageKey, serialized);
+            } catch (e) {
+                // 용량 초과 시 오래된 시트 캐시만 비우고 재시도 (임시저장 draft는 절대 삭제하지 않음)
+                try {
+                    const cacheEntries = [];
+                    for (let i = 0; i < localStorage.length; i++) {
+                        const k = localStorage.key(i);
+                        if (k && k.startsWith(SHEET_CACHE_PREFIX) && k !== storageKey) {
+                            let ts = 0;
+                            try {
+                                const obj = JSON.parse(localStorage.getItem(k) || '{}');
+                                ts = Number(obj._cachedAt || 0);
+                            } catch {}
+                            cacheEntries.push({ key: k, ts });
+                        }
+                    }
+                    cacheEntries.sort((a, b) => a.ts - b.ts);
+                    cacheEntries.slice(0, 3).forEach(entry => localStorage.removeItem(entry.key));
+                    localStorage.setItem(storageKey, serialized);
+                } catch (e2) {
+                    console.warn('Sheet cache write skipped:', e2);
+                }
+            }
+        }
+
+        function getSheetDataFingerprint(data) {
+            if (!data || !Array.isArray(data.items)) return '';
+            const itemsSig = data.items.map(it => {
+                const entry = getSheetSavedEntry(it);
+                return `${it.key}|${it.row}|${entry.value}|${entry.note}|${(it.options || []).join(',')}`;
+            }).join('\n');
+            return `${data.activeSheet}::${(data.sheetNames || []).join(',')}::${(data.blocks || []).length}::${itemsSig}`;
+        }
+
+        function mergeFreshSheetWithoutBlur(freshData) {
+            // 사용자가 입력칸에 포커스 중이고 시트 구조가 동일하면 DOM 재생성 없이 안전하게 기준값만 최신화
+            if (!freshData || freshData.activeSheet !== sheetData.activeSheet) return false;
+            if (!Array.isArray(freshData.items) || freshData.items.length !== sheetData.items.length) return false;
+            for (let i = 0; i < freshData.items.length; i++) {
+                if (freshData.items[i].key !== sheetData.items[i].key) return false;
+            }
+
+            const activeEl = document.activeElement;
+            sheetData.sheetNames = freshData.sheetNames || sheetData.sheetNames;
+            sheetData.blocks = freshData.blocks || sheetData.blocks;
+            sheetData.dates = freshData.dates || sheetData.dates;
+            sheetData.items = freshData.items.map((item, idx) => ({ ...item, _idx: idx }));
+
+            sheetData.items.forEach((item, idx) => {
+                const key = item.key;
+                if (dirtyKeys.has(key)) return; // 사용자가 수정 중인 칸은 절대 덮어쓰지 않음
+                const saved = getSheetSavedEntry(item);
+                workingValues[key] = { value: saved.value, note: saved.note };
+
+                const valEl = document.getElementById(`val-${idx}`);
+                if (valEl && valEl !== activeEl && valEl.value !== saved.value) {
+                    valEl.value = saved.value;
+                    if (valEl.tagName === 'SELECT') {
+                        valEl.className = `sheet-select-pill ${getSelectStyleClass(saved.value)}`;
+                    }
+                }
+                const noteEl = document.getElementById(`note-${idx}`);
+                if (noteEl && noteEl !== activeEl && noteEl.value !== saved.note) {
+                    noteEl.value = saved.note;
+                }
+                refreshRowHighlight(idx, key);
+            });
+            updateProgressUI();
+            return true;
+        }
+
+        async function warmSiblingSheets(currentData) {
+            if (isWarmingSiblings || hasWarmedSession || isDemoMode) return;
+            if (!currentData || !Array.isArray(currentData.sheetNames) || currentData.sheetNames.length <= 1) return;
+            isWarmingSiblings = true;
+            hasWarmedSession = true;
+
+            try {
+                // 각 파트의 주간 시트 + 현재 파트의 월간/분기 시트를 백그라운드로 조용히 캐싱
+                const targets = [];
+                const activePart = PARTS.find(p => p.id === activePartId);
+                if (activePart) {
+                    findAnySheetsForPart(activePart).forEach(name => {
+                        if (name !== currentData.activeSheet && !targets.includes(name)) targets.push(name);
+                    });
+                }
+                PARTS.forEach(p => {
+                    const wk = findSheetForPartAndCycle(p, CYCLES[0]) || findAnySheetsForPart(p)[0];
+                    if (wk && wk !== currentData.activeSheet && !targets.includes(wk)) targets.push(wk);
+                });
+
+                const FRESH_TTL_MS = 5 * 60 * 1000;
+                const separator = GAS_WEB_APP_URL.includes('?') ? '&' : '?';
+
+                for (let i = 0; i < targets.length; i++) {
+                    if (isSavingSheet) break;
+                    const name = targets[i];
+                    const existing = readSheetCache(name);
+                    if (existing && existing._cachedAt && (Date.now() - existing._cachedAt) < FRESH_TTL_MS) {
+                        continue;
+                    }
+                    try {
+                        const params = new URLSearchParams();
+                        params.set('sheet', name);
+                        params.set('t', Date.now().toString());
+                        const res = await fetch(`${GAS_WEB_APP_URL}${separator}${params.toString()}`);
+                        if (!res.ok) continue;
+                        const data = await res.json();
+                        if (data && data.success !== false && Array.isArray(data.items) && data.activeSheet) {
+                            writeSheetCache(data.activeSheet, data);
+                        }
+                    } catch {}
+                }
+            } finally {
+                isWarmingSiblings = false;
+            }
+        }
 
         function formatCurrentDateTime(dateObj) {
             const y = dateObj.getFullYear();
@@ -332,6 +554,7 @@
             const errorBox = document.getElementById('error-box');
             const sheetContainer = document.getElementById('sheet-container');
             const refreshIcon = document.getElementById('refresh-icon');
+            const myToken = ++latestLoadToken;
 
             errorBox.classList.add('hidden');
             refreshIcon.classList.add('animate-spin');
@@ -349,13 +572,30 @@
             document.getElementById('demo-badge').classList.add('hidden');
             document.getElementById('setup-banner').classList.add('hidden');
 
-            if (sheetData.items.length === 0 || forceRefresh) {
-                loadingBox.classList.remove('hidden');
-                sheetContainer.classList.add('hidden');
+            const reqSheet = targetSheetName || sheetData.activeSheet || readLastSheetName() || '';
+
+            // 1. 로컬 캐시 즉시 표시 (작업지시서와 동일한 0.01초 고속 로딩)
+            let hasRenderedCache = false;
+            let renderedSig = '';
+            const cachedData = readSheetCache(reqSheet);
+            if (cachedData && (!reqSheet || cachedData.activeSheet === reqSheet)) {
+                applyLoadedSheetData(cachedData);
+                renderedSig = getSheetDataFingerprint(cachedData);
+                hasRenderedCache = true;
+                loadingBox.classList.add('hidden');
+                sheetContainer.classList.remove('hidden');
+                setSyncPill('syncing', '최신 확인 중');
+            } else {
+                // 처음 여는 시트여서 캐시가 없을 때만 로딩 박스 표시
+                if (sheetData.items.length === 0 || (targetSheetName && targetSheetName !== sheetData.activeSheet)) {
+                    loadingBox.classList.remove('hidden');
+                    sheetContainer.classList.add('hidden');
+                }
+                setSyncPill('syncing', '불러오는 중');
             }
 
+            // 2. 백그라운드에서 구글 시트 최신 데이터 동기화
             try {
-                const reqSheet = targetSheetName || sheetData.activeSheet || '';
                 const params = new URLSearchParams();
                 if (reqSheet) params.set('sheet', reqSheet);
                 params.set('t', Date.now().toString());
@@ -369,16 +609,61 @@
                     throw new Error(data.error || '시트 데이터를 읽을 수 없습니다.');
                 }
 
-                applyLoadedSheetData(data);
-                if (forceRefresh) showToast(`[${data.activeSheet}] 시트를 불러왔습니다.`);
+                // 항상 캐시에 최신본 저장 (사용자가 이미 다른 탭으로 이동했더라도 다음 전환 때 즉시 표시)
+                if (data.activeSheet) {
+                    writeSheetCache(data.activeSheet, data);
+                }
+
+                // 요청 사이에 사용자가 다른 탭을 눌렀다면 현재 화면은 건드리지 않음
+                if (myToken !== latestLoadToken) return;
+
+                if (data.activeSheet) {
+                    writeLastSheetName(data.activeSheet);
+                }
+
+                const freshSig = getSheetDataFingerprint(data);
+                const isEditingCell = document.activeElement &&
+                    sheetContainer.contains(document.activeElement) &&
+                    (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT');
+
+                if (!hasRenderedCache || freshSig !== renderedSig) {
+                    if (hasRenderedCache && isEditingCell && mergeFreshSheetWithoutBlur(data)) {
+                        // 입력 포커스 유지한 채 기준값만 안전 반영
+                    } else {
+                        applyLoadedSheetData(data);
+                    }
+                }
+
+                setSyncPill('synced', '최신');
+                setTimeout(() => {
+                    if (myToken === latestLoadToken) setSyncPill('hidden');
+                }, 2200);
+
+                if (forceRefresh) showToast(`[${data.activeSheet}] 최신 시트를 불러왔습니다.`);
+
+                // 첫 로드 완료 후 다른 파트/주기 탭을 백그라운드로 미리 캐싱
+                if (!hasWarmedSession) {
+                    setTimeout(() => warmSiblingSheets(data), 1200);
+                }
             } catch (err) {
                 console.error(err);
-                errorBox.classList.remove('hidden');
-                document.getElementById('error-msg').textContent = `연동 오류: ${err.message}`;
+                if (myToken !== latestLoadToken) return;
+                if (hasRenderedCache) {
+                    setSyncPill('offline', '오프라인 캐시');
+                    if (forceRefresh) showToast('오프라인 상태여서 저장된 캐시를 표시합니다.');
+                } else {
+                    setSyncPill('hidden');
+                    errorBox.classList.remove('hidden');
+                    document.getElementById('error-msg').textContent = `연동 오류: ${err.message}`;
+                }
             } finally {
-                loadingBox.classList.add('hidden');
-                sheetContainer.classList.remove('hidden');
-                refreshIcon.classList.remove('animate-spin');
+                if (myToken === latestLoadToken) {
+                    loadingBox.classList.add('hidden');
+                    if (sheetData.items.length > 0) {
+                        sheetContainer.classList.remove('hidden');
+                    }
+                    refreshIcon.classList.remove('animate-spin');
+                }
             }
         }
 
@@ -604,7 +889,8 @@
 
             if (targetSheet && targetSheet !== sheetData.activeSheet) {
                 activeSectionTitle = 'ALL';
-                loadFromSheet(true, targetSheet);
+                writeLastSheetName(targetSheet);
+                loadFromSheet(false, targetSheet);
             } else if (!targetSheet) {
                 showToast(`구글 시트에서 [${part.label}] 관련 탭을 찾지 못했습니다. (예: ${part.label}(주간))`);
             }
@@ -613,7 +899,8 @@
         function selectCycleSheet(sheetName) {
             if (!sheetName || sheetName === sheetData.activeSheet) return;
             activeSectionTitle = 'ALL';
-            loadFromSheet(true, sheetName);
+            writeLastSheetName(sheetName);
+            loadFromSheet(false, sheetName);
         }
 
         function getSheetSavedEntry(item) {
@@ -1186,6 +1473,7 @@
                 return;
             }
 
+            isSavingSheet = true;
             saveBtn.disabled = true;
             saveBtn.innerHTML = `<span class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>저장 중...</span>`;
 
@@ -1205,6 +1493,16 @@
                     throw new Error((result && result.error) || '저장에 실패했습니다.');
                 }
 
+                // 방금 저장한 값을 로컬 캐시에도 즉시 반영해 재진입 시 예전 값이 보이지 않게 처리
+                entries.forEach(en => {
+                    const item = sheetData.items.find(i => i.key === en.key);
+                    if (item) {
+                        item.currentValue = en.value;
+                        item.currentNote = en.note;
+                    }
+                });
+                writeSheetCache(sheetData.activeSheet, sheetData);
+
                 localStorage.removeItem(getDraftStorageKey());
                 showToast(`[${result.activeSheet}] ${saveDateTimeLabel} 열에 ${result.updatedCount}건 저장 완료!`);
                 await loadFromSheet(false, sheetData.activeSheet);
@@ -1212,6 +1510,7 @@
                 console.error(err);
                 alert(`저장 중 오류가 발생했습니다.\n${err.message}`);
             } finally {
+                isSavingSheet = false;
                 saveBtn.disabled = false;
                 saveBtn.innerHTML = `<i data-lucide="save" class="w-4 h-4"></i><span>시트에 저장</span>`;
                 lucide.createIcons();

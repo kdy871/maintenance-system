@@ -11,11 +11,11 @@
  * 3. 시트에서 항목(행)을 추가/삭제/수정하거나 새 시트 탭(월간/분기 등)을 추가하면 웹 새로고침 시 즉시 반영됩니다.
  */
 
-const SPREADSHEET_ID = '1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8';
+const WEBAPP_SPREADSHEET_ID = '1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8';
 
 function doGet(e) {
   try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const sheets = ss.getSheets().filter(function (s) {
       return !s.isSheetHidden() && s.getName() !== '점검이력_DB';
     });
@@ -32,7 +32,7 @@ function doGet(e) {
 
     return jsonResponse({
       success: true,
-      spreadsheetId: SPREADSHEET_ID,
+      spreadsheetId: WEBAPP_SPREADSHEET_ID,
       sheetNames: sheetNames,
       activeSheet: sheet.getName(),
       blocks: parsed.blocks,
@@ -67,7 +67,7 @@ function doPost(e) {
   lock.waitLock(15000);
 
   try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const sheetName = payload.sheetName ? String(payload.sheetName) : '';
     const sheet = (sheetName && ss.getSheetByName(sheetName)) || ss.getSheets()[0];
 
@@ -574,81 +574,125 @@ function handleOcrFill(payload) {
       return jsonResponse({ success: false, error: '매칭할 점검표 항목이 없습니다.' });
     }
 
-    // 토큰 절약 & 정확도 향상을 위해 항목 리스트를 간결한 표 형식으로 정리 (최대 250항목)
+    // [속도 최적화] 긴 key 문자열 대신 짧은 숫자 번호(1..N)로 매핑 + 블록명 중복 제거 (입력 토큰 ~75% 절감)
     const limitedItems = targetItems.slice(0, 250);
-    const validKeySet = {};
-    const itemLines = limitedItems.map(function (it, idx) {
-      validKeySet[it.key] = true;
-      const metaStr = Array.isArray(it.meta) ? it.meta.filter(Boolean).join(' | ') : (it.label || '');
-      const optStr = Array.isArray(it.options) && it.options.length > 0 ? (' [선택지: ' + it.options.join('/') + ']') : '';
-      return (idx + 1) + '. key="' + it.key + '" | 블록="' + (it.blockTitle || '') + '" | 항목="' + metaStr + '"' + optStr;
-    }).join('\n');
+    const idToItem = {};
+    const groupedLines = [];
+    let lastBlockTitle = null;
 
-    let stoppedRule = '정지 중(0 rpm 등)인 설비라도 모니터에 숫자가 표시되어 있으면 그 숫자를 그대로 입력합니다.';
+    for (let idx = 0; idx < limitedItems.length; idx++) {
+      const it = limitedItems[idx];
+      const numId = idx + 1;
+      const metaStr = Array.isArray(it.meta) ? it.meta.filter(Boolean).join(' | ') : (it.label || '');
+      const optStr = Array.isArray(it.options) && it.options.length > 0 ? (' [' + it.options.join('/') + ']') : '';
+      const blk = String(it.blockTitle || '').trim();
+      if (blk && blk !== lastBlockTitle) {
+        groupedLines.push('## ' + blk);
+        lastBlockTitle = blk;
+      }
+      idToItem[numId] = { key: it.key, shortLabel: metaStr || it.label || '' };
+      groupedLines.push(numId + ': ' + metaStr + optStr);
+    }
+    const itemLines = groupedLines.join('\n');
+
+    let stoppedRule = '정지 중(0 rpm 등) 설비도 모니터에 숫자가 있으면 숫자 그대로 입력.';
     if (stoppedPolicy === 'skip') {
-      stoppedRule = '정지 중(0 rpm 또는 전류 1A 미만 정지 상태)인 설비는 matches 배열에 포함하지 말고, 현재 운전 중인 설비만 매칭하세요.';
+      stoppedRule = '정지 중(0 rpm 또는 전류 1A 미만) 설비는 제외하고 운전 중인 설비만 매칭.';
     } else if (stoppedPolicy === 'label') {
-      stoppedRule = '정지 중(0 rpm 또는 전류 1A 미만 정지 상태)인 설비의 점검값은 "정지"로 입력하세요 (단, 선택지가 있으면 그중 가장 유사한 값 선택).';
+      stoppedRule = '정지 중(0 rpm 또는 전류 1A 미만) 설비는 "정지"(또는 유사 선택지)로 입력.';
     }
 
     const promptText = [
-      '당신은 발전소 전기설비 예방점검 전문가입니다. 첨부된 제어실(DCS/HMI) 모니터 사진에서 수치와 상태를 정확히 읽어 아래 [점검표 항목 목록]의 key와 1:1로 매칭하세요.',
+      '발전소 제어실 모니터 사진에서 수치/상태를 읽어 아래 [점검항목] 번호와 1:1 매칭하세요.',
+      '규칙:',
+      '1) 호기 일치 필수(#3 UNIT/3호기 사진은 3호기 항목만 매칭, 타 호기 절대 금지).',
+      '2) 설비명·세부채널(SLP A~D, WIND TEMP U/V/W, TOP/BTM BRG, VIB X/Y, 전류 등) 정확히 1:1 매칭.',
+      '3) 순수 숫자만(단위 제외, 소수점·음수 정확히). 단일 통합 행이면 해당 채널 최고값(MAX), U/V/W 분리 행이면 각 상 개별 입력.',
+      '4) 정지 설비: ' + stoppedRule,
+      '5) 사진에 없거나 불확실한 번호는 제외.',
+      '출력은 반드시 아래 초간결 JSON만 반환:',
+      '{"t":"사진 호기/시스템명","m":[[번호,"값"],[번호,"값"]]}',
       '',
-      '[엄격한 매칭 규칙]',
-      '1. 호기(Unit) 일치 필수: 사진에 "#3 UNIT" / "3호기"가 보이면 반드시 3호기 항목에만 매칭하고, 1/2/4호기 항목에는 절대 매칭하지 마세요.',
-      '2. 설비명·세부채널 1:1 매칭: 예) SLP A/B/C/D, WIND TEMP U/V/W, TOP/BTM BRG TEMP, VIB X/Y, 전류(amp) 등 각 행의 기기명과 세부 항목명이 정확히 일치하는 항목만 매칭하세요.',
-      '3. 단위는 빼고 순수 숫자(예: "37.7", "170.7", "89")만 value에 넣으세요. 소수점과 음수(-)를 정확히 읽으세요.',
-      '4. 점검표에 U/V/W 또는 X/Y가 하나로 합쳐진 단일 행만 있을 경우, 해당 채널들 중 최고값(MAX) 숫자를 value에 넣고 sourceLabel에 전체 값을 적어주세요. 반대로 U, V, W가 각각 별도 행이면 반드시 각 상(phase) 값을 개별 매칭하세요.',
-      '5. 정지 설비 규칙: ' + stoppedRule,
-      '6. 사진에서 확인되지 않거나 불확실한 항목은 절대 추측하지 말고 matches에서 제외하세요.',
-      '7. key 값은 반드시 아래 목록에 있는 문자열 그대로 정확히 복사해 반환하세요.',
-      '',
-      '[출력 JSON 형식 - 반드시 이 JSON 객체만 출력]',
-      '{',
-      '  "detectedTitle": "사진 상단의 호기/시스템명 (예: 3호기 P3300 SEA WATER LIFT PUMP SYSTEM)",',
-      '  "detectedTime": "사진에 표시된 시각 (없으면 빈 문자열)",',
-      '  "summary": "인식 요약 한 줄",',
-      '  "matches": [',
-      '    { "key": "목록의 정확한 key", "value": "추출된 값", "sourceLabel": "모니터의 원래 항목명과 값 (예: SLP D WIND TEMP U = 37.7℃)", "confidence": "high 또는 medium" }',
-      '  ]',
-      '}',
-      '',
-      '[점검표 항목 목록]',
+      '[점검항목]',
       itemLines
     ].join('\n');
 
-    const modelName = String(props.getProperty('GEMINI_MODEL') || 'gemini-2.5-flash').trim();
-    const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(apiKey);
-
-    const requestBody = {
-      contents: [
-        {
-          parts: [
-            { text: promptText },
-            {
-              inline_data: {
-                mime_type: mimeType,
-                data: imageBase64
-              }
+    const startedAtMs = Date.now();
+    const primaryModel = String(props.getProperty('GEMINI_MODEL') || 'gemini-3.5-flash-lite').trim();
+    const baseContents = [
+      {
+        parts: [
+          { text: promptText },
+          {
+            inline_data: {
+              mime_type: mimeType,
+              data: imageBase64
             }
-          ]
+          }
+        ]
+      }
+    ];
+    // [속도 핵심] Gemini 3.x 기본 내부 사고(Thinking)가 켜져 있으면 항목 많은 표에서 60초+ 지연되므로 'low'로 제한
+    const requestBodyLowThinking = {
+      contents: baseContents,
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        thinkingConfig: {
+          thinkingLevel: 'low'
         }
-      ],
+      }
+    };
+    const requestBodyPlain = {
+      contents: baseContents,
       generationConfig: {
         temperature: 0.1,
         responseMimeType: 'application/json'
       }
     };
 
-    const httpRes = UrlFetchApp.fetch(apiUrl, {
-      method: 'post',
-      contentType: 'application/json',
-      payload: JSON.stringify(requestBody),
-      muteHttpExceptions: true
-    });
+    // 503/429 일시 혼잡 시 대기 재시도 없이 즉시 다음 고속 모델로 우회
+    const candidateModels = getOcrCandidateModels_(apiKey, primaryModel);
+    let statusCode = 0;
+    let resText = '';
+    let usedModel = primaryModel;
+    const triedModels = [];
 
-    const statusCode = httpRes.getResponseCode();
-    const resText = httpRes.getContentText();
+    for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+      const mName = candidateModels[mIdx];
+      triedModels.push(mName);
+      const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
+
+      let httpRes = UrlFetchApp.fetch(apiUrl, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(requestBodyLowThinking),
+        muteHttpExceptions: true
+      });
+      statusCode = httpRes.getResponseCode();
+      resText = httpRes.getContentText();
+      usedModel = mName;
+
+      // thinkingConfig 미지원 모델(HTTP 400)이면 즉시 thinkingConfig 제거 후 1회 재요청
+      if (statusCode === 400 && /thinking/i.test(resText)) {
+        httpRes = UrlFetchApp.fetch(apiUrl, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify(requestBodyPlain),
+          muteHttpExceptions: true
+        });
+        statusCode = httpRes.getResponseCode();
+        resText = httpRes.getContentText();
+      }
+
+      if (statusCode >= 200 && statusCode < 300) {
+        break;
+      }
+      if (statusCode === 503 || statusCode === 429 || statusCode === 500 || statusCode === 404) {
+        continue; // 지연 없이 바로 다음 고속 모델로 우회
+      }
+      break;
+    }
 
     if (statusCode < 200 || statusCode >= 300) {
       let errDetail = resText;
@@ -660,20 +704,22 @@ function handleOcrFill(payload) {
       } catch (e) {}
       return jsonResponse({
         success: false,
-        error: 'Gemini API 오류 (HTTP ' + statusCode + '): ' + errDetail
+        error: 'Gemini API 오류 (HTTP ' + statusCode + ', 시도: ' + triedModels.join(' → ') + '): ' + errDetail
       });
     }
 
     const geminiJson = JSON.parse(resText);
-    const rawText = geminiJson &&
+    const respParts = geminiJson &&
       geminiJson.candidates &&
       geminiJson.candidates[0] &&
       geminiJson.candidates[0].content &&
-      geminiJson.candidates[0].content.parts &&
-      geminiJson.candidates[0].content.parts[0] &&
-      geminiJson.candidates[0].content.parts[0].text
-      ? String(geminiJson.candidates[0].content.parts[0].text).trim()
-      : '';
+      Array.isArray(geminiJson.candidates[0].content.parts)
+      ? geminiJson.candidates[0].content.parts
+      : [];
+    const answerParts = respParts.filter(function (p) { return p && !p.thought && typeof p.text === 'string'; });
+    const rawText = answerParts.length > 0
+      ? answerParts.map(function (p) { return p.text; }).join('\n').trim()
+      : (respParts[0] && respParts[0].text ? String(respParts[0].text).trim() : '');
 
     if (!rawText) {
       return jsonResponse({ success: false, error: 'AI 응답에서 인식 결과를 읽지 못했습니다.' });
@@ -683,29 +729,54 @@ function handleOcrFill(payload) {
     const cleanedJsonText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
     const parsed = JSON.parse(cleanedJsonText);
 
-    const rawMatches = Array.isArray(parsed.matches) ? parsed.matches : [];
+    // 초간결 응답 {"t":"...", "m":[[번호,"값"], ...]} -> 기존 웹 호환 포맷으로 복원
+    let rawMatches = [];
+    if (Array.isArray(parsed.m)) {
+      rawMatches = parsed.m;
+    } else if (parsed.m && typeof parsed.m === 'object') {
+      rawMatches = Object.keys(parsed.m).map(function (k) { return [k, parsed.m[k]]; });
+    } else if (Array.isArray(parsed.matches)) {
+      rawMatches = parsed.matches;
+    }
     const safeMatches = [];
     const seenKey = {};
     for (let i = 0; i < rawMatches.length; i++) {
-      const m = rawMatches[i];
-      if (!m || !m.key || !validKeySet[m.key] || seenKey[m.key]) continue;
-      const val = String(m.value === undefined || m.value === null ? '' : m.value).trim();
-      if (val === '') continue;
-      seenKey[m.key] = true;
+      const entry = rawMatches[i];
+      let targetObj = null;
+      let val = '';
+
+      if (Array.isArray(entry) && entry.length >= 2) {
+        const numId = parseInt(entry[0], 10);
+        targetObj = idToItem[numId] || null;
+        val = String(entry[1] === undefined || entry[1] === null ? '' : entry[1]).trim();
+      } else if (entry && typeof entry === 'object') {
+        const numId = parseInt(entry.id || entry.i || entry.key, 10);
+        if (!isNaN(numId) && idToItem[numId]) {
+          targetObj = idToItem[numId];
+        }
+        val = String(entry.value !== undefined ? entry.value : (entry.v !== undefined ? entry.v : '')).trim();
+      }
+
+      if (!targetObj || !targetObj.key || seenKey[targetObj.key] || val === '') continue;
+      seenKey[targetObj.key] = true;
       safeMatches.push({
-        key: m.key,
+        key: targetObj.key,
         value: val,
-        sourceLabel: String(m.sourceLabel || '').trim(),
-        confidence: String(m.confidence || 'high')
+        sourceLabel: val,
+        confidence: 'high'
       });
     }
 
+    const elapsedSec = ((Date.now() - startedAtMs) / 1000).toFixed(1);
+    const detectedTitle = String(parsed.t || parsed.detectedTitle || '');
+    const modelInfo = usedModel + ', ' + elapsedSec + '초' + (triedModels.length > 1 ? ', 우회 ' + (triedModels.length - 1) + '회' : '');
     return jsonResponse({
       success: true,
-      model: modelName,
-      detectedTitle: String(parsed.detectedTitle || ''),
+      model: usedModel,
+      elapsedSec: Number(elapsedSec),
+      detectedTitle: detectedTitle,
       detectedTime: String(parsed.detectedTime || ''),
-      summary: String(parsed.summary || ('총 ' + safeMatches.length + '개 항목을 인식했습니다.')),
+      summary: (detectedTitle ? (detectedTitle + ' · ') : '') + '총 ' + safeMatches.length + '개 항목 인식 완료 (' + modelInfo + ')',
       matches: safeMatches
     });
   } catch (err) {
@@ -714,4 +785,77 @@ function handleOcrFill(payload) {
       error: '사진 인식 처리 중 오류: ' + err.toString()
     });
   }
+}
+
+/**
+ * 현재 API 키에서 사용 가능한 대체 Flash/Lite 모델 목록을 동적으로 조회 (6시간 캐시)
+ */
+function getOcrCandidateModels_(apiKey, primaryModel) {
+  const result = [];
+  const addUnique = function (name) {
+    if (name && result.indexOf(name) === -1) result.push(name);
+  };
+  addUnique(primaryModel);
+  // 무료 티어 지원 고속 비전 모델 우선 순위
+  [
+    'gemini-3.5-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-4-hydrogen',
+    'gemini-3.1-flash-lite',
+    'gemini-3.8-flash'
+  ].forEach(addUnique);
+
+  try {
+    const cache = CacheService.getScriptCache();
+    let cachedList = cache.get('OCR_ALT_MODELS_V3');
+    let altModels = [];
+
+    if (cachedList) {
+      altModels = JSON.parse(cachedList);
+    } else {
+      const listUrl = 'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey);
+      const res = UrlFetchApp.fetch(listUrl, { method: 'get', muteHttpExceptions: true });
+      if (res.getResponseCode() === 200) {
+        const data = JSON.parse(res.getContentText());
+        const models = Array.isArray(data.models) ? data.models : [];
+        models.forEach(function (m) {
+          const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+          if (methods.indexOf('generateContent') === -1) return;
+          const shortName = String(m.name || '').replace(/^models\//, '');
+          if (!shortName) return;
+          // 무료 티어 지원 Flash / Lite / Hydrogen 계열만 포함 (유료 전용 omni/pro/carbon/neon/argon 제외)
+          const isAllowedFamily =
+            shortName.indexOf('flash') !== -1 ||
+            shortName.indexOf('lite') !== -1 ||
+            shortName.indexOf('hydrogen') !== -1;
+          const isExcluded =
+            shortName.indexOf('omni') !== -1 ||
+            shortName.indexOf('tts') !== -1 ||
+            shortName.indexOf('audio') !== -1 ||
+            shortName.indexOf('image') !== -1 ||
+            shortName.indexOf('embedding') !== -1 ||
+            shortName.indexOf('robotics') !== -1 ||
+            shortName.indexOf('decision') !== -1;
+          if (shortName.indexOf('gemini') !== -1 && isAllowedFamily && !isExcluded) {
+            altModels.push(shortName);
+          }
+        });
+        altModels.sort().reverse();
+        cache.put('OCR_ALT_MODELS_V3', JSON.stringify(altModels.slice(0, 6)), 21600);
+      }
+    }
+
+    for (let i = 0; i < altModels.length; i++) {
+      addUnique(altModels[i]);
+      if (result.length >= 6) break;
+    }
+  } catch (e) {}
+  return result;
+}
+
+/**
+ * [최초 1회 권한 승인용] 편집기에서 이 함수를 선택 후 실행하면 외부 통신(UrlFetchApp) 권한 검토 창이 뜹니다.
+ */
+function testOcrAuth() {
+  Logger.log('외부 통신 권한 테스트 응답 코드: ' + UrlFetchApp.fetch('https://www.google.com').getResponseCode());
 }
