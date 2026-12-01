@@ -146,12 +146,25 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !state.open || state.step === 'loading') return;
+      if (!state.open || state.step === 'loading') return;
       if (state.zoomPhotoIndex >= 0) {
-        state.zoomPhotoIndex = -1;
-        renderModal();
-        return;
+        if (e.key === 'ArrowLeft' && state.zoomPhotoIndex > 0) {
+          state.zoomPhotoIndex--;
+          renderOverlays();
+          return;
+        }
+        if (e.key === 'ArrowRight' && state.zoomPhotoIndex < state.stagedPhotos.length - 1) {
+          state.zoomPhotoIndex++;
+          renderOverlays();
+          return;
+        }
+        if (e.key === 'Escape') {
+          state.zoomPhotoIndex = -1;
+          renderModal();
+          return;
+        }
       }
+      if (e.key !== 'Escape') return;
       if (state.confirmOpen) {
         state.confirmOpen = false;
         renderModal();
@@ -546,32 +559,55 @@
 
     let html = '';
 
-    // 1. 썸네일 확대 보기 라이트박스 (100% 불투명 다크 배경 + safe-area 적용)
+    // 1. 썸네일 확대 보기 라이트박스 (100% 불투명 다크 배경 + 좌우 스와이프/화살표 + 간결한 삭제/확인 버튼)
     if (state.zoomPhotoIndex >= 0 && state.stagedPhotos[state.zoomPhotoIndex]) {
       const idx = state.zoomPhotoIndex;
+      const total = state.stagedPhotos.length;
       const p = state.stagedPhotos[idx];
+      const hasPrev = idx > 0;
+      const hasNext = idx < total - 1;
+      const arrowBtnStyle = (enabled) => `position:absolute;top:50%;transform:translateY(-50%);z-index:10;width:44px;height:44px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;line-height:1;background-color:rgba(148,163,184,${enabled ? '0.32' : '0.12'});color:rgba(255,255,255,${enabled ? '0.92' : '0.28'});border:1px solid rgba(255,255,255,${enabled ? '0.22' : '0.08'});cursor:${enabled ? 'pointer' : 'default'};user-select:none;`;
+
+      const arrowsHtml = total > 1 ? `
+        <button type="button" id="pi-ocr-zoom-prev" ${hasPrev ? '' : 'disabled'} aria-label="이전 사진"
+          style="${arrowBtnStyle(hasPrev)}left:6px;">‹</button>
+        <button type="button" id="pi-ocr-zoom-next" ${hasNext ? '' : 'disabled'} aria-label="다음 사진"
+          style="${arrowBtnStyle(hasNext)}right:6px;">›</button>
+      ` : '';
+
+      const dotsHtml = total > 1 ? `
+        <div style="display:flex;align-items:center;justify-content:center;gap:6px;padding-bottom:10px;flex-shrink:0;">
+          ${state.stagedPhotos.map((_, dIdx) => `
+            <span style="width:${dIdx === idx ? '18px' : '6px'};height:6px;border-radius:9999px;background-color:${dIdx === idx ? '#ffffff' : 'rgba(148,163,184,0.45)'};transition:all 0.2s;"></span>
+          `).join('')}
+        </div>` : '';
+
       html += `
         <div id="pi-ocr-zoom-overlay"
           style="position:fixed;inset:0;z-index:20020;background-color:#020617;display:flex;flex-direction:column;padding:calc(16px + env(safe-area-inset-top, 0px)) 16px calc(18px + env(safe-area-inset-bottom, 0px));">
           <div class="flex items-center justify-between gap-3 pb-3 border-b border-slate-800 shrink-0" style="color:#ffffff;">
             <div class="min-w-0">
-              <div class="text-sm font-black truncate">사진 확인 (${idx + 1} / ${state.stagedPhotos.length})</div>
+              <div class="text-sm font-black truncate">사진 확인 (${idx + 1} / ${total})</div>
               <div class="text-[11px] text-slate-300 truncate">${escapeHtml(p.name)} · ${p.sizeKb}KB</div>
             </div>
             <button type="button" id="pi-ocr-zoom-close"
               class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-extrabold shrink-0">닫기</button>
           </div>
-          <div class="flex-1 min-h-0 flex items-center justify-center overflow-auto py-3">
-            <img src="${p.previewUrl}" alt="확대 사진" class="max-w-full max-h-full rounded-xl object-contain shadow-2xl" />
+          <div id="pi-ocr-zoom-stage"
+            style="position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:12px 0;touch-action:pan-y;">
+            ${arrowsHtml}
+            <img src="${p.previewUrl}" alt="확대 사진" draggable="false"
+              style="max-width:100%;max-height:100%;border-radius:12px;object-fit:contain;user-select:none;-webkit-user-drag:none;" />
           </div>
-          <div class="pt-3 border-t border-slate-800 flex items-center justify-center gap-2 shrink-0">
+          ${dotsHtml}
+          <div class="pt-3 border-t border-slate-800 grid grid-cols-2 gap-2.5 max-w-sm w-full mx-auto shrink-0">
             <button type="button" id="pi-ocr-zoom-delete"
-              class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black">
-              🗑️ 이 사진 삭제하고 다시 찍기
+              class="py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black active:scale-95 transition-all">
+              삭제
             </button>
             <button type="button" id="pi-ocr-zoom-ok"
-              class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs font-black">
-              선명함 · 확인 완료
+              class="py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-sm font-black active:scale-95 transition-all">
+              확인
             </button>
           </div>
         </div>`;
@@ -645,6 +681,10 @@
     const zoomClose = modal.querySelector('#pi-ocr-zoom-close');
     const zoomOk = modal.querySelector('#pi-ocr-zoom-ok');
     const zoomDelete = modal.querySelector('#pi-ocr-zoom-delete');
+    const zoomPrev = modal.querySelector('#pi-ocr-zoom-prev');
+    const zoomNext = modal.querySelector('#pi-ocr-zoom-next');
+    const zoomStage = modal.querySelector('#pi-ocr-zoom-stage');
+
     if (zoomClose) {
       zoomClose.addEventListener('click', () => {
         state.zoomPhotoIndex = -1;
@@ -657,11 +697,55 @@
         renderModal();
       });
     }
+    if (zoomPrev) {
+      zoomPrev.addEventListener('click', () => {
+        if (state.zoomPhotoIndex > 0) {
+          state.zoomPhotoIndex--;
+          renderOverlays();
+        }
+      });
+    }
+    if (zoomNext) {
+      zoomNext.addEventListener('click', () => {
+        if (state.zoomPhotoIndex < state.stagedPhotos.length - 1) {
+          state.zoomPhotoIndex++;
+          renderOverlays();
+        }
+      });
+    }
+    if (zoomStage && state.stagedPhotos.length > 1) {
+      let touchStartX = 0;
+      let touchStartY = 0;
+      zoomStage.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length === 1) {
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+      zoomStage.addEventListener('touchend', (e) => {
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0 && state.zoomPhotoIndex < state.stagedPhotos.length - 1) {
+            state.zoomPhotoIndex++;
+            renderOverlays();
+          } else if (dx > 0 && state.zoomPhotoIndex > 0) {
+            state.zoomPhotoIndex--;
+            renderOverlays();
+          }
+        }
+      }, { passive: true });
+    }
     if (zoomDelete) {
       zoomDelete.addEventListener('click', () => {
         if (state.zoomPhotoIndex >= 0) {
           state.stagedPhotos.splice(state.zoomPhotoIndex, 1);
-          state.zoomPhotoIndex = -1;
+          if (state.stagedPhotos.length === 0) {
+            state.zoomPhotoIndex = -1;
+          } else if (state.zoomPhotoIndex >= state.stagedPhotos.length) {
+            state.zoomPhotoIndex = state.stagedPhotos.length - 1;
+          }
           renderModal();
         }
       });
