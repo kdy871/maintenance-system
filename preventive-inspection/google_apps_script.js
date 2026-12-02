@@ -82,6 +82,11 @@ function doPost(e) {
       return handleGetOcrQueueStatus();
     }
 
+    // [신규] 브러쉬 교체 입력 시 3/4호기 발전기 주간점검 5번 항목 '점검내용(F열)' 자동 기입
+    if (payload && payload.action === 'syncBrushReplacement') {
+      return handleSyncBrushReplacement(payload);
+    }
+
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) {
       return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 2~3초 후 다시 눌러주세요.' });
@@ -1290,6 +1295,204 @@ function getOcrCandidateModels_(apiKey, primaryModel) {
     }
   } catch (e) {}
   return result;
+}
+
+/**
+ * [신규] 브러쉬 교체 페이지에서 등록한 위치들을
+ * 터빈전기(주간) 시트 -> 3호기/4호기 발전기 주간 점검표 -> 5번 항목 '점검내용(F열)'에 간결하게 자동 기입합니다.
+ * - 점검값(E열, 양호/불량 드롭다운) 및 날짜 헤더는 건드리지 않습니다.
+ * - 같은 주에 이미 기입된 위치가 있으면 쉼표(, )로 깔끔하게 누적(중복 위치 자동 제외)합니다.
+ */
+function handleSyncBrushReplacement(payload) {
+  const rawUnit = String((payload && payload.unit) || '').trim();
+  const unitMatch = rawUnit.match(/([34])/);
+  if (!unitMatch) {
+    return jsonResponse({ success: false, error: '유효한 호기(3호기/4호기) 정보가 없습니다: ' + rawUnit });
+  }
+  const unitNum = unitMatch[1];
+
+  const rawLocations = Array.isArray(payload && payload.locations) ? payload.locations : [];
+  const cleanLocations = [];
+  const seenIncoming = {};
+  for (let i = 0; i < rawLocations.length; i++) {
+    const loc = String(rawLocations[i] || '').trim();
+    if (!loc) continue;
+    const upper = loc.toUpperCase();
+    if (seenIncoming[upper]) continue;
+    seenIncoming[upper] = true;
+    cleanLocations.push(loc);
+  }
+  if (cleanLocations.length === 0) {
+    return jsonResponse({ success: false, error: '기입할 브러쉬 위치 목록이 비어 있습니다.' });
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.' });
+  }
+
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const sheets = ss.getSheets().filter(function (s) {
+      return !s.isSheetHidden() && s.getName() !== '점검이력_DB' && s.getName() !== OCR_QUEUE_SHEET_NAME;
+    });
+
+    // 1. 터빈전기(주간) 시트 탐색
+    let targetSheet = null;
+    const sheetMatchers = [
+      function (n) { return n.indexOf('터빈전기') !== -1 && n.indexOf('주간') !== -1; },
+      function (n) { return n.indexOf('터빈') !== -1 && n.indexOf('주간') !== -1; },
+      function (n) { return n.indexOf('발전기') !== -1 && n.indexOf('주간') !== -1; },
+      function (n) { return n.indexOf('주간') !== -1; }
+    ];
+    for (let m = 0; m < sheetMatchers.length && !targetSheet; m++) {
+      for (let i = 0; i < sheets.length; i++) {
+        const normName = String(sheets[i].getName() || '').replace(/\s+/g, '');
+        if (sheetMatchers[m](normName)) {
+          targetSheet = sheets[i];
+          break;
+        }
+      }
+    }
+    if (!targetSheet) {
+      return jsonResponse({ success: false, error: '터빈전기 주간점검 시트를 찾지 못했습니다.' });
+    }
+
+    // 2. 3호기/4호기 발전기 점검표 블록 탐색
+    const parsed = parseInspectionSheet(targetSheet);
+    if (!parsed.blocks || parsed.blocks.length === 0) {
+      return jsonResponse({ success: false, error: targetSheet.getName() + ' 시트에서 점검표 블록을 찾지 못했습니다.' });
+    }
+
+    const unitToken = unitNum + '호기';
+    let targetBlock = null;
+    // 우선: '3호기'/'4호기' + '발전기' 모두 포함
+    for (let b = 0; b < parsed.blocks.length; b++) {
+      const tNorm = String(parsed.blocks[b].title || '').replace(/\s+/g, '');
+      if ((tNorm.indexOf(unitToken) !== -1 || tNorm.indexOf('#' + unitNum) !== -1) && tNorm.indexOf('발전기') !== -1) {
+        targetBlock = parsed.blocks[b];
+        break;
+      }
+    }
+    // 차선: 블록 제목에 호기만 포함된 경우
+    if (!targetBlock) {
+      for (let b = 0; b < parsed.blocks.length; b++) {
+        const tNorm = String(parsed.blocks[b].title || '').replace(/\s+/g, '');
+        if (tNorm.indexOf(unitToken) !== -1 || tNorm.indexOf('#' + unitNum) !== -1) {
+          targetBlock = parsed.blocks[b];
+          break;
+        }
+      }
+    }
+    if (!targetBlock) {
+      return jsonResponse({ success: false, error: targetSheet.getName() + ' 시트에서 ' + unitToken + ' 발전기 점검표를 찾지 못했습니다.' });
+    }
+
+    // 3. 해당 블록 내 5번 항목 탐색
+    let noColIdx = 0;
+    if (Array.isArray(targetBlock.metaHeaders)) {
+      for (let h = 0; h < targetBlock.metaHeaders.length; h++) {
+        const hdr = String(targetBlock.metaHeaders[h] || '').replace(/\s+/g, '').toLowerCase();
+        if (hdr === 'no' || hdr === 'no.' || hdr === '번호' || hdr === '순번' || hdr === '항목번호') {
+          noColIdx = h;
+          break;
+        }
+      }
+    }
+
+    const blockItems = parsed.items.filter(function (it) { return it.blockId === targetBlock.id; });
+    const num5Candidates = [];
+    for (let i = 0; i < blockItems.length; i++) {
+      const it = blockItems[i];
+      const rawNo = String((it.meta && it.meta[noColIdx]) || '').trim();
+      const normNo = rawNo.replace(/[\s.번()\-]/g, '').replace(/^0+/, '');
+      if (normNo === '5') {
+        num5Candidates.push(it);
+      }
+    }
+
+    let targetItem = null;
+    if (num5Candidates.length === 1) {
+      targetItem = num5Candidates[0];
+    } else if (num5Candidates.length > 1) {
+      for (let i = 0; i < num5Candidates.length; i++) {
+        const joined = (num5Candidates[i].meta || []).join(' ').toLowerCase();
+        if (/브러쉬|브러시|brush|교체/.test(joined)) {
+          targetItem = num5Candidates[i];
+          break;
+        }
+      }
+      if (!targetItem) targetItem = num5Candidates[0];
+    } else {
+      // 번호가 변경된 경우 안전 폴백: 브러쉬/Brush 키워드 탐색
+      for (let i = 0; i < blockItems.length; i++) {
+        const joined = (blockItems[i].meta || []).join(' ').toLowerCase();
+        if (/브러쉬|브러시|brush/.test(joined) && /교체|마모|길이/.test(joined)) {
+          targetItem = blockItems[i];
+          break;
+        }
+      }
+      if (!targetItem) {
+        for (let i = 0; i < blockItems.length; i++) {
+          const joined = (blockItems[i].meta || []).join(' ').toLowerCase();
+          if (/브러쉬|브러시|brush/.test(joined)) {
+            targetItem = blockItems[i];
+            break;
+          }
+        }
+      }
+    }
+
+    if (!targetItem) {
+      return jsonResponse({ success: false, error: targetBlock.title + '에서 5번 브러쉬 항목을 찾지 못했습니다.' });
+    }
+
+    // 4. 점검내용(F열)만 위치 간결 누적 (점검값 E열 및 날짜 헤더는 그대로 유지)
+    const activePair = targetBlock.dates && targetBlock.dates.length > 0 ? targetBlock.dates[0] : null;
+    const noteCol = (activePair && activePair.noteCol)
+      ? activePair.noteCol
+      : ((activePair ? activePair.valCol : (targetBlock.firstValCol || 5)) + 1);
+
+    const noteRange = targetSheet.getRange(targetItem.row, noteCol);
+    const existingText = String(noteRange.getDisplayValue() || '').trim();
+
+    const existingTokens = {};
+    if (existingText) {
+      existingText.split(/[,\n]+/).forEach(function (tok) {
+        const t = String(tok || '').trim().toUpperCase();
+        if (t) existingTokens[t] = true;
+      });
+    }
+
+    const toAdd = cleanLocations.filter(function (loc) {
+      return !existingTokens[loc.toUpperCase()];
+    });
+
+    let nextText = existingText;
+    if (toAdd.length > 0) {
+      nextText = existingText ? (existingText + ', ' + toAdd.join(', ')) : toAdd.join(', ');
+      noteRange.setValue(nextText);
+      SpreadsheetApp.flush();
+    }
+
+    return jsonResponse({
+      success: true,
+      sheetName: targetSheet.getName(),
+      blockTitle: targetBlock.title,
+      row: targetItem.row,
+      itemLabel: targetItem.label,
+      noteValue: nextText,
+      addedLocations: toAdd
+    });
+  } catch (err) {
+    return jsonResponse({
+      success: false,
+      error: err.toString(),
+      stack: err.stack || ''
+    });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**

@@ -322,6 +322,7 @@
             <div class="p-4 space-y-3">
                 <p class="text-xs font-bold text-slate-600" id="modal-subtitle"></p>
                 <div id="modal-list" class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2.5 rounded-xl bg-slate-50 border border-slate-200"></div>
+                <p id="modal-sync-note" class="text-[11px] font-bold text-slate-500 bg-blue-50/70 border border-blue-100 rounded-xl px-3 py-2 leading-snug"></p>
                 <div class="grid grid-cols-2 gap-2 pt-1">
                     <button type="button" onclick="closeConfirmModal()"
                         class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">
@@ -388,6 +389,8 @@
 
     <script>
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyn5VaSQ0Fd21EgY5OcHQRPc7-oRpwQTiGzoaJlXnWeNCPPpM3CWUynSGPnjYKb5LO7jg/exec";
+        const PREVENTIVE_GAS_URL = "https://script.google.com/macros/s/AKfycby5JI00cAiE2VLEvwDnlqBzoz6URpDkjvilPLRD7w7dvi2plk82cOav9GSAeGPEIN5taA/exec";
+        const PREVENTIVE_SPREADSHEET_ID = "1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8";
 
         // 관리자 4자리 PIN 검증 (SHA-256 해시 · Apps Script와 실시간 동기화 -> 웹에서 바로 변경 가능)
         const ADMIN_PIN_SALT = 'oneplant-brush-pin::';
@@ -1143,12 +1146,60 @@
             document.getElementById('modal-list').innerHTML = list.map(code =>
                 `<span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-black">${code}</span>`
             ).join('');
+            const syncNoteEl = document.getElementById('modal-sync-note');
+            if (syncNoteEl) {
+                syncNoteEl.textContent = `📌 예방점검 [${currentUnit}호기 발전기 주간점검 5번] 점검내용에도 위치가 자동 기입됩니다.`;
+            }
             document.getElementById('confirm-modal').classList.remove('hidden');
         }
 
         function closeConfirmModal() {
             if (isSubmitting) return;
             document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        function invalidatePreventiveWeeklyCache(sheetName) {
+            try {
+                const prefix = `prev_insp_sheet_cache_v1::${PREVENTIVE_SPREADSHEET_ID}::`;
+                const exactKey = sheetName ? (prefix + sheetName) : '';
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const k = localStorage.key(i);
+                    if (!k || !k.startsWith(prefix)) continue;
+                    const suffix = k.slice(prefix.length);
+                    if (k === exactKey || (suffix.includes('터빈') && suffix.includes('주간'))) {
+                        localStorage.removeItem(k);
+                    }
+                }
+            } catch {}
+        }
+
+        async function syncBrushToPreventiveInspection(unitLabel, locations) {
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+            try {
+                const res = await fetch(PREVENTIVE_GAS_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'syncBrushReplacement',
+                        unit: unitLabel,
+                        locations: locations
+                    }),
+                    signal: controller ? controller.signal : undefined
+                });
+                const text = await res.text();
+                let data = null;
+                try { data = JSON.parse(text); } catch {}
+                if (data && data.success) {
+                    invalidatePreventiveWeeklyCache(data.sheetName);
+                    return { ok: true, data };
+                }
+                return { ok: false, error: (data && data.error) || '응답 형식 오류' };
+            } catch (err) {
+                return { ok: false, error: err && err.message ? err.message : '통신 오류' };
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
         }
 
         async function submitSelectedBrushes() {
@@ -1161,6 +1212,7 @@
             confirmBtn.textContent = `등록 중 (0/${list.length})...`;
 
             try {
+                const unitLabel = `${currentUnit}호기`;
                 const nowIso = new Date().toISOString();
                 for (let i = 0; i < list.length; i++) {
                     const code = list[i];
@@ -1169,7 +1221,7 @@
                         method: 'POST',
                         mode: 'no-cors',
                         body: JSON.stringify({
-                            brushId: `${currentUnit}호기`,
+                            brushId: unitLabel,
                             location: code
                         })
                     });
@@ -1181,7 +1233,7 @@
                         existing.lastDate = nowIso;
                     } else {
                         globalStats.push({
-                            unit: `${currentUnit}호기`,
+                            unit: unitLabel,
                             location: code,
                             count: 1,
                             lastDate: nowIso
@@ -1189,12 +1241,23 @@
                     }
                 }
 
+                // 예방점검(터빈전기 주간 3/4호기 발전기 5번 점검내용) 자동 연동
+                confirmBtn.textContent = '예방점검 5번 자동 기입 중...';
+                const syncResult = await syncBrushToPreventiveInspection(unitLabel, list);
+                if (!syncResult.ok) {
+                    console.warn('Preventive inspection brush sync failed:', syncResult.error);
+                }
+
                 try { localStorage.setItem('brush_stats_cache', JSON.stringify(globalStats)); } catch {}
                 selectedCodes.clear();
                 isSubmitting = false;
                 closeConfirmModal();
                 renderAll();
-                showToast(`✅ [${currentUnit}호기] ${list.length}개 브러쉬 교체 등록 완료!`);
+                if (syncResult.ok) {
+                    showToast(`✅ [${unitLabel}] ${list.length}개 등록 + 예방점검 5번 자동 기입 완료!`);
+                } else {
+                    showToast(`✅ [${unitLabel}] ${list.length}개 등록 완료 (예방점검 자동연동 확인 필요)`);
+                }
 
                 setTimeout(loadStats, 2000);
             } catch (err) {
