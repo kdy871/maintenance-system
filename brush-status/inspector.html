@@ -3,884 +3,646 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="ONE PLANT">
-    <meta name="theme-color" content="#f8fafc">
+    <meta name="theme-color" content="#2563eb" id="theme-color-meta">
     <link rel="manifest" href="../manifest.json">
     <link rel="apple-touch-icon" href="../icons/icon-180.png">
     <link rel="stylesheet" href="../shared/pwa.css">
-    <title>브러쉬 이력 조회 (확인용)</title>
+    <title>브러쉬 이력 조회</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap');
-
-        /* 스타일은 기존과 동일하되, 텍스트 스타일 추가 */
-        :root {
-            --yard-bg: #f3e5f5;
-            --yard-header: #9c27b0;
-            --boiler-bg: #fff8e1;
-            --boiler-header: #fbc02d;
-            --btn-base: #fff;
-            --btn-hover: #e3f2fd;
-        }
-
-        /* Eco-Friendly Mesh Gradient Background */
         body {
-            font-family: 'Malgun Gothic', 'Outfit', sans-serif;
-            margin: 0;
-            padding: 0;
-            padding-bottom: 50px;
-            /* 맨 아래 여백 추가 */
-            background-color: #f8fafc;
-            background-image:
-                radial-gradient(at 0% 0%, rgba(186, 230, 253, 0.5) 0px, transparent 50%),
-                /* Sky Blue */
-                radial-gradient(at 100% 0%, rgba(187, 247, 208, 0.5) 0px, transparent 50%),
-                /* Nature Green */
-                radial-gradient(at 100% 100%, rgba(224, 242, 254, 0.5) 0px, transparent 50%),
-                /* Light Blue */
-                radial-gradient(at 0% 100%, rgba(220, 252, 231, 0.5) 0px, transparent 50%);
-            /* Light Green */
-            background-attachment: fixed;
-            /* Keeps gradient stable during scroll */
-            color: #333;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #0f172a;
             min-height: 100vh;
+            background-attachment: fixed;
+            -webkit-tap-highlight-color: transparent;
+            transition: background 0.25s ease;
         }
 
-        h2 {
-            text-align: center;
-            margin-bottom: 30px;
+        /* 3호기: 파란색 그라데이션 테마 */
+        body.theme-unit-3 {
+            background: linear-gradient(155deg, #eff6ff 0%, #dbeafe 45%, #bfdbfe 100%);
         }
 
-        /* [NEW] Header Styles matching One Plant Design */
-        .header-container {
-            text-align: center;
-            margin-top: 30px;
-            /* 창 위쪽 여백 조정 (60px -> 30px) */
-            margin-bottom: 40px;
-            animation: fadeIn 0.8s ease-out;
+        body.theme-unit-3 .unit-header {
+            background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
+            border-color: rgba(255, 255, 255, 0.2);
         }
 
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(-10px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
+        body.theme-unit-3 .unit-card-frame {
+            border-color: rgba(147, 197, 253, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(37, 99, 235, 0.22);
         }
 
-        .header-logo-link {
-            display: inline-flex;
+        /* 4호기: 빨간색 그라데이션 테마 */
+        body.theme-unit-4 {
+            background: linear-gradient(155deg, #fff1f2 0%, #ffe4e6 45%, #fecdd3 100%);
+        }
+
+        body.theme-unit-4 .unit-header {
+            background: linear-gradient(135deg, #be123c 0%, #e11d48 55%, #dc2626 100%);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        body.theme-unit-4 .unit-card-frame {
+            border-color: rgba(253, 164, 175, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(225, 29, 72, 0.22);
+        }
+
+        .brush-cell {
+            position: relative;
+            display: flex;
             flex-direction: column;
+            align-items: center;
             justify-content: center;
-            align-items: center;
-            gap: 5px;
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(10px);
-            padding: 20px 60px;
-            /* Wider padding for watermark look */
-            border-radius: 9999px;
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.5);
-            text-decoration: none;
-            transition: all 0.3s ease;
-            position: relative;
-            overflow: hidden;
-            /* Essential for watermark cropping */
-        }
-
-        .header-logo-link:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-        }
-
-        /* Watermark Logo Style */
-        .watermark-logo {
-            position: absolute;
-            right: -20px;
-            bottom: -20px;
-            width: 100px;
-            /* Adjust size as needed */
-            height: 100px;
-            opacity: 0.1;
-            transform: rotate(12deg);
-            pointer-events: none;
-            filter: grayscale(100%);
-            transition: transform 0.5s ease;
-            z-index: 0;
-        }
-
-        .header-logo-link:hover .watermark-logo {
-            transform: scale(1.1) rotate(6deg);
-        }
-
-        .header-logo-img {
-            width: 60px;
-            height: 60px;
-            object-fit: contain;
-        }
-
-        .header-text-col {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            line-height: 1;
-            gap: 5px;
-            position: relative;
-            z-index: 10;
-            /* Ensure text is above watermark */
-        }
-
-        .brand-text-main {
-            font-size: 2.5rem;
-            font-family: 'Arial', sans-serif;
-            font-weight: 900;
-            background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            letter-spacing: -2px;
-            white-space: nowrap;
-        }
-
-        .brand-text-sub {
-            font-size: 0.9rem;
-            font-family: 'Arial', sans-serif;
-            font-weight: 700;
-            color: #94a3b8;
-            text-transform: uppercase;
-            letter-spacing: 0.2em;
-            white-space: nowrap;
-        }
-
-        /* [NEW] 통합 컨트롤 그리드 (4개 버튼: 3호기, 4호기, 이번달, 전체통계) */
-        .control-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 15px;
-            margin-bottom: 25px;
-            max-width: 1400px;
-            margin-left: auto;
-            margin-right: auto;
-            padding: 0 10px;
-        }
-
-        .control-card {
-            background: white;
-            border-radius: 12px;
-            padding: 12px 10px;
-            text-align: center;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-            cursor: pointer;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            min-height: 80px;
-            /* 높이 축소 */
-            position: relative;
-            overflow: hidden;
-            border: 1px solid #e0e0e0;
-            border-bottom-width: 5px;
-            /* 하단 포인트 강조 */
-        }
-
-        .control-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 10px rgba(0, 0, 0, 0.08);
-        }
-
-        /* 아이콘 스타일 */
-        /* .card-icon {
-            font-size: 28px;
-            margin-bottom: 8px;
-            transition: transform 0.3s ease;
-        }
-
-        .control-card:hover .card-icon {
-            transform: scale(1.1);
-        } */
-
-        .card-title {
-            font-size: 14px;
-            font-weight: 700;
-            color: #555;
-            letter-spacing: -0.5px;
-            margin-bottom: 2px;
-        }
-
-        .card-value {
-            font-size: 20px;
-            font-weight: 800;
-            color: #1a1a1a;
-            font-family: 'Arial', sans-serif;
-        }
-
-        .card-sub {
-            font-size: 11px;
-            color: #999;
-            margin-top: 2px;
-            font-weight: 500;
-        }
-
-        /* 1, 2번 카드: 호기 선택 */
-        .unit-card {
-            border-bottom: 4px solid transparent;
-        }
-
-        /* [NEW] Generator Unit 3/4 텍스트 스타일 (Black to Gray Gradient) */
-        .unit-card .card-title {
-            font-size: 24px;
-            font-weight: 800;
-            letter-spacing: -0.5px;
-            margin-bottom: 0;
-            line-height: 1.2;
-            font-family: 'Arial', sans-serif;
-
-            /* Text Gradient Effect */
-            background: linear-gradient(180deg, #000000 0%, #7d7d7d 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-            text-fill-color: transparent;
-        }
-
-        .unit-card.active {
-            background: #eef2ff;
-            border-color: #2962ff;
-            /* 전체 테두리도 색상 변경 */
-            border-bottom-width: 6px;
-        }
-
-        /* Active State Text Color Overrides */
-        .unit-card.unit-3-style.active .card-title {
-            color: #000000;
-            /* 검은색 유지 (요청사항) 또는 테마색? -> "찐한 검은색" 요청이 있었으므로 검은색 유지 */
-        }
-
-        .unit-card.unit-4-style.active .card-title {
-            color: #000000;
-        }
-
-        /* .unit-card.active .card-title {
-            color: #2962ff; 
-        } -> Removed to keep black as requested */
-
-        /* ------------------------------------------------------------- */
-        /* [스타일] 3호기 카드 (Blue Theme) */
-        /* ------------------------------------------------------------- */
-        .unit-card.unit-3-style {
-            border-bottom-color: #2962ff;
-        }
-
-        /* .unit-card.unit-3-style .card-icon {
-            color: #2962ff;
-        } */
-
-        /* Active State */
-        .unit-card.unit-3-style.active {
-            background: #eef2ff;
-            border-color: #2962ff;
-            /* 전체 테두리도 색상 변경 */
-            border-bottom-width: 6px;
-        }
-
-        .unit-card.unit-3-style.active .card-value {
-            color: #2962ff;
-        }
-
-        /* ------------------------------------------------------------- */
-        /* [스타일] 4호기 카드 (Red Theme) */
-        /* ------------------------------------------------------------- */
-        .unit-card.unit-4-style {
-            border-bottom-color: #e03131;
-        }
-
-        /* .unit-card.unit-4-style .card-icon {
-            color: #e03131;
-        } */
-
-        /* Active State */
-        .unit-card.unit-4-style.active {
-            background: #fff5f5;
-            border-color: #e03131;
-            border-bottom-width: 6px;
-        }
-
-        .unit-card.unit-4-style.active .card-value {
-            color: #e03131;
-        }
-
-        /* ------------------------------------------------------------- */
-        /* [스타일] 월별 통계 (Monthly) */
-        /* ------------------------------------------------------------- */
-        .stats-card {
-            border-bottom-color: #f59f00;
-            /* Orange Accent */
-        }
-
-        /* .stats-card .card-icon {
-            filter: grayscale(100%);
-            opacity: 0.5;
-        }
-
-        .stats-card:hover .card-icon {
-            filter: none;
-            opacity: 1;
-        }
-
-        .stats-card:hover {
-            border-color: #ffc9c9;
-        } */
-
-        .stats-card .card-value {
-            color: #f59f00;
-        }
-
-        /* ------------------------------------------------------------- */
-        /* [스타일] 전체 통계 (Total Link) */
-        /* ------------------------------------------------------------- */
-        .link-card {
-            border-bottom-color: #2f9e44;
-            /* Green Accent */
-            background: #f8fff9;
-        }
-
-        /* .link-card .card-icon {
-            color: #16a34a;
-        } */
-
-        .link-card .card-title {
-            color: #2b8a3e;
-        }
-
-        .link-card:hover {
-            background: #ebfbee;
-        }
-
-        /* .link-card:hover .card-title,
-        .link-card:hover .card-icon {
-            color: white;
-        } */
-
-        /* ------------------------------------------------------------- */
-
-        /* 아코디언 상세 내역 (3번 카드 하단에 붙음? 아니면 팝업? -> 여기선 기존처럼 카드 내부 or 별도 영역. 
-           공간 제약상 별도 영역인 'accordion-area'를 그리드 아래두는게 깔끔함) */
-        .accordion-area {
-            max-width: 1400px;
-            margin: 0 auto 20px auto;
-        }
-
-        /* 모바일 대응: 2x2 그리드 */
-        @media (max-width: 768px) {
-            .control-grid {
-                gap: 10px;
-                /* 모바일은 2x2 유지 (HTML 구조상 자동 적용됨, grid-template-columns는 위에서 처리) */
-                grid-template-columns: repeat(2, 1fr);
-            }
-
-            .control-card {
-                padding: 10px;
-                min-height: 70px;
-            }
-
-            .card-title {
-                font-size: 13px;
-            }
-
-            .card-value {
-                font-size: 18px;
-            }
-
-            /* .card-icon {
-                font-size: 22px;
-                margin-bottom: 4px;
-            } */
-        }
-
-        /* ... (Existing styles below) ... */
-
-        .main-container {
-            max-width: 1400px;
-            margin: 0 auto;
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-        }
-
-        .direction-section {
-            border: 1px solid #ddd;
             border-radius: 10px;
-            overflow: hidden;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-        }
-
-        .section-header {
-            padding: 10px;
-            text-align: center;
-            font-weight: bold;
-            font-size: 1.2rem;
-            color: white;
-        }
-
-        .yard-theme .section-header {
-            background-color: var(--yard-header);
-        }
-
-        .yard-theme .content {
-            background-color: var(--yard-bg);
-        }
-
-        .boiler-theme .section-header {
-            background-color: var(--boiler-header);
-        }
-
-        .boiler-theme .content {
-            background-color: var(--boiler-bg);
-        }
-
-        .content {
-            display: flex;
-            padding: 15px;
-            gap: 20px;
-            justify-content: center;
-            flex-wrap: wrap;
-        }
-
-        .equipment-part {
-            flex: 1;
-            min-width: 300px;
-        }
-
-        .part-title {
-            text-align: center;
-            font-weight: bold;
-            margin-bottom: 10px;
-            color: #444;
-            border-bottom: 2px solid rgba(0, 0, 0, 0.1);
-            padding-bottom: 5px;
-        }
-
-        /* 그리드 및 버튼 스타일 */
-        .grid-wrapper {
-            display: grid;
-            grid-template-columns: repeat(8, 1fr);
-            gap: 10px;
-        }
-
-        .brush-btn {
-            background-color: var(--btn-base);
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            padding: 5px 2px;
-            /* 패딩 살짝 줄임 */
+            border: 1.5px solid #cbd5e1;
+            background: #ffffff;
             cursor: pointer;
-            text-align: center;
-            transition: all 0.2s;
-            height: 60px;
-            /* 높이를 살짝 키움 (글씨 2줄 들어가야 함) */
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
+            user-select: none;
+            transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
         }
 
-        .brush-btn:hover {
-            background-color: var(--btn-hover);
-            border-color: #2196f3;
+        .brush-cell:hover {
+            border-color: #3b82f6;
+            background: #eff6ff;
         }
 
-        /* 버튼 내부 텍스트 스타일 */
-        .btn-code {
-            font-size: 12px;
-            font-weight: bold;
-            margin-bottom: 4px;
-            color: #333;
+        .brush-cell:active {
+            transform: scale(0.94);
         }
 
-        .btn-count {
-            font-size: 11px;
-            color: #e03131;
-            font-weight: bold;
+        .brush-cell.heat-mid {
+            background: #fffbeb;
+            border-color: #fcd34d;
         }
 
-        /* 빨간색 누적 횟수 */
-
-        /* 구분선 */
-        .grid-wrapper>div:nth-child(8n+4) {
-            position: relative;
-        }
-
-        .grid-wrapper>div:nth-child(8n+4)::after {
-            content: "";
-            position: absolute;
-            right: -6px;
-            top: 5px;
-            bottom: 5px;
-            width: 2px;
-            background-color: #d1d1d1;
-            border-radius: 2px;
-        }
-
-        /* 로딩 표시 */
-        #loadingMsg {
-            text-align: center;
-            color: #666;
-            font-size: 0.9rem;
-            margin-bottom: 10px;
-        }
-
-        /* 상세 내역 영역 (아코디언) */
-        .accordion-content {
-            display: none;
-            padding: 15px;
-            background: #fbfbfb;
-            border: 1px dashed #ddd;
-            border-radius: 8px;
-            margin-top: 10px;
-            text-align: left;
-            animation: slideDown 0.3s ease-out;
-            border-left: 4px solid #f59f00;
-            /* Orange Accent */
-        }
-
-        @keyframes slideDown {
-            from {
-                opacity: 0;
-                transform: translateY(-10px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        .accordion-content.active {
-            display: block;
-        }
-
-        .mini-btn-container {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-        }
-
-        .mini-btn {
-            background: white;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            padding: 4px 8px;
-            font-size: 11px;
-            color: #444;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-        }
-
-        .mini-btn strong {
-            color: #2962ff;
-        }
-
-        /* 모바일 대응: 가로 배치 유지 및 컴팩트화 */
-        @media (max-width: 600px) {
-            /* .monthly-stats-container Removed */
+        .brush-cell.heat-high {
+            background: #fff1f2;
+            border-color: #fda4af;
         }
     </style>
 </head>
 
-<body>
+<body class="pb-24 theme-unit-3">
 
-    <!-- [수정됨] 텍스트 및 스타일 적용 -->
-    <header class="header-container">
-        <a href="../index.html" class="header-logo-link">
-            <!-- [CHANGED] Watermark Logo (Background) -->
-            <img src="../logo.png" alt="Logo" class="watermark-logo">
-
-            <div class="header-text-col">
-                <span class="brand-text-main">ONE PLANT</span>
-                <span class="brand-text-sub">Generator Brush</span>
+    <!-- 상단 바 (호기 색감 자동 연동) -->
+    <header class="unit-header text-white border-b sticky top-0 z-40 px-3 py-2.5 md:px-6 shadow-md">
+        <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="../index.html"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black tracking-tight truncate">브러쉬 이력 조회</h1>
+                        <span id="header-unit-badge"
+                            class="text-[11px] font-black bg-white/20 text-white px-2 py-0.5 rounded-full shrink-0">3호기</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs font-semibold text-white/80 truncate">브러쉬를 누르면 상세 교체 추이 그래프로 이동</p>
+                </div>
             </div>
-        </a>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <a href="./index.html"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-sm transition-colors active:scale-95">
+                    <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                    <span>교체 입력</span>
+                </a>
+                <a id="stats-link" href="./monthly_stats.html?unit=3"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white text-slate-900 hover:bg-white/90 text-xs font-extrabold transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">전체 통계</span>
+                </a>
+            </div>
+        </div>
     </header>
 
-    <div id="loadingMsg">데이터 불러오는 중...</div>
+    <main class="max-w-[1440px] mx-auto px-2.5 md:px-6 mt-3 space-y-3">
 
-    <!-- [NEW] 심플 & 하단 포인트 스타일 컨트롤 그리드 -->
-    <div class="control-grid">
-        <!-- 1. 3호기 버튼 (Blue Theme) -->
-        <div id="btn-unit-3" class="control-card unit-card unit-3-style active" onclick="setUnit(3)">
-            <div class="card-title">Generator Unit 3</div>
-        </div>
-
-        <!-- 2. 4호기 버튼 (Red Theme) -->
-        <div id="btn-unit-4" class="control-card unit-card unit-4-style" onclick="setUnit(4)">
-            <div class="card-title">Generator Unit 4</div>
-        </div>
-
-        <!-- 3. 월별 교체 현황 카드 (Orange Theme) -->
-        <div id="stats-card-block" class="control-card stats-card" onclick="toggleMonthlyDetail()">
-            <div class="card-title">이번 달 교체</div>
-            <div id="current-month-count" class="card-value">-</div>
-            <div id="prev-month-text" class="card-sub" style="font-size:11px; opacity:0.6;">지난달 -개</div>
-        </div>
-
-        <!-- 4. 전체 통계 이동 버튼 (Green Theme) -->
-        <div class="control-card link-card" onclick="location.href='./monthly_stats.html?unit=' + currentUnit">
-            <div class="card-title">전체 통계 보기</div>
-            <div class="card-sub">Click to View</div>
-        </div>
-    </div>
-
-    <!-- 상세 내역 아코디언 (그리드 바로 아래) -->
-    <div class="accordion-area">
-        <div id="currDetailContainer" class="accordion-content">
-            <!-- 상세 내역이 여기에 렌더링 됩니다 -->
-        </div>
-    </div>
-
-    <div class="main-container">
-        <div class="direction-section yard-theme">
-            <div class="section-header">YARD 방향</div>
-            <div class="content">
-                <div class="equipment-part">
-                    <div class="part-title">COLLECTOR (C/Y)</div>
-                    <div class="grid-wrapper" id="grid-CY"></div>
+        <!-- [모바일 전용] 최상단 통계 2카드 -->
+        <section class="lg:hidden grid grid-cols-2 gap-2">
+            <button type="button" onclick="toggleMonthlyDetail()"
+                class="p-3 rounded-2xl border border-amber-200 bg-white/95 hover:bg-amber-50/70 text-left transition-all active:scale-95 shadow-sm outline-none focus:outline-none">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-extrabold text-amber-700">이번 달 교체</span>
+                    <i data-lucide="chevron-down" id="monthly-chevron-m" class="w-3.5 h-3.5 text-amber-500 transition-transform"></i>
                 </div>
-                <div class="equipment-part">
-                    <div class="part-title">TURBINE (T/Y)</div>
-                    <div class="grid-wrapper" id="grid-TY"></div>
+                <div class="flex items-baseline gap-1.5 mt-0.5">
+                    <span id="current-month-count-m" class="text-lg font-black text-slate-900">-</span>
+                    <span id="prev-month-text-m" class="text-[10px] font-bold text-slate-400">지난달 -개</span>
+                </div>
+            </button>
+
+            <a id="total-stats-card-m" href="./monthly_stats.html?unit=3"
+                class="p-3 rounded-2xl border border-emerald-200 bg-white/95 hover:bg-emerald-50/70 text-left transition-all active:scale-95 flex flex-col justify-between shadow-sm">
+                <div class="text-[11px] font-extrabold text-emerald-700">전체 월별 통계</div>
+                <div class="text-xs font-black text-slate-800 mt-1 flex items-center gap-1">
+                    <span>그래프 보기</span>
+                    <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-emerald-600"></i>
+                </div>
+            </a>
+        </section>
+
+        <!-- [PC 전용] 슬림 1줄 컨트롤 + 통계 통합 바 -->
+        <section class="hidden lg:flex items-center justify-between gap-4 unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border px-4 py-2.5">
+            <div class="flex items-center gap-3">
+                <div id="unit-track-pc" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-blue-50/90 w-56">
+                    <button type="button" id="btn-unit-3-pc" onclick="setUnit(3)"
+                        class="py-2 px-3 rounded-lg text-sm font-black transition-all outline-none focus:outline-none">
+                        3호기
+                    </button>
+                    <button type="button" id="btn-unit-4-pc" onclick="setUnit(4)"
+                        class="py-2 px-3 rounded-lg text-sm font-black transition-all outline-none focus:outline-none">
+                        4호기
+                    </button>
+                </div>
+                <span id="sync-badge-pc" class="text-xs font-bold text-slate-400"></span>
+            </div>
+
+            <div class="flex items-center gap-2.5">
+                <button type="button" onclick="toggleMonthlyDetail()"
+                    class="flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50/60 hover:bg-amber-100/70 transition-all outline-none focus:outline-none">
+                    <span class="text-xs font-extrabold text-amber-800">이번 달 교체</span>
+                    <span id="current-month-count-pc" class="text-sm font-black text-slate-900">-</span>
+                    <span id="prev-month-text-pc" class="text-[11px] font-bold text-slate-500">지난달 -개</span>
+                    <i data-lucide="chevron-down" id="monthly-chevron-pc" class="w-3.5 h-3.5 text-amber-600 transition-transform"></i>
+                </button>
+
+                <a id="total-stats-card-pc" href="./monthly_stats.html?unit=3"
+                    class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/70 text-xs font-extrabold text-emerald-800 transition-all">
+                    <span>전체 월별 통계</span>
+                    <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-emerald-600"></i>
+                </a>
+            </div>
+        </section>
+
+        <!-- 이번 달 교체 상세 아코디언 (모바일/PC 공용) -->
+        <section id="monthly-detail-box" class="hidden bg-white/95 rounded-2xl border border-amber-200 p-3 shadow-sm">
+            <div class="text-[11px] font-extrabold text-amber-800 mb-2">📅 이번 달 교체 상세 내역 (클릭 시 그래프 이동)</div>
+            <div id="monthly-detail-list" class="flex flex-wrap gap-1.5"></div>
+        </section>
+
+        <!-- [모바일 전용] 세련된 3단 세그먼트 컨트롤 -->
+        <section class="lg:hidden unit-card-frame bg-white/95 backdrop-blur-md rounded-[22px] border overflow-hidden">
+            <div class="p-3 space-y-2.5">
+                <div class="flex items-center justify-between px-0.5">
+                    <span class="text-[11px] font-bold text-slate-400">호기 · 방향 · 구역</span>
+                    <span id="sync-badge-m" class="text-[10px] font-bold text-slate-400"></span>
+                </div>
+
+                <div id="unit-track-mobile" class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-blue-50/90">
+                    <button type="button" id="btn-unit-3-m" onclick="setUnit(3)"
+                        class="py-2.5 px-3 rounded-xl text-xs font-black transition-all outline-none focus:outline-none">
+                        3호기
+                    </button>
+                    <button type="button" id="btn-unit-4-m" onclick="setUnit(4)"
+                        class="py-2.5 px-3 rounded-xl text-xs font-black transition-all outline-none focus:outline-none">
+                        4호기
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/90">
+                    <button type="button" id="btn-side-boiler" onclick="setSide('boiler')"
+                        class="py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2">
+                        <span id="dot-boiler" class="w-2 h-2 rounded-full bg-amber-500 transition-opacity"></span>
+                        <span>BOILER 쪽</span>
+                    </button>
+                    <button type="button" id="btn-side-yard" onclick="setSide('yard')"
+                        class="py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2">
+                        <span id="dot-yard" class="w-2 h-2 rounded-full bg-purple-500 transition-opacity"></span>
+                        <span>YARD 쪽</span>
+                    </button>
                 </div>
             </div>
-        </div>
-        <div class="direction-section boiler-theme">
-            <div class="section-header">BOILER 방향</div>
-            <div class="content">
-                <div class="equipment-part">
-                    <div class="part-title">COLLECTOR (C/B)</div>
-                    <div class="grid-wrapper" id="grid-CB"></div>
-                </div>
-                <div class="equipment-part">
-                    <div class="part-title">TURBINE (T/B)</div>
-                    <div class="grid-wrapper" id="grid-TB"></div>
-                </div>
-            </div>
-        </div>
-    </div>
+
+            <div id="zone-tabs" class="grid grid-cols-2 border-t border-slate-100 bg-slate-50/50"></div>
+        </section>
+
+        <!-- [모바일 전용] 선택된 1개 구역 8열 표 -->
+        <section id="brush-stage-mobile" class="lg:hidden space-y-3"></section>
+
+        <!-- [PC 전용] 4개 구역 2×2 전체 한눈에 표 -->
+        <section id="brush-stage-pc" class="hidden lg:block space-y-3.5"></section>
+    </main>
 
     <script>
-        // =========================================================================
-        // [1] 구글 앱스 스크립트 주소 (통계 데이터 받아오기용) - 필수 입력!
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyn5VaSQ0Fd21EgY5OcHQRPc7-oRpwQTiGzoaJlXnWeNCPPpM3CWUynSGPnjYKb5LO7jg/exec";
+        const DASHBOARD_URL = "./dashboard.html";
 
-        // [2] 대시보드 주소 (그래프 보러 가기용) - 필수 입력!
-        const DASHBOARD_URL = "https://kdy871.github.io/brush-manager/dashboard.html";
-        // =========================================================================
-
-        let currentUnit = 3;
-        let globalStats = []; // 받아온 통계 데이터를 저장할 곳
-
-        const levelMapping = { 4: { left: 4, right: 8 }, 3: { left: 3, right: 7 }, 2: { left: 2, right: 6 }, 1: { left: 1, right: 5 } };
-        const cols = ['A', 'B', 'C', 'D'];
-
-        // 시작하자마자 데이터부터 가져옵니다
-        window.onload = function () {
-            fetchStats();
+        const SIDE_CONFIG = {
+            boiler: {
+                label: 'BOILER 쪽',
+                dotCls: 'bg-amber-500',
+                zones: [
+                    { code: 'C/B', title: 'COLLECTOR (C/B)' },
+                    { code: 'T/B', title: 'TURBINE (T/B)' }
+                ],
+                leftNums: [1, 2, 3, 4],
+                rightNums: [5, 6, 7, 8],
+                leftLabel: '◀ 왼쪽 (1~4번)',
+                rightLabel: '오른쪽 (5~8번) ▶',
+                cols: ['A', 'B', 'C', 'D']
+            },
+            yard: {
+                label: 'YARD 쪽',
+                dotCls: 'bg-purple-500',
+                zones: [
+                    { code: 'T/Y', title: 'TURBINE (T/Y)' },
+                    { code: 'C/Y', title: 'COLLECTOR (C/Y)' }
+                ],
+                leftNums: [5, 6, 7, 8],
+                rightNums: [1, 2, 3, 4],
+                leftLabel: '◀ 왼쪽 (5~8번)',
+                rightLabel: '오른쪽 (1~4번) ▶',
+                cols: ['D', 'C', 'B', 'A']
+            }
         };
 
-        // 통계 데이터 가져오기 함수
+        let currentUnit = 3;
+        let currentSide = 'boiler';
+        let currentZoneIdx = 0;
+        let globalStats = [];
+        let monthlyDetailOpen = null; // null: 이번 달 교체 내역이 있으면 자동으로 펼쳐서 바로 표시
+
+        function readSavedPrefs() {
+            try {
+                const u = Number(localStorage.getItem('brush_last_unit'));
+                if (u === 3 || u === 4) currentUnit = u;
+                const s = localStorage.getItem('brush_last_side');
+                if (s === 'boiler' || s === 'yard') currentSide = s;
+            } catch {}
+        }
+
+        function savePrefs() {
+            try {
+                localStorage.setItem('brush_last_unit', String(currentUnit));
+                localStorage.setItem('brush_last_side', currentSide);
+            } catch {}
+        }
+
+        function applyUnitTheme() {
+            document.body.classList.remove('theme-unit-3', 'theme-unit-4');
+            document.body.classList.add(currentUnit === 3 ? 'theme-unit-3' : 'theme-unit-4');
+
+            const metaTheme = document.getElementById('theme-color-meta');
+            if (metaTheme) metaTheme.setAttribute('content', currentUnit === 3 ? '#2563eb' : '#e11d48');
+
+            const badge = document.getElementById('header-unit-badge');
+            if (badge) badge.textContent = `${currentUnit}호기`;
+        }
+
+        function setSyncText(txt) {
+            const m = document.getElementById('sync-badge-m');
+            const p = document.getElementById('sync-badge-pc');
+            if (m) m.textContent = txt;
+            if (p) p.textContent = txt;
+        }
+
         function fetchStats() {
-            const msg = document.getElementById('loadingMsg');
-
-            // 1. 로컬 스토리지 캐시 확인
-            const cachedData = localStorage.getItem('brush_stats_cache');
-            if (cachedData) {
-                try {
-                    globalStats = JSON.parse(cachedData);
-                    msg.style.display = 'none';
-                    init(); // 캐시 데이터로 즉시 화면 그리기
-                } catch (e) {
-                    console.error("캐시 파싱 실패:", e);
+            try {
+                const cached = localStorage.getItem('brush_stats_cache');
+                if (cached) {
+                    const parsed = JSON.parse(cached);
+                    if (Array.isArray(parsed)) {
+                        globalStats = parsed;
+                        renderAll();
+                    }
                 }
-            } else {
-                msg.style.display = 'block';
-            }
+            } catch {}
 
-            // 2. 백그라운드에서 최신 데이터 가져오기
-            fetch(`${SCRIPT_URL}?action=getStats`)
+            setSyncText('동기화 중...');
+
+            fetch(`${SCRIPT_URL}?action=getStats&t=${Date.now()}`)
                 .then(res => res.json())
                 .then(data => {
-                    globalStats = data; // 최신 데이터 저장
-                    localStorage.setItem('brush_stats_cache', JSON.stringify(data)); // 캐시 업데이트
-                    msg.style.display = 'none';
-                    init(); // 화면 갱신
+                    if (Array.isArray(data)) {
+                        globalStats = data;
+                        try { localStorage.setItem('brush_stats_cache', JSON.stringify(data)); } catch {}
+                        setSyncText('최신');
+                        renderAll();
+                    }
                 })
                 .catch(err => {
                     console.error(err);
-                    // 캐시가 없을 때만 에러 메시지 표시
-                    if (!globalStats || globalStats.length === 0) {
-                        msg.innerText = "데이터 로딩 실패 (새로고침 해주세요)";
-                        init();
-                    }
+                    setSyncText('오프라인 캐시');
                 });
         }
 
-        function createGrid(elementId, prefix, orderList) {
-            const container = document.getElementById(elementId);
-            container.innerHTML = "";
-            orderList.forEach(level => {
-                const map = levelMapping[level];
-                cols.forEach(col => createBtn(container, prefix, map.left, col));
-                cols.forEach(col => createBtn(container, prefix, map.right, col));
-            });
+        function getStatFor(locationCode) {
+            return globalStats.find(item => item.unit == `${currentUnit}호기` && item.location == locationCode) || null;
         }
 
-        function createBtn(container, prefix, num, col) {
-            const btnCode = `${prefix}-${num}${col}`; // 예: C/Y-4A
-            const btn = document.createElement('div');
-            btn.className = 'brush-btn';
-
-            // [핵심] 현재 호기와 위치에 맞는 카운트 찾기
-            // 데이터 형식: { unit: "3호기", location: "C/Y-4A", count: 5 ... }
-            const myStat = globalStats.find(item =>
-                item.unit == `${currentUnit}호기` && item.location == btnCode
-            );
-
-            // 카운트가 있으면 "누적 N회", 없으면 "-"
-            const countText = myStat ? `누적 ${myStat.count}회` : "-";
-            // 많이 교체된 것(5회 이상)은 더 진하게 표시 (선택사항)
-            const countColor = (myStat && myStat.count >= 5) ? "#d90429" : "#e03131";
-
-            btn.innerHTML = `
-                <div class="btn-code">${btnCode}</div>
-                <div class="btn-count" style="color:${countColor}">${countText}</div>
-            `;
-
-            // 클릭 시 대시보드 이동
-            btn.onclick = function () {
-                const targetUrl = `${DASHBOARD_URL}?unit=${encodeURIComponent(currentUnit + '호기')}&location=${encodeURIComponent(btnCode)}`;
-                // iframe 내에서 이동을 시도합니다. 새 창을 원하시면 window.open을 사용하세요.
-                window.location.href = targetUrl;
-            };
-            container.appendChild(btn);
+        function formatShortDate(dateStr) {
+            if (!dateStr) return '';
+            const d = new Date(dateStr);
+            if (isNaN(d.getTime())) return '';
+            return `${d.getMonth() + 1}.${d.getDate()}`;
         }
 
-        function init() {
-            const yardOrder = [4, 3, 2, 1];
-            const boilerOrder = [1, 2, 3, 4];
-
-            // 버튼을 그릴 때마다 globalStats 데이터를 참고해서 숫자를 넣습니다.
-            createGrid('grid-CY', 'C/Y', yardOrder);
-            createGrid('grid-TY', 'T/Y', yardOrder);
-            createGrid('grid-CB', 'C/B', boilerOrder);
-            createGrid('grid-TB', 'T/B', boilerOrder);
-
-            // [추가] 월별 보드 업데이트 - 이제 4번 카드 업데이트
-            updateMonthlyCard();
+        function openBrushDetail(code) {
+            window.location.href = `${DASHBOARD_URL}?unit=${encodeURIComponent(currentUnit + '호기')}&location=${encodeURIComponent(code)}`;
         }
 
         function setUnit(unit) {
             currentUnit = unit;
-
-            // 호기 선택 버튼 Active 처리
-            const btn3 = document.getElementById('btn-unit-3');
-            const btn4 = document.getElementById('btn-unit-4');
-
-            if (unit === 3) {
-                btn3.classList.add('active');
-                btn4.classList.remove('active');
-            } else {
-                btn3.classList.remove('active');
-                btn4.classList.add('active');
-            }
-
-            // 호기를 바꾸면 화면을 다시 그려서 (3호기용/4호기용) 숫자를 업데이트합니다.
-            init();
-
-            // 아코디언이 열려있다면 닫아줍니다 (단위가 바뀌었으므로)
-            document.getElementById('currDetailContainer').classList.remove('active');
+            monthlyDetailOpen = null;
+            savePrefs();
+            renderAll();
         }
 
-        // [New] 월별 통계 카드 업데이트 (3번 카드)
-        function updateMonthlyCard() {
-            // 1. 현재 호기 데이터 필터링
-            const unitStats = globalStats.filter(item =>
-                item.unit == `${currentUnit}호기` && item.lastDate
-            );
+        function setSide(side) {
+            currentSide = side;
+            currentZoneIdx = 0;
+            savePrefs();
+            renderAll();
+        }
 
-            // 2. 월별로 그룹화
+        function setZone(idx) {
+            currentZoneIdx = idx;
+            renderAll();
+        }
+
+        function toggleMonthlyDetail() {
+            const box = document.getElementById('monthly-detail-box');
+            const currentlyVisible = box && !box.classList.contains('hidden');
+            monthlyDetailOpen = !currentlyVisible;
+            renderMonthlyDetail();
+        }
+
+        function updateMonthlyCard() {
+            const unitStats = globalStats.filter(item => item.unit == `${currentUnit}호기` && item.lastDate);
             const monthlyCounts = {};
             unitStats.forEach(item => {
                 const date = new Date(item.lastDate);
                 if (isNaN(date.getTime())) return;
-                const yearMonth = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-                monthlyCounts[yearMonth] = (monthlyCounts[yearMonth] || 0) + 1;
+                const ym = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+                monthlyCounts[ym] = (monthlyCounts[ym] || 0) + 1;
             });
 
-            // 3. 이번달/지난달 계산
             const now = new Date();
             const currKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-            const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const prevKey = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`;
+            const lastDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const prevKey = `${lastDate.getFullYear()}-${String(lastDate.getMonth() + 1).padStart(2, '0')}`;
 
-            const currCount = monthlyCounts[currKey] || 0;
-            const prevCount = monthlyCounts[prevKey] || 0;
+            const currStr = `${monthlyCounts[currKey] || 0}개`;
+            const prevStr = `지난달 ${monthlyCounts[prevKey] || 0}개`;
 
-            // DOM 업데이트
-            document.getElementById('current-month-count').innerText = `${currCount}개`;
-            document.getElementById('prev-month-text').innerText = `지난달 ${prevCount}개`;
+            ['m', 'pc'].forEach(sfx => {
+                const cEl = document.getElementById(`current-month-count-${sfx}`);
+                const pEl = document.getElementById(`prev-month-text-${sfx}`);
+                if (cEl) cEl.textContent = currStr;
+                if (pEl) pEl.textContent = prevStr;
+            });
+
+            renderMonthlyDetail();
         }
 
-        // [New] 아코디언 토글 (3번 카드 클릭시)
-        function toggleMonthlyDetail() {
-            const container = document.getElementById('currDetailContainer');
+        function renderMonthlyDetail() {
+            const box = document.getElementById('monthly-detail-box');
+            const listEl = document.getElementById('monthly-detail-list');
 
-            if (container.classList.contains('active')) {
-                container.classList.remove('active');
-                return;
-            }
-
-            // 현재 월 키 생성
             const now = new Date();
             const currKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-
-            // 데이터 필터링 (이번달)
             const details = globalStats.filter(item => {
                 if (item.unit != `${currentUnit}호기` || !item.lastDate) return false;
                 const d = new Date(item.lastDate);
-                const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                return k === currKey;
+                if (isNaN(d.getTime())) return false;
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === currKey;
+            }).sort((a, b) => new Date(b.lastDate) - new Date(a.lastDate));
+
+            // 누르지 않아도 이번 달 교체 기록이 있으면 자동으로 펼쳐서 바로 표시
+            const shouldShow = monthlyDetailOpen === null ? (details.length > 0) : monthlyDetailOpen;
+
+            ['m', 'pc'].forEach(sfx => {
+                const ch = document.getElementById(`monthly-chevron-${sfx}`);
+                if (ch) ch.style.transform = shouldShow ? 'rotate(180deg)' : 'rotate(0deg)';
             });
 
-            if (details.length === 0) {
-                container.innerHTML = "<div style='font-size:12px; color:#999; text-align:center;'>이번 달 교체 내역이 없습니다.</div>";
-            } else {
-                details.sort((a, b) => new Date(b.lastDate) - new Date(a.lastDate));
-
-                let html = '<div class="mini-btn-container">';
-                details.forEach(item => {
-                    const d = new Date(item.lastDate);
-                    const dateStr = `${d.getMonth() + 1}.${d.getDate()}`;
-                    html += `
-                        <div class="mini-btn">
-                            <strong>${item.location}</strong> <span>(${dateStr})</span>
-                        </div>
-                    `;
-                });
-                html += '</div>';
-                container.innerHTML = html;
+            if (!shouldShow) {
+                box.classList.add('hidden');
+                return;
             }
+            box.classList.remove('hidden');
 
-            container.classList.add('active');
+            if (details.length === 0) {
+                listEl.innerHTML = `<span class="text-xs font-semibold text-slate-400">이번 달 교체 내역이 없습니다.</span>`;
+            } else {
+                listEl.innerHTML = details.map(item => `
+                    <button type="button" onclick="openBrushDetail('${item.location}')"
+                        class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-extrabold text-amber-900">
+                        ${item.location} <span class="text-amber-600 font-bold">(${formatShortDate(item.lastDate)})</span>
+                    </button>`).join('');
+            }
         }
+
+        function renderControls() {
+            const cfg = SIDE_CONFIG[currentSide];
+            const statsHref = `./monthly_stats.html?unit=${currentUnit}`;
+            document.getElementById('stats-link').href = statsHref;
+            document.getElementById('total-stats-card-m').href = statsHref;
+            document.getElementById('total-stats-card-pc').href = statsHref;
+
+            const trackBg = currentUnit === 3 ? 'bg-blue-50/90' : 'bg-rose-50/90';
+            const tm = document.getElementById('unit-track-mobile');
+            const tp = document.getElementById('unit-track-pc');
+            if (tm) tm.className = `grid grid-cols-2 gap-1 p-1 rounded-2xl ${trackBg}`;
+            if (tp) tp.className = `grid grid-cols-2 gap-1 p-1 rounded-xl ${trackBg} w-56`;
+
+            const activeU3 = 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md shadow-blue-500/25 font-black';
+            const activeU4 = 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-md shadow-rose-500/25 font-black';
+            const inactiveU = 'text-slate-500 hover:text-slate-800 font-bold';
+
+            document.getElementById('btn-unit-3-m').className = `py-2.5 px-3 rounded-xl text-xs transition-all outline-none focus:outline-none ${currentUnit === 3 ? activeU3 : inactiveU}`;
+            document.getElementById('btn-unit-4-m').className = `py-2.5 px-3 rounded-xl text-xs transition-all outline-none focus:outline-none ${currentUnit === 4 ? activeU4 : inactiveU}`;
+            document.getElementById('btn-unit-3-pc').className = `py-2 px-3 rounded-lg text-sm transition-all outline-none focus:outline-none ${currentUnit === 3 ? activeU3 : inactiveU}`;
+            document.getElementById('btn-unit-4-pc').className = `py-2 px-3 rounded-lg text-sm transition-all outline-none focus:outline-none ${currentUnit === 4 ? activeU4 : inactiveU}`;
+
+            const sb = document.getElementById('btn-side-boiler');
+            const sy = document.getElementById('btn-side-yard');
+            const dotB = document.getElementById('dot-boiler');
+            const dotY = document.getElementById('dot-yard');
+            sb.className = currentSide === 'boiler'
+                ? 'py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 bg-white text-slate-900 shadow-sm'
+                : 'py-2 px-3 rounded-lg text-xs font-bold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 text-slate-400 hover:text-slate-700';
+            sy.className = currentSide === 'yard'
+                ? 'py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 bg-white text-slate-900 shadow-sm'
+                : 'py-2 px-3 rounded-lg text-xs font-bold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 text-slate-400 hover:text-slate-700';
+            if (dotB) dotB.style.opacity = currentSide === 'boiler' ? '1' : '0.35';
+            if (dotY) dotY.style.opacity = currentSide === 'yard' ? '1' : '0.35';
+
+            const activeTextCls = currentUnit === 3 ? 'text-blue-700 bg-white' : 'text-rose-700 bg-white';
+            const activeBarCls = currentUnit === 3 ? 'bg-blue-600' : 'bg-rose-600';
+
+            const zoneTabsEl = document.getElementById('zone-tabs');
+            zoneTabsEl.innerHTML = cfg.zones.map((z, idx) => {
+                const active = idx === currentZoneIdx;
+                return `
+                    <button type="button" onclick="setZone(${idx})"
+                        class="relative py-3 px-3 text-center transition-all outline-none focus:outline-none ${active
+                            ? activeTextCls
+                            : 'text-slate-400 hover:text-slate-700'}">
+                        <div class="text-xs ${active ? 'font-black' : 'font-bold'}">${z.title}</div>
+                        ${active ? `<span class="absolute bottom-0 left-5 right-5 h-[3px] rounded-t-full ${activeBarCls}"></span>` : ''}
+                    </button>`;
+            }).join('');
+        }
+
+        function buildBrushButtonHtml(zoneCode, num, col, compact) {
+            const code = `${zoneCode}-${num}${col}`;
+            const shortCode = `${num}${col}`;
+            const stat = getStatFor(code);
+            const count = stat ? Number(stat.count || 0) : 0;
+
+            let heatCls = '';
+            if (count >= 5) heatCls = 'heat-high';
+            else if (count >= 3) heatCls = 'heat-mid';
+
+            const countCls = count >= 5 ? 'text-rose-600' : (count >= 3 ? 'text-amber-700' : (count > 0 ? 'text-blue-700' : 'text-slate-400'));
+            const hCls = compact ? 'min-h-[46px] px-0.5 py-1' : 'min-h-[58px] px-0.5 py-1.5';
+            const codeCls = compact ? 'text-[12px]' : 'text-xs';
+
+            return `
+                <button type="button" onclick="openBrushDetail('${code}')"
+                    class="brush-cell ${heatCls} ${hCls}">
+                    <span class="${codeCls} font-black leading-tight text-slate-900">${shortCode}</span>
+                    <span class="text-[9px] font-extrabold ${countCls} mt-0.5 leading-none">${count > 0 ? `${count}회` : '-'}</span>
+                </button>`;
+        }
+
+        // [PC 전용] 기존 평면도 배치 (위에서 내려다본 도면: 왼쪽 열 COLLECTOR · 오른쪽 열 TURBINE, 모두 A→D)
+        const PC_BLUEPRINT_CONFIG = {
+            yard: {
+                label: 'YARD 방향',
+                dotCls: 'bg-purple-500',
+                zones: [
+                    { code: 'C/Y', title: 'COLLECTOR (C/Y)' },
+                    { code: 'T/Y', title: 'TURBINE (T/Y)' }
+                ],
+                leftNums: [4, 3, 2, 1],
+                rightNums: [8, 7, 6, 5],
+                leftLabel: '4~1번',
+                rightLabel: '8~5번',
+                cols: ['A', 'B', 'C', 'D']
+            },
+            boiler: {
+                label: 'BOILER 방향',
+                dotCls: 'bg-amber-500',
+                zones: [
+                    { code: 'C/B', title: 'COLLECTOR (C/B)' },
+                    { code: 'T/B', title: 'TURBINE (T/B)' }
+                ],
+                leftNums: [1, 2, 3, 4],
+                rightNums: [5, 6, 7, 8],
+                leftLabel: '1~4번',
+                rightLabel: '5~8번',
+                cols: ['A', 'B', 'C', 'D']
+            }
+        };
+
+        function buildZoneCardHtml(cfg, zone, compact) {
+            const cardHeaderCls = currentUnit === 3
+                ? 'bg-gradient-to-r from-blue-700 via-blue-600 to-sky-600'
+                : 'bg-gradient-to-r from-rose-700 via-rose-600 to-red-600';
+
+            const colHeadersLeft = cfg.cols.map(c => `<div class="text-center text-[10px] font-black text-slate-500">${c}</div>`).join('');
+            const colHeadersRight = cfg.cols.map(c => `<div class="text-center text-[10px] font-black text-slate-500">${c}</div>`).join('');
+
+            const rowsHtml = [0, 1, 2, 3].map(rIdx => {
+                const lNum = cfg.leftNums[rIdx];
+                const rNum = cfg.rightNums[rIdx];
+                const leftCells = cfg.cols.map(col => buildBrushButtonHtml(zone.code, lNum, col, compact)).join('');
+                const rightCells = cfg.cols.map(col => buildBrushButtonHtml(zone.code, rNum, col, compact)).join('');
+                return `
+                    <div class="grid grid-cols-[1fr_2px_1fr] gap-1.5 items-center">
+                        <div class="grid grid-cols-4 gap-1">${leftCells}</div>
+                        <div class="h-full bg-slate-300 rounded-full"></div>
+                        <div class="grid grid-cols-4 gap-1">${rightCells}</div>
+                    </div>`;
+            }).join('');
+
+            const headerHtml = compact
+                ? `<div class="px-3.5 py-2 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
+                        <span class="text-sm font-black text-slate-900">${zone.title}</span>
+                        <span class="text-[11px] font-bold text-slate-400">${cfg.label}</span>
+                   </div>`
+                : `<div class="${cardHeaderCls} text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                        <span class="text-sm font-black">${currentUnit}호기 · ${zone.title}</span>
+                        <span class="text-[11px] font-extrabold bg-white/20 px-2.5 py-0.5 rounded-full">${cfg.label}</span>
+                   </div>`;
+
+            return `
+                <div class="unit-card-frame bg-white/95 backdrop-blur-sm rounded-2xl border overflow-hidden">
+                    ${headerHtml}
+                    <div class="${compact ? 'p-2.5 space-y-1.5' : 'p-2.5 space-y-2'}">
+                        <div class="grid grid-cols-[1fr_2px_1fr] gap-1.5 text-center">
+                            <div>
+                                <div class="text-[10px] font-black text-slate-500 mb-1">${cfg.leftLabel}</div>
+                                <div class="grid grid-cols-4 gap-1">${colHeadersLeft}</div>
+                            </div>
+                            <div></div>
+                            <div>
+                                <div class="text-[10px] font-black text-slate-500 mb-1">${cfg.rightLabel}</div>
+                                <div class="grid grid-cols-4 gap-1">${colHeadersRight}</div>
+                            </div>
+                        </div>
+                        <div class="space-y-1.5">${rowsHtml}</div>
+                    </div>
+                </div>`;
+        }
+
+        function renderStage() {
+            // 1. 모바일: 내가 서 있는 방향 정면 시선 (1구역 집중 표시)
+            const mobileStage = document.getElementById('brush-stage-mobile');
+            const mCfg = SIDE_CONFIG[currentSide];
+            mobileStage.innerHTML = buildZoneCardHtml(mCfg, mCfg.zones[currentZoneIdx], false);
+
+            // 2. PC: 기존 평면도 2×2 배치 (위 YARD: 좌 C/Y · 우 T/Y [4→1] / 아래 BOILER: 좌 C/B · 우 T/B [1→4])
+            const pcStage = document.getElementById('brush-stage-pc');
+            const buildPcSideRow = (sideKey) => {
+                const cfg = PC_BLUEPRINT_CONFIG[sideKey];
+                return `
+                    <div class="space-y-2">
+                        <div class="flex items-center gap-2 px-1">
+                            <span class="w-2.5 h-2.5 rounded-full ${cfg.dotCls}"></span>
+                            <h2 class="text-xs font-black text-slate-700 tracking-wide">${currentUnit}호기 · ${cfg.label}</h2>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3.5">
+                            ${buildZoneCardHtml(cfg, cfg.zones[0], true)}
+                            ${buildZoneCardHtml(cfg, cfg.zones[1], true)}
+                        </div>
+                    </div>`;
+            };
+            const axisDivider = `
+                <div class="flex items-center gap-3 py-0.5">
+                    <div class="h-px flex-1 bg-slate-400/40"></div>
+                    <span class="text-[11px] font-black text-slate-500 tracking-widest">GENERATOR AXIS (발전기 축)</span>
+                    <div class="h-px flex-1 bg-slate-400/40"></div>
+                </div>`;
+            pcStage.innerHTML = buildPcSideRow('yard') + axisDivider + buildPcSideRow('boiler');
+        }
+
+        function renderAll() {
+            applyUnitTheme();
+            renderControls();
+            renderStage();
+            updateMonthlyCard();
+            lucide.createIcons();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            readSavedPrefs();
+            renderAll();
+            fetchStats();
+        });
     </script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="brush"></script>
 </body>

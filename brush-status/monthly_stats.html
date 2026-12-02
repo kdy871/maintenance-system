@@ -3,433 +3,499 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="ONE PLANT">
-    <meta name="theme-color" content="#1e293b">
+    <meta name="theme-color" content="#2563eb" id="theme-color-meta">
     <link rel="manifest" href="../manifest.json">
     <link rel="apple-touch-icon" href="../icons/icon-180.png">
     <link rel="stylesheet" href="../shared/pwa.css">
     <title>브러쉬 월별 교체 통계</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&family=Noto+Sans+KR:wght@300;400;700;900&display=swap"
-        rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
-        :root {
-            --primary: #2563eb;
-            --primary-light: #eff6ff;
-            --accent: #e11d48;
-            --text-dark: #1e293b;
-            --text-gray: #64748b;
-            --bg-glass: rgba(255, 255, 255, 0.85);
-            --shadow-soft: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
-            --header-gradient: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
         body {
-            font-family: 'Noto Sans KR', sans-serif;
-            background-color: #f8fafc;
-            color: var(--text-dark);
-            line-height: 1.6;
-            padding-bottom: 50px;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #0f172a;
+            min-height: 100vh;
+            background-attachment: fixed;
+            -webkit-tap-highlight-color: transparent;
+            transition: background 0.25s ease;
         }
 
-        .header-wrapper {
-            background: var(--header-gradient);
-            padding: 40px 20px 60px;
-            text-align: center;
-            color: white;
-            position: relative;
-            margin-bottom: -40px;
+        body.theme-unit-3 {
+            background: linear-gradient(155deg, #eff6ff 0%, #dbeafe 45%, #bfdbfe 100%);
+        }
+        body.theme-unit-3 .unit-header {
+            background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        body.theme-unit-3 .unit-card-frame {
+            border-color: rgba(147, 197, 253, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(37, 99, 235, 0.2);
         }
 
-        .back-btn {
-            position: absolute;
-            top: 20px;
-            left: 20px;
-            color: rgba(255, 255, 255, 0.8);
-            text-decoration: none;
-            font-size: 0.9rem;
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            transition: all 0.2s;
-            background: rgba(255, 255, 255, 0.1);
-            padding: 8px 15px;
-            border-radius: 50px;
-            backdrop-filter: blur(5px);
+        body.theme-unit-4 {
+            background: linear-gradient(155deg, #fff1f2 0%, #ffe4e6 45%, #fecdd3 100%);
+        }
+        body.theme-unit-4 .unit-header {
+            background: linear-gradient(135deg, #be123c 0%, #e11d48 55%, #dc2626 100%);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        body.theme-unit-4 .unit-card-frame {
+            border-color: rgba(253, 164, 175, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(225, 29, 72, 0.2);
         }
 
-        .back-btn:hover {
-            color: white;
-            background: rgba(255, 255, 255, 0.2);
-            transform: translateX(-3px);
-        }
-
-        .header-title {
-            max-width: 800px;
-            margin: 0 auto;
-        }
-
-        h2 {
-            font-family: 'Montserrat', 'Noto Sans KR', sans-serif;
-            font-weight: 800;
-            font-size: 2.2rem;
-            letter-spacing: -1px;
-            margin-bottom: 5px;
-        }
-
-        #unitDisplay {
-            color: #60a5fa;
-            font-weight: 900;
-        }
-
-        .header-msg {
-            font-size: 1rem;
-            color: rgba(255, 255, 255, 0.6);
-            font-weight: 300;
-        }
-
-        .container {
-            max-width: 900px;
-            margin: 0 auto;
-            padding: 0 20px;
-            position: relative;
-        }
-
-        #loadingMsg {
-            text-align: center;
-            padding: 80px 0;
-            color: var(--text-gray);
-            font-size: 1.1rem;
-        }
-
-        .stats-table-container {
-            background: var(--bg-glass);
-            backdrop-filter: blur(10px);
-            border-radius: 20px;
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            box-shadow: var(--shadow-soft);
-            overflow: hidden;
-            animation: slideUp 0.6s ease-out;
-        }
-
-        @keyframes slideUp {
-            from {
-                opacity: 0;
-                transform: translateY(20px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            background: transparent;
-        }
-
-        thead {
-            background: #f1f5f9;
-        }
-
-        th {
-            padding: 20px;
-            text-align: left;
-            font-size: 0.85rem;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-gray);
-            font-weight: 700;
-            border-bottom: 1px solid #e2e8f0;
-        }
-
-        tr:not(:last-child) {
-            border-bottom: 1px solid #f1f5f9;
-        }
-
-        tr:hover {
-            background: rgba(241, 245, 249, 0.4);
-        }
-
-        td {
-            padding: 25px 20px;
-            vertical-align: middle;
-        }
-
-        .month-col {
-            font-weight: 700;
-            color: var(--text-dark);
-            font-size: 1.1rem;
-            width: 180px;
-        }
-
-        .location-tags {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-        }
-
-        .loc-tag {
-            background: white;
-            color: var(--primary);
-            border: 1px solid #e2e8f0;
-            padding: 5px 12px;
-            border-radius: 8px;
-            font-size: 0.8rem;
-            font-weight: 700;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.03);
-            transition: all 0.2s;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-        }
-
-        .loc-tag:hover {
-            border-color: var(--primary);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 10px rgba(37, 99, 235, 0.1);
-        }
-
-        .loc-tag span {
-            font-weight: 400;
-            font-size: 0.75rem;
-            color: var(--text-gray);
-        }
-
-        .count-col {
-            text-align: right;
-            font-family: 'Montserrat', sans-serif;
-            font-weight: 800;
-            font-size: 2rem;
-            color: var(--text-dark);
-            width: 150px;
-            padding-right: 40px;
-        }
-
-        .count-unit {
-            font-size: 1rem;
-            font-family: 'Noto Sans KR', sans-serif;
-            font-weight: 400;
-            color: var(--text-gray);
-            margin-left: 5px;
-        }
-
-        /* Responsive Mobile View (Card Layout) */
-        @media (max-width: 650px) {
-            .header-wrapper {
-                padding: 60px 20px 80px;
-            }
-
-            h2 {
-                font-size: 1.8rem;
-            }
-
-            .stats-table-container {
-                border-radius: 12px;
-            }
-
-            table,
-            thead,
-            tbody,
-            th,
-            td,
-            tr {
-                display: block;
-            }
-
-            thead {
-                display: none;
-            }
-
-            tr {
-                padding: 15px 20px;
-                border-bottom: 2px solid #f1f5f9;
-                display: flex;
-                flex-direction: column;
-                position: relative;
-                /* Added for absolute positioning of count-col */
-            }
-
-            td {
-                padding: 8px 0;
-                width: 100% !important;
-                text-align: left;
-            }
-
-            /* Month and Count side-by-side on mobile */
-            .month-col {
-                font-size: 1.2rem;
-                color: var(--primary);
-                order: 1;
-                display: inline-flex;
-                align-items: center;
-                gap: 10px;
-                width: 100% !important;
-                border-bottom: 1px solid #f1f5f9;
-                padding-bottom: 12px !important;
-                margin-bottom: 10px;
-            }
-
-            .count-col {
-                font-size: 1.4rem !important;
-                color: var(--text-dark);
-                text-align: right !important;
-                position: absolute;
-                right: 20px;
-                top: 20px;
-                width: auto !important;
-                padding: 0 !important;
-                border: none !important;
-            }
-
-            .count-col::before {
-                display: none;
-            }
-
-            .count-unit {
-                font-size: 0.8rem;
-                margin-left: 2px;
-            }
-
-            .tags-col {
-                order: 2;
-            }
-        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
 </head>
 
-<body>
-    <div class="header-wrapper">
-        <a href="javascript:history.back()" class="back-btn">← 뒤로가기</a>
-        <div class="header-title">
-            <h2><span id="unitDisplay">#3</span> Unit Statistics</h2>
-            <p class="header-msg">월별 브러쉬 교체 이력 리포트</p>
-        </div>
-    </div>
+<body class="pb-24 theme-unit-3">
 
-    <div class="container">
-        <div id="loadingMsg">데이터를 분석하고 리포트를 생성 중입니다...</div>
+    <!-- 상단 바 -->
+    <header class="unit-header text-white border-b sticky top-0 z-40 px-3 py-2.5 md:px-6 shadow-md">
+        <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="./inspector.html"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black tracking-tight truncate">브러쉬 월별 통계</h1>
+                        <span id="header-unit-badge"
+                            class="text-[11px] font-black bg-white/20 text-white px-2 py-0.5 rounded-full shrink-0">3호기</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs font-semibold text-white/80 truncate">월별 교체 추이 · 구역별 비중 · 상세 이력</p>
+                </div>
+            </div>
 
-        <div id="statsWrapper" class="stats-table-container" style="display: none;">
-            <table id="statsTable">
-                <thead>
-                    <tr>
-                        <th style="width: 180px;">교체 시기</th>
-                        <th>상세 교체 위치</th>
-                        <th style="text-align: right; padding-right: 40px;">월간 합계</th>
-                    </tr>
-                </thead>
-                <tbody id="statsBody"></tbody>
-            </table>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <a href="./index.html"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-sm transition-colors">
+                    <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">교체 입력</span>
+                </a>
+                <a href="./dashboard.html"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white text-slate-900 hover:bg-white/90 text-xs font-extrabold transition-colors">
+                    <i data-lucide="activity" class="w-3.5 h-3.5"></i>
+                    <span>교체 현황</span>
+                </a>
+            </div>
         </div>
-    </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-2.5 md:px-6 mt-3 space-y-3">
+
+        <!-- 호기 즉시 전환 + 연도 필터 컨트롤 바 -->
+        <section class="unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div id="unit-track" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-blue-50/90 sm:w-64">
+                <button type="button" id="btn-unit-3" onclick="setUnit(3)"
+                    class="py-2 px-3 rounded-lg text-xs md:text-sm font-black transition-all outline-none focus:outline-none">
+                    3호기
+                </button>
+                <button type="button" id="btn-unit-4" onclick="setUnit(4)"
+                    class="py-2 px-3 rounded-lg text-xs md:text-sm font-black transition-all outline-none focus:outline-none">
+                    4호기
+                </button>
+            </div>
+
+            <div class="flex items-center justify-between sm:justify-end gap-2">
+                <div id="year-tabs" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+                <span id="sync-badge" class="text-[10px] font-bold text-slate-400 shrink-0"></span>
+            </div>
+        </section>
+
+        <!-- 핵심 요약 KPI 4카드 -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div class="unit-card-frame bg-white/95 rounded-2xl border p-3.5">
+                <div class="text-[11px] font-bold text-slate-400">이번 달 교체</div>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="kpi-this-month" class="text-2xl font-black text-slate-900">-</span>
+                    <span id="kpi-month-diff" class="text-[11px] font-bold text-slate-400"></span>
+                </div>
+            </div>
+            <div class="unit-card-frame bg-white/95 rounded-2xl border p-3.5">
+                <div class="text-[11px] font-bold text-slate-400" id="kpi-total-label">누적 교체</div>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="kpi-total" class="text-2xl font-black text-slate-900">-</span>
+                    <span id="kpi-months-cnt" class="text-[11px] font-bold text-slate-400"></span>
+                </div>
+            </div>
+            <div class="unit-card-frame bg-white/95 rounded-2xl border p-3.5">
+                <div class="text-[11px] font-bold text-slate-400">월 평균 교체</div>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="kpi-avg" class="text-2xl font-black text-slate-900">-</span>
+                    <span class="text-[11px] font-bold text-slate-400">건/월</span>
+                </div>
+            </div>
+            <div class="unit-card-frame bg-white/95 rounded-2xl border p-3.5">
+                <div class="text-[11px] font-bold text-slate-400">최다 교체 구역</div>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="kpi-top-zone" class="text-2xl font-black text-slate-900">-</span>
+                    <span id="kpi-top-zone-sub" class="text-[11px] font-bold text-slate-400"></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 차트 + 구역별 비중 (PC 2단 / 모바일 세로) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <!-- 월별 교체 추이 막대 그래프 -->
+            <div class="lg:col-span-8 unit-card-frame bg-white/95 rounded-2xl border p-4 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-sm font-black text-slate-900">월별 교체 건수 추이</h2>
+                        <p class="text-[11px] font-semibold text-slate-400">최근 교체 시점 기준 월간 건수</p>
+                    </div>
+                    <span id="chart-period-label" class="text-[11px] font-extrabold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">전체</span>
+                </div>
+                <div class="relative h-52 md:h-60">
+                    <canvas id="monthlyChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 구역별 비중 (C/Y, T/Y, C/B, T/B) -->
+            <div class="lg:col-span-4 unit-card-frame bg-white/95 rounded-2xl border p-4 flex flex-col justify-between space-y-3">
+                <div>
+                    <h2 class="text-sm font-black text-slate-900">구역별 교체 비중</h2>
+                    <p class="text-[11px] font-semibold text-slate-400">어느 구역에서 교체가 집중되는지 한눈에 확인</p>
+                </div>
+                <div id="zone-breakdown" class="space-y-3 flex-1 flex flex-col justify-center"></div>
+            </div>
+        </section>
+
+        <!-- 로딩 / 빈 상태 -->
+        <div id="loading-box" class="hidden unit-card-frame bg-white/95 rounded-2xl border p-10 text-center">
+            <div class="w-8 h-8 border-4 border-slate-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-xs font-bold text-slate-500">월별 통계 데이터를 불러오는 중...</p>
+        </div>
+
+        <!-- 월별 상세 교체 이력 리스트 -->
+        <section id="monthly-list-section" class="space-y-2.5">
+            <div class="flex items-center justify-between px-1">
+                <h2 class="text-xs md:text-sm font-black text-slate-700">월별 상세 교체 위치 <span class="font-semibold text-slate-500">(위치 클릭 시 수명 그래프 이동)</span></h2>
+            </div>
+            <div id="monthly-cards" class="space-y-2.5"></div>
+        </section>
+    </main>
 
     <script>
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyn5VaSQ0Fd21EgY5OcHQRPc7-oRpwQTiGzoaJlXnWeNCPPpM3CWUynSGPnjYKb5LO7jg/exec";
 
         const params = new URLSearchParams(window.location.search);
-        const unitNum = params.get('unit') || '3';
-        const targetUnit = unitNum + "호기";
+        let currentUnit = Number(String(params.get('unit') || '').replace(/[^0-9]/g, ''));
+        if (currentUnit !== 3 && currentUnit !== 4) {
+            try {
+                const saved = Number(localStorage.getItem('brush_last_unit'));
+                currentUnit = (saved === 3 || saved === 4) ? saved : 3;
+            } catch {
+                currentUnit = 3;
+            }
+        }
+        let activeYear = 'ALL';
+        let rawData = [];
+        let monthlyChart = null;
 
-        document.getElementById('unitDisplay').innerText = "#" + unitNum;
+        function applyUnitTheme() {
+            document.body.classList.remove('theme-unit-3', 'theme-unit-4');
+            document.body.classList.add(currentUnit === 3 ? 'theme-unit-3' : 'theme-unit-4');
+            const meta = document.getElementById('theme-color-meta');
+            if (meta) meta.setAttribute('content', currentUnit === 3 ? '#2563eb' : '#e11d48');
+            document.getElementById('header-unit-badge').textContent = `${currentUnit}호기`;
 
-        window.onload = function () {
-            fetchStats();
-        };
+            const track = document.getElementById('unit-track');
+            track.className = `grid grid-cols-2 gap-1 p-1 rounded-xl sm:w-64 ${currentUnit === 3 ? 'bg-blue-50/90' : 'bg-rose-50/90'}`;
+
+            const u3 = document.getElementById('btn-unit-3');
+            const u4 = document.getElementById('btn-unit-4');
+            u3.className = currentUnit === 3
+                ? 'py-2 px-3 rounded-lg text-xs md:text-sm font-black transition-all outline-none focus:outline-none bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md shadow-blue-500/25'
+                : 'py-2 px-3 rounded-lg text-xs md:text-sm font-bold transition-all outline-none focus:outline-none text-slate-500 hover:text-slate-800';
+            u4.className = currentUnit === 4
+                ? 'py-2 px-3 rounded-lg text-xs md:text-sm font-black transition-all outline-none focus:outline-none bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-md shadow-rose-500/25'
+                : 'py-2 px-3 rounded-lg text-xs md:text-sm font-bold transition-all outline-none focus:outline-none text-slate-500 hover:text-slate-800';
+        }
+
+        function setUnit(unit) {
+            if (currentUnit === unit) return;
+            currentUnit = unit;
+            activeYear = 'ALL';
+            try {
+                localStorage.setItem('brush_last_unit', String(unit));
+                window.history.replaceState(null, '', `?unit=${unit}`);
+            } catch {}
+            applyUnitTheme();
+            renderAll();
+        }
+
+        function setYear(yr) {
+            activeYear = yr;
+            renderAll();
+        }
+
+        function openBrushDashboard(loc) {
+            window.location.href = `./dashboard.html?unit=${encodeURIComponent(currentUnit + '호기')}&location=${encodeURIComponent(loc)}`;
+        }
 
         function fetchStats() {
-            const cachedData = localStorage.getItem('brush_stats_cache');
-            if (cachedData) {
-                renderStats(JSON.parse(cachedData));
-            }
+            const loadingBox = document.getElementById('loading-box');
+            const syncBadge = document.getElementById('sync-badge');
+            let hasCache = false;
 
-            fetch(`${SCRIPT_URL}?action=getStats`)
+            try {
+                const cached = localStorage.getItem('brush_stats_cache');
+                if (cached) {
+                    const parsed = JSON.parse(cached);
+                    if (Array.isArray(parsed)) {
+                        rawData = parsed;
+                        hasCache = true;
+                        renderAll();
+                    }
+                }
+            } catch {}
+
+            if (!hasCache) loadingBox.classList.remove('hidden');
+            syncBadge.textContent = '동기화 중...';
+
+            fetch(`${SCRIPT_URL}?action=getStats&t=${Date.now()}`)
                 .then(res => res.json())
                 .then(data => {
-                    localStorage.setItem('brush_stats_cache', JSON.stringify(data));
-                    renderStats(data);
+                    if (Array.isArray(data)) {
+                        rawData = data;
+                        try { localStorage.setItem('brush_stats_cache', JSON.stringify(data)); } catch {}
+                        syncBadge.textContent = '최신';
+                        renderAll();
+                    }
                 })
                 .catch(err => {
                     console.error(err);
-                    document.getElementById('loadingMsg').innerText = "데이터 연결 실패";
+                    syncBadge.textContent = hasCache ? '오프라인 캐시' : '연결 실패';
+                })
+                .finally(() => {
+                    loadingBox.classList.add('hidden');
                 });
         }
 
-        function renderStats(data) {
-            const loading = document.getElementById('loadingMsg');
-            const wrapper = document.getElementById('statsWrapper');
-            const body = document.getElementById('statsBody');
+        function renderAll() {
+            const targetUnitStr = `${currentUnit}호기`;
+            const unitItems = rawData
+                .filter(item => item.unit == targetUnitStr && item.lastDate)
+                .map(item => {
+                    const d = new Date(item.lastDate);
+                    return isNaN(d.getTime()) ? null : {
+                        location: String(item.location || ''),
+                        count: Number(item.count || 0),
+                        date: d,
+                        year: d.getFullYear(),
+                        month: d.getMonth() + 1,
+                        ymKey: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+                    };
+                })
+                .filter(Boolean);
 
-            body.innerHTML = "";
+            // 연도 필터 버튼 렌더링
+            const years = Array.from(new Set(unitItems.map(i => String(i.year)))).sort((a, b) => Number(b) - Number(a));
+            if (activeYear !== 'ALL' && !years.includes(activeYear)) activeYear = 'ALL';
 
-            const unitStats = data.filter(item =>
-                item.unit == targetUnit && item.lastDate
-            );
+            const yearTabsEl = document.getElementById('year-tabs');
+            const yrOpts = [{ key: 'ALL', label: '전체 연도' }].concat(years.map(y => ({ key: y, label: `${y}년` })));
+            const activeYrCls = currentUnit === 3
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-rose-600 text-white border-rose-600';
 
-            const monthlyData = {};
-            unitStats.forEach(item => {
-                const date = new Date(item.lastDate);
-                if (isNaN(date.getTime())) return;
+            yearTabsEl.innerHTML = yrOpts.map(o => `
+                <button type="button" onclick="setYear('${o.key}')"
+                    class="px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold shrink-0 transition-all outline-none focus:outline-none ${activeYear === o.key
+                        ? activeYrCls
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">
+                    ${o.label}
+                </button>`).join('');
 
-                const yearMonth = `${date.getFullYear()}년 ${date.getMonth() + 1}월`;
-                if (!monthlyData[yearMonth]) {
-                    monthlyData[yearMonth] = { count: 0, locations: [] };
+            const scopedItems = activeYear === 'ALL'
+                ? unitItems
+                : unitItems.filter(i => String(i.year) === activeYear);
+
+            // 월별 그룹핑
+            const monthMap = {};
+            scopedItems.forEach(it => {
+                if (!monthMap[it.ymKey]) {
+                    monthMap[it.ymKey] = { ymKey: it.ymKey, year: it.year, month: it.month, items: [] };
                 }
-                monthlyData[yearMonth].count++;
-                monthlyData[yearMonth].locations.push({
-                    loc: item.location,
-                    date: date
-                });
+                monthMap[it.ymKey].items.push(it);
             });
+            const sortedKeysAsc = Object.keys(monthMap).sort();
+            const sortedKeysDesc = sortedKeysAsc.slice().reverse();
 
-            const sortedMonths = Object.keys(monthlyData).sort((a, b) => {
-                const parseDate = (str) => {
-                    const parts = str.match(/\d+/g);
-                    return new Date(parts[0], parts[1] - 1);
-                };
-                return parseDate(b) - parseDate(a);
-            });
+            // KPI 계산
+            const now = new Date();
+            const thisKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const prevKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
 
-            if (sortedMonths.length === 0) {
-                loading.innerText = "교체 기록 데이터가 존재하지 않습니다.";
+            const thisMonthCnt = unitItems.filter(i => i.ymKey === thisKey).length;
+            const prevMonthCnt = unitItems.filter(i => i.ymKey === prevKey).length;
+            const diff = thisMonthCnt - prevMonthCnt;
+            const diffStr = diff === 0 ? `전월 동일(${prevMonthCnt}건)` : (diff > 0 ? `전월대비 +${diff}` : `전월대비 ${diff}`);
+
+            document.getElementById('kpi-this-month').textContent = `${thisMonthCnt}건`;
+            const diffEl = document.getElementById('kpi-month-diff');
+            diffEl.textContent = diffStr;
+            diffEl.className = `text-[11px] font-bold ${diff > 0 ? 'text-rose-500' : (diff < 0 ? 'text-emerald-600' : 'text-slate-400')}`;
+
+            document.getElementById('kpi-total-label').textContent = activeYear === 'ALL' ? '전체 기록 (최근 교체 기준)' : `${activeYear}년 교체 건수`;
+            document.getElementById('kpi-total').textContent = `${scopedItems.length}건`;
+            document.getElementById('kpi-months-cnt').textContent = `${sortedKeysAsc.length}개월`;
+
+            const avgVal = sortedKeysAsc.length > 0 ? (scopedItems.length / sortedKeysAsc.length).toFixed(1) : '0.0';
+            document.getElementById('kpi-avg').textContent = avgVal;
+
+            // 구역별 집계 (C/Y, T/Y, C/B, T/B)
+            const zoneDefs = [
+                { code: 'C/Y', name: 'COLLECTOR · YARD (C/Y)', barCls: 'bg-purple-500' },
+                { code: 'T/Y', name: 'TURBINE · YARD (T/Y)', barCls: 'bg-indigo-500' },
+                { code: 'C/B', name: 'COLLECTOR · BOILER (C/B)', barCls: 'bg-amber-500' },
+                { code: 'T/B', name: 'TURBINE · BOILER (T/B)', barCls: 'bg-orange-500' }
+            ];
+            const zoneCounts = zoneDefs.map(z => ({
+                ...z,
+                cnt: scopedItems.filter(it => it.location.startsWith(z.code + '-')).length
+            }));
+            const topZone = zoneCounts.slice().sort((a, b) => b.cnt - a.cnt)[0];
+            if (topZone && topZone.cnt > 0 && scopedItems.length > 0) {
+                const pct = Math.round((topZone.cnt / scopedItems.length) * 100);
+                document.getElementById('kpi-top-zone').textContent = topZone.code;
+                document.getElementById('kpi-top-zone-sub').textContent = `${topZone.cnt}건 (${pct}%)`;
+            } else {
+                document.getElementById('kpi-top-zone').textContent = '-';
+                document.getElementById('kpi-top-zone-sub').textContent = '';
+            }
+
+            // 구역별 비중 바 렌더링
+            const totalForPct = Math.max(1, scopedItems.length);
+            document.getElementById('zone-breakdown').innerHTML = zoneCounts.map(z => {
+                const pct = scopedItems.length > 0 ? Math.round((z.cnt / totalForPct) * 100) : 0;
+                return `
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-extrabold text-slate-700">${z.name}</span>
+                            <span class="font-black text-slate-900">${z.cnt}건 <span class="text-[10px] font-bold text-slate-400">(${pct}%)</span></span>
+                        </div>
+                        <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div class="h-full ${z.barCls} rounded-full transition-all duration-300" style="width:${pct}%"></div>
+                        </div>
+                    </div>`;
+            }).join('');
+
+            // 월별 막대 차트 렌더링 (최근 12개월)
+            const chartKeys = sortedKeysAsc.slice(-12);
+            document.getElementById('chart-period-label').textContent = activeYear === 'ALL'
+                ? (chartKeys.length > 0 ? `최근 ${chartKeys.length}개월` : '데이터 없음')
+                : `${activeYear}년`;
+            drawMonthlyChart(chartKeys.map(k => {
+                const m = monthMap[k];
+                return activeYear === 'ALL' ? `${String(m.year).slice(2)}.${m.month}월` : `${m.month}월`;
+            }), chartKeys.map(k => monthMap[k].items.length));
+
+            // 월별 카드 리스트 렌더링
+            const cardsEl = document.getElementById('monthly-cards');
+            if (sortedKeysDesc.length === 0) {
+                cardsEl.innerHTML = `
+                    <div class="unit-card-frame bg-white/95 rounded-2xl border p-8 text-center text-xs font-bold text-slate-400">
+                        선택한 조건에 해당하는 브러쉬 교체 기록이 없습니다.
+                    </div>`;
                 return;
             }
 
-            loading.style.display = 'none';
-            wrapper.style.display = 'block';
+            const countBadgeCls = currentUnit === 3
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : 'bg-rose-50 text-rose-700 border-rose-200';
+            const chipHoverCls = currentUnit === 3
+                ? 'hover:border-blue-400 hover:bg-blue-50/70 hover:text-blue-700'
+                : 'hover:border-rose-400 hover:bg-rose-50/70 hover:text-rose-700';
 
-            sortedMonths.forEach(month => {
-                const info = monthlyData[month];
-                info.locations.sort((a, b) => b.date - a.date);
+            cardsEl.innerHTML = sortedKeysDesc.map(k => {
+                const info = monthMap[k];
+                info.items.sort((a, b) => b.date - a.date);
+                const chips = info.items.map(it => {
+                    const md = `${it.date.getMonth() + 1}.${it.date.getDate()}`;
+                    return `
+                        <button type="button" onclick="openBrushDashboard('${it.location}')"
+                            class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-800 transition-all active:scale-95 flex items-center gap-1 ${chipHoverCls}">
+                            <span>${it.location}</span>
+                            <span class="text-[10px] font-semibold text-slate-400">(${md})</span>
+                        </button>`;
+                }).join('');
 
-                const tagsHtml = info.locations.map(l =>
-                    `<div class="loc-tag">${l.loc} <span>(${l.date.getMonth() + 1}.${l.date.getDate()})</span></div>`
-                ).join('');
+                return `
+                    <div class="unit-card-frame bg-white/95 rounded-2xl border p-3.5 md:p-4 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm md:text-base font-black text-slate-900">${info.year}년 ${info.month}월</span>
+                                <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${countBadgeCls}">${info.items.length}건</span>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">${chips}</div>
+                    </div>`;
+            }).join('');
+        }
 
-                const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td class="month-col">${month}</td>
-                    <td class="tags-col">
-                        <div class="location-tags">${tagsHtml}</div>
-                    </td>
-                    <td class="count-col">${info.count}<span class="count-unit">건</span></td>
-                `;
-                body.appendChild(row);
+        function drawMonthlyChart(labels, values) {
+            const ctx = document.getElementById('monthlyChart').getContext('2d');
+            if (monthlyChart) monthlyChart.destroy();
+
+            const barColor = currentUnit === 3 ? '#2563eb' : '#e11d48';
+            const barHover = currentUnit === 3 ? '#1d4ed8' : '#be123c';
+
+            monthlyChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '교체 건수',
+                        data: values,
+                        backgroundColor: barColor,
+                        hoverBackgroundColor: barHover,
+                        borderRadius: 8,
+                        maxBarThickness: 36
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (c) => ` ${c.parsed.y}건 교체`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { size: 11, weight: 'bold' }, color: '#64748b' }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: { stepSize: 1, precision: 0, font: { size: 11 }, color: '#94a3b8' },
+                            grid: { color: 'rgba(148, 163, 184, 0.16)' }
+                        }
+                    }
+                }
             });
         }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            applyUnitTheme();
+            lucide.createIcons();
+            fetchStats();
+        });
     </script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="brush"></script>
 </body>

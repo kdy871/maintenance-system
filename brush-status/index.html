@@ -3,488 +3,1231 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="ONE PLANT">
-    <meta name="theme-color" content="#fafafa">
+    <meta name="theme-color" content="#2563eb" id="theme-color-meta">
     <link rel="manifest" href="../manifest.json">
     <link rel="apple-touch-icon" href="../icons/icon-180.png">
     <link rel="stylesheet" href="../shared/pwa.css">
-    <title>브러쉬 교체 모니터링</title>
+    <title>브러쉬 교체 입력</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
-        :root {
-            --yard-bg: #f3e5f5;
-            --yard-header: #9c27b0;
-            --boiler-bg: #fff8e1;
-            --boiler-header: #fbc02d;
-            --btn-base: #fff;
-            --btn-hover: #e3f2fd;
-        }
-
         body {
-            font-family: 'Malgun Gothic', sans-serif;
-            padding: 20px;
-            background: #fafafa;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #0f172a;
+            min-height: 100vh;
+            background-attachment: fixed;
+            -webkit-tap-highlight-color: transparent;
+            transition: background 0.25s ease;
         }
 
-        h2 {
-            text-align: center;
-            margin-bottom: 30px;
+        /* 3호기: 파란색 그라데이션 테마 */
+        body.theme-unit-3 {
+            background: linear-gradient(155deg, #eff6ff 0%, #dbeafe 45%, #bfdbfe 100%);
         }
 
-        /* [NEW] Header Styles matching One Plant Design */
-        .header-container {
-            text-align: center;
-            margin-bottom: 40px;
-            animation: fadeIn 0.8s ease-out;
+        body.theme-unit-3 .unit-header {
+            background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
+            border-color: rgba(255, 255, 255, 0.2);
         }
 
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(-10px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
+        body.theme-unit-3 .unit-card-frame {
+            border-color: rgba(147, 197, 253, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(37, 99, 235, 0.22);
         }
 
-        .header-logo-link {
-            display: inline-flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            gap: 5px;
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(10px);
-            padding: 20px 60px;
-            border-radius: 9999px;
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.5);
-            text-decoration: none;
-            transition: all 0.3s ease;
+        /* 4호기: 빨간색 그라데이션 테마 */
+        body.theme-unit-4 {
+            background: linear-gradient(155deg, #fff1f2 0%, #ffe4e6 45%, #fecdd3 100%);
+        }
+
+        body.theme-unit-4 .unit-header {
+            background: linear-gradient(135deg, #be123c 0%, #e11d48 55%, #dc2626 100%);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        body.theme-unit-4 .unit-card-frame {
+            border-color: rgba(253, 164, 175, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(225, 29, 72, 0.22);
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .brush-cell {
             position: relative;
-            overflow: hidden;
-        }
-
-        .header-logo-link:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-        }
-
-        /* Watermark Logo Style */
-        .watermark-logo {
-            position: absolute;
-            right: -20px;
-            bottom: -20px;
-            width: 100px;
-            height: 100px;
-            opacity: 0.1;
-            transform: rotate(12deg);
-            pointer-events: none;
-            filter: grayscale(100%);
-            transition: transform 0.5s ease;
-            z-index: 0;
-        }
-
-        .header-logo-link:hover .watermark-logo {
-            transform: scale(1.1) rotate(6deg);
-        }
-
-        .header-logo-img {
-            width: 60px;
-            height: 60px;
-            object-fit: contain;
-        }
-
-        .header-text-col {
             display: flex;
             flex-direction: column;
             align-items: center;
-            line-height: 1;
-            gap: 5px;
-            position: relative;
-            z-index: 10;
-        }
-
-        .brand-text-main {
-            font-size: 2.5rem;
-            font-family: 'Arial', sans-serif;
-            font-weight: 900;
-            background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            letter-spacing: -2px;
-            white-space: nowrap;
-        }
-
-        .brand-text-sub {
-            font-size: 0.9rem;
-            font-family: 'Arial', sans-serif;
-            font-weight: 700;
-            color: #94a3b8;
-            text-transform: uppercase;
-            letter-spacing: 0.2em;
-            white-space: nowrap;
-        }
-
-        /* 호기 선택 탭 */
-        .unit-selector {
-            display: flex;
             justify-content: center;
-            gap: 10px;
-            margin-bottom: 20px;
-        }
-
-        .unit-btn {
-            padding: 10px 30px;
-            font-size: 18px;
-            border: 2px solid #333;
-            background: #fff;
-            cursor: pointer;
-            border-radius: 8px;
-            font-weight: bold;
-        }
-
-        .unit-btn.active {
-            background: #333;
-            color: #fff;
-        }
-
-        /* 메인 레이아웃 */
-        .main-container {
-            max-width: 1400px;
-            margin: 0 auto;
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-        }
-
-        /* 방향 섹션 */
-        .direction-section {
-            border: 1px solid #ddd;
             border-radius: 10px;
-            overflow: hidden;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-        }
-
-        .section-header {
-            padding: 10px;
-            text-align: center;
-            font-weight: bold;
-            font-size: 1.2rem;
-            color: white;
-        }
-
-        .yard-theme .section-header {
-            background-color: var(--yard-header);
-        }
-
-        .yard-theme .content {
-            background-color: var(--yard-bg);
-        }
-
-        .boiler-theme .section-header {
-            background-color: var(--boiler-header);
-        }
-
-        .boiler-theme .content {
-            background-color: var(--boiler-bg);
-        }
-
-        .content {
-            display: flex;
-            padding: 15px;
-            gap: 20px;
-            justify-content: center;
-            flex-wrap: wrap;
-        }
-
-        .equipment-part {
-            flex: 1;
-            min-width: 300px;
-        }
-
-        .part-title {
-            text-align: center;
-            font-weight: bold;
-            margin-bottom: 10px;
-            color: #444;
-            border-bottom: 2px solid rgba(0, 0, 0, 0.1);
-            padding-bottom: 5px;
-        }
-
-        /* 그리드 레이아웃 */
-        .grid-wrapper {
-            display: grid;
-            grid-template-columns: repeat(8, 1fr);
-            gap: 12px;
-        }
-
-        .brush-btn {
-            background-color: var(--btn-base);
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            padding: 8px 2px;
+            border: 1.5px solid #cbd5e1;
+            background: #ffffff;
             cursor: pointer;
-            text-align: center;
-            font-size: 11px;
-            transition: all 0.2s;
-            height: 50px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
+            user-select: none;
+            transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
         }
 
-        .brush-btn:hover {
-            background-color: var(--btn-hover);
-            border-color: #2196f3;
+        .brush-cell:hover {
+            border-color: #3b82f6;
         }
 
-        .brush-btn.clicked {
-            background-color: #4caf50;
-            color: white;
-            border-color: #388e3c;
+        .brush-cell:active {
+            transform: scale(0.94);
         }
 
-        /* 가운데 회색 구분선 */
-        .grid-wrapper>div:nth-child(8n+4) {
-            position: relative;
+        .brush-cell.heat-mid {
+            background: #fffbeb;
+            border-color: #fcd34d;
         }
 
-        .grid-wrapper>div:nth-child(8n+4)::after {
-            content: "";
-            position: absolute;
-            right: -7px;
-            top: 2px;
-            bottom: 2px;
-            width: 1px;
-            background-color: #bbb;
+        .brush-cell.heat-high {
+            background: #fff1f2;
+            border-color: #fda4af;
         }
 
-        /* [추가] 커스텀 확인창 스타일 */
-        .modal-overlay {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.6);
-            z-index: 10000;
-            justify-content: center;
-            align-items: center;
-            backdrop-filter: blur(2px);
+        .brush-cell.selected {
+            background: #059669 !important;
+            border-color: #047857 !important;
+            color: #ffffff !important;
+            box-shadow: 0 6px 14px -4px rgba(5, 150, 105, 0.45);
         }
 
-        .modal-box {
-            background: white;
-            padding: 25px;
-            border-radius: 12px;
-            width: 90%;
-            max-width: 350px;
-            text-align: center;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+        .brush-cell.selected .cell-sub {
+            color: #d1fae5 !important;
         }
 
-        .modal-msg {
-            font-size: 16px;
-            font-weight: bold;
-            margin-bottom: 20px;
-            line-height: 1.5;
-            color: #333;
+        .brush-cell.just-saved {
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35);
+            border-color: #10b981;
         }
 
-        .modal-btns {
-            display: flex;
-            gap: 10px;
-            justify-content: center;
+        @keyframes pinShake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
         }
-
-        .modal-btn {
-            flex: 1;
-            padding: 12px;
-            border: none;
-            border-radius: 6px;
-            font-size: 15px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-
-        .btn-confirm {
-            background: #4caf50;
-            color: white;
-        }
-
-        .btn-cancel {
-            background: #eee;
-            color: #333;
+        .pin-shake {
+            animation: pinShake 0.32s ease-in-out;
         }
     </style>
 </head>
 
-<body>
+<body class="pb-32 theme-unit-3">
 
-    <header class="header-container">
-        <a href="../index.html" class="header-logo-link">
-            <!-- [CHANGED] Watermark Logo (Background) -->
-            <img src="../logo.png" alt="Logo" class="watermark-logo">
-
-            <div class="header-text-col">
-                <span class="brand-text-main">ONE PLANT</span>
-                <span class="brand-text-sub">Generator Brush</span>
+    <!-- 관리자 4자리 PIN 잠금 오버레이 (미인증 시 표시, 인증 완료 기기는 즉시 통과) -->
+    <div id="pin-lock-screen"
+        style="position:fixed;inset:0;z-index:20050;background:linear-gradient(155deg,#0f172a 0%,#1e293b 55%,#0f172a 100%);display:none;align-items:center;justify-content:center;padding:20px;">
+        <div class="w-full max-w-xs bg-white/95 backdrop-blur-md rounded-[26px] border border-white/30 shadow-2xl p-6 text-center space-y-5">
+            <div class="space-y-1.5">
+                <div class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto shadow-md">
+                    <i data-lucide="lock" class="w-5 h-5"></i>
+                </div>
+                <h2 class="text-lg font-black text-slate-900 tracking-tight">관리자 인증</h2>
+                <p class="text-xs font-semibold text-slate-400">브러쉬 교체 입력은 관리자 전용입니다.<br/>4자리 비밀번호를 입력해 주세요.</p>
             </div>
-        </a>
+
+            <!-- 4자리 도트 표시 -->
+            <div id="pin-dots" class="flex items-center justify-center gap-3.5 py-1">
+                <span class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-transparent transition-all"></span>
+                <span class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-transparent transition-all"></span>
+                <span class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-transparent transition-all"></span>
+                <span class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-transparent transition-all"></span>
+            </div>
+
+            <p id="pin-error-msg" class="text-xs font-extrabold text-rose-600 min-h-[16px]"></p>
+
+            <!-- 3×4 숫자 키패드 -->
+            <div class="grid grid-cols-3 gap-2.5">
+                <button type="button" onclick="pressPinKey('1')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">1</button>
+                <button type="button" onclick="pressPinKey('2')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">2</button>
+                <button type="button" onclick="pressPinKey('3')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">3</button>
+                <button type="button" onclick="pressPinKey('4')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">4</button>
+                <button type="button" onclick="pressPinKey('5')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">5</button>
+                <button type="button" onclick="pressPinKey('6')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">6</button>
+                <button type="button" onclick="pressPinKey('7')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">7</button>
+                <button type="button" onclick="pressPinKey('8')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">8</button>
+                <button type="button" onclick="pressPinKey('9')" class="h-13 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">9</button>
+                <button type="button" onclick="clearPinInput()" class="py-3 rounded-2xl bg-slate-50 hover:bg-slate-200 active:scale-95 text-xs font-extrabold text-slate-500 transition-all outline-none">초기화</button>
+                <button type="button" onclick="pressPinKey('0')" class="py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-black text-slate-900 transition-all outline-none">0</button>
+                <button type="button" onclick="backspacePinKey()" class="py-3 rounded-2xl bg-slate-50 hover:bg-slate-200 active:scale-95 text-sm font-black text-slate-600 transition-all outline-none">⌫</button>
+            </div>
+
+            <div class="pt-1 border-t border-slate-100">
+                <a href="./inspector.html" class="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-slate-700 transition-colors">
+                    <span>← 이력 조회 화면으로 돌아가기</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 상단 바 (호기 색감 자동 연동) -->
+    <header class="unit-header text-white border-b sticky top-0 z-40 px-3 py-2.5 md:px-6 shadow-md">
+        <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="../index.html"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black tracking-tight truncate">브러쉬 교체 입력</h1>
+                        <span id="header-unit-badge"
+                            class="text-[11px] font-black bg-white/20 text-white px-2 py-0.5 rounded-full shrink-0">3호기</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs font-semibold text-white/80 truncate">내가 서 있는 방향 그대로 선택 · 여러 개 일괄 등록</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <a href="./inspector.html"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors">
+                    <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                    <span>이력 조회</span>
+                </a>
+                <a id="stats-link" href="./monthly_stats.html?unit=3"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white text-slate-900 hover:bg-white/90 text-xs font-extrabold transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">통계</span>
+                </a>
+                <button type="button" onclick="openChangePinModal()" title="비밀번호 변경"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+                    <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" onclick="lockAdminPage()" title="관리자 잠금"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+                    <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
     </header>
 
-    <div class="unit-selector">
-        <button class="unit-btn active" onclick="setUnit(3, this)">3호기</button>
-        <button class="unit-btn" onclick="setUnit(4, this)">4호기</button>
+    <main class="max-w-[1440px] mx-auto px-2.5 md:px-6 mt-3 space-y-3">
+
+        <!-- [모바일 전용] 세련된 3단 세그먼트 컨트롤 (1구역 집중 체크) -->
+        <section class="lg:hidden unit-card-frame bg-white/95 backdrop-blur-md rounded-[22px] border overflow-hidden">
+            <div class="p-3 space-y-2.5">
+                <div id="unit-track-mobile" class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-blue-50/90">
+                    <button type="button" id="btn-unit-3-m" onclick="setUnit(3)"
+                        class="py-2.5 px-3 rounded-xl text-xs font-black transition-all outline-none focus:outline-none">
+                        3호기
+                    </button>
+                    <button type="button" id="btn-unit-4-m" onclick="setUnit(4)"
+                        class="py-2.5 px-3 rounded-xl text-xs font-black transition-all outline-none focus:outline-none">
+                        4호기
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/90">
+                    <button type="button" id="btn-side-boiler" onclick="setSide('boiler')"
+                        class="py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2">
+                        <span id="dot-boiler" class="w-2 h-2 rounded-full bg-amber-500 transition-opacity"></span>
+                        <span>BOILER 쪽</span>
+                    </button>
+                    <button type="button" id="btn-side-yard" onclick="setSide('yard')"
+                        class="py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2">
+                        <span id="dot-yard" class="w-2 h-2 rounded-full bg-purple-500 transition-opacity"></span>
+                        <span>YARD 쪽</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="zone-tabs" class="grid grid-cols-2 border-t border-slate-100 bg-slate-50/50"></div>
+        </section>
+
+        <!-- [PC 전용] 슬림 1줄 컨트롤 바 (4구역 전체 한눈에 보기) -->
+        <section class="hidden lg:flex items-center justify-between gap-4 unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border px-4 py-2.5">
+            <div class="flex items-center gap-3">
+                <div id="unit-track-pc" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-blue-50/90 w-56">
+                    <button type="button" id="btn-unit-3-pc" onclick="setUnit(3)"
+                        class="py-2 px-3 rounded-lg text-sm font-black transition-all outline-none focus:outline-none">
+                        3호기
+                    </button>
+                    <button type="button" id="btn-unit-4-pc" onclick="setUnit(4)"
+                        class="py-2 px-3 rounded-lg text-sm font-black transition-all outline-none focus:outline-none">
+                        4호기
+                    </button>
+                </div>
+                <span class="text-xs font-bold text-slate-500">4개 구역(128개) 한눈에 보기 · 클릭해 여러 개 선택 후 하단에서 일괄 등록</span>
+            </div>
+            <div class="flex items-center gap-3 text-xs font-extrabold text-slate-500">
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>상단: YARD 방향 (좌 C/Y · 우 T/Y)</span>
+                <span class="text-slate-300">|</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>하단: BOILER 방향 (좌 C/B · 우 T/B)</span>
+            </div>
+        </section>
+
+        <!-- [모바일 전용] 선택된 1개 구역 8열 표 -->
+        <section id="brush-stage-mobile" class="lg:hidden space-y-3"></section>
+
+        <!-- [PC 전용] 4개 구역 2×2 전체 한눈에 표 -->
+        <section id="brush-stage-pc" class="hidden lg:block space-y-3.5"></section>
+
+        <!-- 이번 달 교체 실시간 현황 (누르지 않아도 등록 즉시 바로 표시) -->
+        <section class="unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xs md:text-sm font-black text-slate-900">이번 달 교체</span>
+                    <span id="monthly-curr-badge" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black">0개</span>
+                    <span id="monthly-prev-text" class="text-[11px] font-bold text-slate-400">지난달 0개</span>
+                </div>
+                <a id="monthly-more-link" href="./monthly_stats.html?unit=3"
+                    class="text-[11px] font-extrabold text-slate-500 hover:text-slate-900 shrink-0 flex items-center gap-0.5">
+                    <span>월별 통계</span>
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                </a>
+            </div>
+            <div id="monthly-live-list" class="flex flex-wrap gap-1.5"></div>
+        </section>
+    </main>
+
+    <!-- 하단 고정 선택 장바구니 / 일괄 저장 바 -->
+    <div class="op-safe-bottom-bar fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 md:px-6 shadow-[0_-8px_20px_-8px_rgba(15,23,42,0.12)]">
+        <div class="max-w-[1440px] mx-auto space-y-2">
+            <div id="selected-chips-bar" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+            <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <p class="text-xs md:text-sm font-black text-slate-900 truncate" id="bottom-summary">교체할 브러쉬를 터치해 선택하세요</p>
+                    <p class="text-[10px] md:text-xs font-semibold text-slate-400 truncate" id="bottom-sub">여러 개 선택한 뒤 한 번에 등록할 수 있습니다</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="clearSelection()" id="clear-btn"
+                        class="hidden px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition-colors">
+                        비우기
+                    </button>
+                    <button type="button" onclick="openConfirmModal()" id="submit-btn" disabled
+                        class="px-4 md:px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs md:text-sm font-black shadow-md shadow-emerald-500/20 flex items-center gap-1.5 active:scale-95 transition-all">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                        <span id="submit-btn-text">교체 등록</span>
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
-    <div class="main-container">
-        <div class="direction-section yard-theme">
-            <div class="section-header">YARD 방향</div>
-            <div class="content">
-                <div class="equipment-part">
-                    <div class="part-title">COLLECTOR (C/Y)</div>
-                    <div class="grid-wrapper" id="grid-CY"></div>
-                </div>
-                <div class="equipment-part">
-                    <div class="part-title">TURBINE (T/Y)</div>
-                    <div class="grid-wrapper" id="grid-TY"></div>
-                </div>
+    <!-- 최종 등록 확인 모달 -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-[10050] bg-slate-900/65 flex items-center justify-center p-4"
+        onclick="if (event.target === this) closeConfirmModal()">
+        <div class="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div id="modal-header" class="px-4 py-3 bg-blue-600 text-white flex items-center justify-between">
+                <h3 class="text-sm font-black">브러쉬 교체 최종 확인</h3>
+                <button type="button" onclick="closeConfirmModal()" class="text-white/80 hover:text-white font-bold text-sm">✕</button>
             </div>
-        </div>
-        <div class="direction-section boiler-theme">
-            <div class="section-header">BOILER 방향</div>
-            <div class="content">
-                <div class="equipment-part">
-                    <div class="part-title">COLLECTOR (C/B)</div>
-                    <div class="grid-wrapper" id="grid-CB"></div>
-                </div>
-                <div class="equipment-part">
-                    <div class="part-title">TURBINE (T/B)</div>
-                    <div class="grid-wrapper" id="grid-TB"></div>
+            <div class="p-4 space-y-3">
+                <p class="text-xs font-bold text-slate-600" id="modal-subtitle"></p>
+                <div id="modal-list" class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2.5 rounded-xl bg-slate-50 border border-slate-200"></div>
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <button type="button" onclick="closeConfirmModal()"
+                        class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">
+                        취소
+                    </button>
+                    <button type="button" id="modal-confirm-btn" onclick="submitSelectedBrushes()"
+                        class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md shadow-emerald-500/20">
+                        교체 입력 완료
+                    </button>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- [추가] 커스텀 확인창 HTML -->
-    <div id="confirmModal" class="modal-overlay">
-        <div class="modal-box">
-            <div id="modalMsg" class="modal-msg"></div>
-            <div class="modal-btns">
-                <button class="modal-btn btn-confirm" onclick="handleConfirm(true)">교체 입력</button>
-                <button class="modal-btn btn-cancel" onclick="handleConfirm(false)">취소</button>
+    <!-- 비밀번호 변경 모달 -->
+    <div id="change-pin-modal" class="hidden fixed inset-0 z-[10055] bg-slate-900/65 flex items-center justify-center p-4"
+        onclick="if (event.target === this) closeChangePinModal()">
+        <div class="w-full max-w-xs bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+                <h3 class="text-sm font-black">🔑 관리자 비밀번호 변경</h3>
+                <button type="button" onclick="closeChangePinModal()" class="text-slate-300 hover:text-white font-bold text-sm">✕</button>
             </div>
+            <form id="change-pin-form" onsubmit="submitChangePin(event)" class="p-4 space-y-3">
+                <div>
+                    <label class="block text-[11px] font-extrabold text-slate-500 mb-1">현재 비밀번호 (4자리)</label>
+                    <input type="password" id="pin-curr-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"
+                        placeholder="••••"
+                        class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center text-base font-black tracking-[0.5em] text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-extrabold text-slate-500 mb-1">새 비밀번호 (숫자 4자리)</label>
+                    <input type="password" id="pin-new-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"
+                        placeholder="••••"
+                        class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center text-base font-black tracking-[0.5em] text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-extrabold text-slate-500 mb-1">새 비밀번호 확인</label>
+                    <input type="password" id="pin-confirm-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"
+                        placeholder="••••"
+                        class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center text-base font-black tracking-[0.5em] text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white">
+                </div>
+                <p id="change-pin-err" class="text-[11px] font-extrabold text-rose-600 text-center min-h-[16px]"></p>
+                <div class="grid grid-cols-2 gap-2 pt-0.5">
+                    <button type="button" onclick="closeChangePinModal()"
+                        class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">
+                        취소
+                    </button>
+                    <button type="submit" id="change-pin-submit-btn"
+                        class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">
+                        변경 저장
+                    </button>
+                </div>
+                <p class="text-[10px] font-semibold text-slate-400 text-center leading-relaxed">
+                    변경 즉시 모든 기기에 새 비밀번호가 적용됩니다.
+                </p>
+            </form>
         </div>
+    </div>
+
+    <!-- 토스트 -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
     </div>
 
     <script>
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyn5VaSQ0Fd21EgY5OcHQRPc7-oRpwQTiGzoaJlXnWeNCPPpM3CWUynSGPnjYKb5LO7jg/exec";
 
-        let currentUnit = 3;
-        let pendingData = null; // 확인창 승인을 대기하는 데이터 임시 저장용
+        // 관리자 4자리 PIN 검증 (SHA-256 해시 · Apps Script와 실시간 동기화 -> 웹에서 바로 변경 가능)
+        const ADMIN_PIN_SALT = 'oneplant-brush-pin::';
+        const DEFAULT_ADMIN_PIN_HASH = '3f6917c682c90f3b0725e21a978368562c0cb8ce3c07305f5afe315ab23655a6';
+        const ADMIN_AUTH_STORAGE_KEY = 'brush_admin_auth_hash_v1';
+        const SERVER_PIN_CACHE_KEY = 'brush_server_pin_hash_v1';
 
-        const levelMapping = {
-            4: { left: 4, right: 8 },
-            3: { left: 3, right: 7 },
-            2: { left: 2, right: 6 },
-            1: { left: 1, right: 5 }
-        };
+        let activePinHash = (() => {
+            try {
+                const cached = localStorage.getItem(SERVER_PIN_CACHE_KEY);
+                if (cached && /^[a-f0-9]{64}$/i.test(cached)) return cached.toLowerCase();
+            } catch {}
+            return DEFAULT_ADMIN_PIN_HASH;
+        })();
 
-        const cols = ['A', 'B', 'C', 'D'];
+        let pinBuffer = '';
+        let pinChecking = false;
+        let isChangingPin = false;
 
-        function createGrid(elementId, prefix, orderList) {
-            const container = document.getElementById(elementId);
-            container.innerHTML = "";
-            orderList.forEach(level => {
-                const map = levelMapping[level];
-                cols.forEach(col => createBtn(container, prefix, map.left, col));
-                cols.forEach(col => createBtn(container, prefix, map.right, col));
+        function isAdminUnlocked() {
+            try {
+                return localStorage.getItem(ADMIN_AUTH_STORAGE_KEY) === activePinHash;
+            } catch {
+                return false;
+            }
+        }
+
+        // 서버(Apps Script)에 저장된 최신 비밀번호 해시 동기화 (다른 기기에서 변경 시 즉시 잠금 반영)
+        async function syncServerPinHash() {
+            try {
+                const res = await fetch(`${SCRIPT_URL}?action=getPinHash&t=${Date.now()}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data && data.success && data.pinHash && /^[a-f0-9]{64}$/i.test(data.pinHash)) {
+                    const serverHash = data.pinHash.toLowerCase();
+                    activePinHash = serverHash;
+                    try { localStorage.setItem(SERVER_PIN_CACHE_KEY, serverHash); } catch {}
+                    if (!isAdminUnlocked()) {
+                        showPinLockScreen();
+                    }
+                }
+            } catch {}
+        }
+
+        function openChangePinModal() {
+            if (!isAdminUnlocked()) {
+                showPinLockScreen();
+                return;
+            }
+            document.getElementById('pin-curr-input').value = '';
+            document.getElementById('pin-new-input').value = '';
+            document.getElementById('pin-confirm-input').value = '';
+            document.getElementById('change-pin-err').textContent = '';
+            document.getElementById('change-pin-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('pin-curr-input').focus(), 80);
+        }
+
+        function closeChangePinModal() {
+            if (isChangingPin) return;
+            document.getElementById('change-pin-modal').classList.add('hidden');
+        }
+
+        async function submitChangePin(e) {
+            e.preventDefault();
+            if (isChangingPin) return;
+
+            const currPin = document.getElementById('pin-curr-input').value.trim();
+            const newPin = document.getElementById('pin-new-input').value.trim();
+            const confPin = document.getElementById('pin-confirm-input').value.trim();
+            const errEl = document.getElementById('change-pin-err');
+            const submitBtn = document.getElementById('change-pin-submit-btn');
+
+            if (!/^\d{4}$/.test(currPin) || !/^\d{4}$/.test(newPin)) {
+                errEl.textContent = '비밀번호는 숫자 4자리로 입력해 주세요.';
+                return;
+            }
+            if (newPin !== confPin) {
+                errEl.textContent = '새 비밀번호 확인이 일치하지 않습니다.';
+                return;
+            }
+            if (currPin === newPin) {
+                errEl.textContent = '기존 비밀번호와 다른 4자리를 입력해 주세요.';
+                return;
+            }
+
+            errEl.textContent = '';
+            isChangingPin = true;
+            submitBtn.disabled = true;
+            submitBtn.textContent = '변경 중...';
+
+            try {
+                const currentHash = await computeSha256Hex(ADMIN_PIN_SALT + currPin);
+                const newHash = await computeSha256Hex(ADMIN_PIN_SALT + newPin);
+
+                const res = await fetch(SCRIPT_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'changePin',
+                        currentHash: currentHash,
+                        newHash: newHash
+                    })
+                });
+                const text = await res.text();
+                let data;
+                try {
+                    data = JSON.parse(text);
+                } catch {
+                    throw new Error('브러쉬 Apps Script를 최신 버전으로 배포한 뒤 다시 시도해 주세요.');
+                }
+
+                if (!data || data.success === false) {
+                    throw new Error((data && data.error) || '비밀번호 변경에 실패했습니다.');
+                }
+
+                activePinHash = newHash;
+                try {
+                    localStorage.setItem(SERVER_PIN_CACHE_KEY, newHash);
+                    localStorage.setItem(ADMIN_AUTH_STORAGE_KEY, newHash);
+                } catch {}
+
+                isChangingPin = false;
+                closeChangePinModal();
+                showToast('✅ 비밀번호가 변경되었습니다! (모든 기기에 즉시 반영)');
+            } catch (err) {
+                errEl.textContent = err.message || '비밀번호 변경 중 오류가 발생했습니다.';
+                isChangingPin = false;
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = '변경 저장';
+            }
+        }
+
+        function showPinLockScreen() {
+            pinBuffer = '';
+            const screen = document.getElementById('pin-lock-screen');
+            if (screen) screen.style.display = 'flex';
+            const errEl = document.getElementById('pin-error-msg');
+            if (errEl) errEl.textContent = '';
+            renderPinDots();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+
+        function hidePinLockScreen() {
+            const screen = document.getElementById('pin-lock-screen');
+            if (screen) screen.style.display = 'none';
+        }
+
+        function lockAdminPage() {
+            try { localStorage.removeItem(ADMIN_AUTH_STORAGE_KEY); } catch {}
+            showPinLockScreen();
+            showToast('관리자 화면이 잠겼습니다.');
+        }
+
+        function renderPinDots() {
+            const dots = document.querySelectorAll('#pin-dots .pin-dot');
+            dots.forEach((dot, idx) => {
+                if (idx < pinBuffer.length) {
+                    dot.className = 'pin-dot w-4 h-4 rounded-full border-2 border-slate-900 bg-slate-900 scale-110 transition-all';
+                } else {
+                    dot.className = 'pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-transparent transition-all';
+                }
             });
         }
 
-        function createBtn(container, prefix, num, col) {
-            const btnCode = `${prefix}-${num}${col}`;
-            const btn = document.createElement('div');
-            btn.className = 'brush-btn';
-            btn.innerHTML = `<div>${btnCode}</div>`;
-
-            btn.onclick = function () {
-                // 클릭 시 즉시 전송하지 않고 확인창을 띄움
-                openConfirmModal(btnCode, btn);
-
-                if (navigator.vibrate) {
-                    navigator.vibrate(30);
-                }
-            };
-            container.appendChild(btn);
+        function clearPinInput() {
+            if (pinChecking) return;
+            pinBuffer = '';
+            const errEl = document.getElementById('pin-error-msg');
+            if (errEl) errEl.textContent = '';
+            renderPinDots();
         }
 
-        // [추가] 확인창 열기 함수
-        function openConfirmModal(locationCode, element) {
-            pendingData = { code: locationCode, el: element };
-            const modal = document.getElementById('confirmModal');
-            const msg = document.getElementById('modalMsg');
-
-            msg.innerHTML = `[${currentUnit}호기] <br> ${locationCode} 브러쉬를 <br>교체 입력하시겠습니까?`;
-            modal.style.display = 'flex';
+        function backspacePinKey() {
+            if (pinChecking || pinBuffer.length === 0) return;
+            pinBuffer = pinBuffer.slice(0, -1);
+            renderPinDots();
         }
 
-        // [추가] 확인창 결과 처리 함수
-        function handleConfirm(isConfirmed) {
-            const modal = document.getElementById('confirmModal');
-            modal.style.display = 'none';
+        function pressPinKey(digit) {
+            if (pinChecking || pinBuffer.length >= 4) return;
+            pinBuffer += String(digit);
+            const errEl = document.getElementById('pin-error-msg');
+            if (errEl) errEl.textContent = '';
+            renderPinDots();
+            if (navigator.vibrate) navigator.vibrate(15);
 
-            if (isConfirmed && pendingData) {
-                sendData(pendingData.code, pendingData.el);
+            if (pinBuffer.length === 4) {
+                verifyAdminPin(pinBuffer);
             }
-            pendingData = null;
         }
 
-        function init() {
-            const yardOrder = [4, 3, 2, 1];
-            const boilerOrder = [1, 2, 3, 4];
-            createGrid('grid-CY', 'C/Y', yardOrder);
-            createGrid('grid-TY', 'T/Y', yardOrder);
-            createGrid('grid-CB', 'C/B', boilerOrder);
-            createGrid('grid-TB', 'T/B', boilerOrder);
+        // HTTPS(GitHub Pages)에서는 내장 WebCrypto 사용, 로컬 file:// 테스트용 순수 JS 폴백 포함
+        async function computeSha256Hex(message) {
+            if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+                const msgBytes = new TextEncoder().encode(message);
+                const hashBuf = await window.crypto.subtle.digest('SHA-256', msgBytes);
+                return Array.from(new Uint8Array(hashBuf))
+                    .map(b => b.toString(16).padStart(2, '0'))
+                    .join('');
+            }
+            return sha256PureJs(message);
         }
 
-        function setUnit(unit, btnElement) {
+        function sha256PureJs(ascii) {
+            const rightRotate = (v, a) => (v >>> a) | (v << (32 - a));
+            const maxWord = Math.pow(2, 32);
+            let result = '';
+            const words = [];
+            const asciiBitLength = ascii.length * 8;
+            const hash = [];
+            const k = [];
+            let primeCounter = 0;
+            const isComposite = {};
+            for (let candidate = 2; primeCounter < 64; candidate++) {
+                if (!isComposite[candidate]) {
+                    for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+                    hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+                    k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+                }
+            }
+            ascii += '\x80';
+            while ((ascii.length % 64) - 56) ascii += '\x00';
+            for (let i = 0; i < ascii.length; i++) {
+                const j = ascii.charCodeAt(i);
+                words[i >> 2] |= j << (((3 - i) % 4) * 8);
+            }
+            words[words.length] = ((asciiBitLength / maxWord) | 0);
+            words[words.length] = (asciiBitLength);
+            for (let j = 0; j < words.length;) {
+                const w = words.slice(j, (j += 16));
+                const oldHash = hash.slice(0);
+                for (let i = 0; i < 64; i++) {
+                    const w15 = w[i - 15], w2 = w[i - 2];
+                    const a = hash[0], e = hash[4];
+                    const temp1 = hash[7]
+                        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+                        + ((e & hash[5]) ^ ((~e) & hash[6]))
+                        + k[i]
+                        + (w[i] = (i < 16) ? w[i] : (
+                            w[i - 16]
+                            + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+                            + w[i - 7]
+                            + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+                        ) | 0);
+                    const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+                        + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+                    hash.unshift((temp1 + temp2) | 0);
+                    hash[4] = (hash[4] + temp1) | 0;
+                    hash.pop();
+                }
+                for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+            }
+            for (let i = 0; i < 8; i++) {
+                for (let j = 3; j + 1; j--) {
+                    const b = (hash[i] >> (j * 8)) & 255;
+                    result += ((b < 16) ? '0' : '') + b.toString(16);
+                }
+            }
+            return result;
+        }
+
+        async function verifyAdminPin(pin) {
+            pinChecking = true;
+            try {
+                const digest = await computeSha256Hex(ADMIN_PIN_SALT + pin);
+                if (digest === activePinHash) {
+                    try { localStorage.setItem(ADMIN_AUTH_STORAGE_KEY, activePinHash); } catch {}
+                    hidePinLockScreen();
+                    showToast('관리자 인증 완료 (이 기기에서 유지됩니다)');
+                } else {
+                    const dotsBox = document.getElementById('pin-dots');
+                    const errEl = document.getElementById('pin-error-msg');
+                    if (errEl) errEl.textContent = '비밀번호가 일치하지 않습니다.';
+                    if (dotsBox) {
+                        dotsBox.classList.remove('pin-shake');
+                        void dotsBox.offsetWidth;
+                        dotsBox.classList.add('pin-shake');
+                    }
+                    if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+                    setTimeout(() => {
+                        pinBuffer = '';
+                        renderPinDots();
+                        pinChecking = false;
+                    }, 340);
+                    return;
+                }
+            } finally {
+                if (isAdminUnlocked()) pinChecking = false;
+            }
+        }
+
+        // 페이지 로드 즉시 미인증 기기는 잠금 화면 표시 (내용 깜빡임 방지)
+        if (!isAdminUnlocked()) {
+            showPinLockScreen();
+        }
+
+        // PC 키보드 숫자 입력 지원
+        document.addEventListener('keydown', (e) => {
+            const screen = document.getElementById('pin-lock-screen');
+            if (!screen || screen.style.display !== 'flex') return;
+            if (e.key >= '0' && e.key <= '9') {
+                e.preventDefault();
+                pressPinKey(e.key);
+            } else if (e.key === 'Backspace') {
+                e.preventDefault();
+                backspacePinKey();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                clearPinInput();
+            }
+        });
+
+        const SIDE_CONFIG = {
+            boiler: {
+                label: 'BOILER 쪽',
+                dotCls: 'bg-amber-500',
+                stripCls: 'bg-amber-50/90 border-amber-200/80 text-amber-900',
+                zones: [
+                    { code: 'C/B', title: 'COLLECTOR (C/B)' },
+                    { code: 'T/B', title: 'TURBINE (T/B)' }
+                ],
+                leftNums: [1, 2, 3, 4],
+                rightNums: [5, 6, 7, 8],
+                leftLabel: '◀ 왼쪽 (1~4번)',
+                rightLabel: '오른쪽 (5~8번) ▶',
+                cols: ['A', 'B', 'C', 'D']
+            },
+            yard: {
+                label: 'YARD 쪽',
+                dotCls: 'bg-purple-500',
+                stripCls: 'bg-purple-50/90 border-purple-200/80 text-purple-900',
+                zones: [
+                    { code: 'T/Y', title: 'TURBINE (T/Y)' },
+                    { code: 'C/Y', title: 'COLLECTOR (C/Y)' }
+                ],
+                leftNums: [5, 6, 7, 8],
+                rightNums: [1, 2, 3, 4],
+                leftLabel: '◀ 왼쪽 (5~8번)',
+                rightLabel: '오른쪽 (1~4번) ▶',
+                cols: ['D', 'C', 'B', 'A']
+            }
+        };
+
+        let currentUnit = 3;
+        let currentSide = 'boiler';
+        let currentZoneIdx = 0;
+
+        let globalStats = [];
+        let selectedCodes = new Set();
+        let recentlySavedCodes = new Set();
+        let isSubmitting = false;
+
+        function readSavedPrefs() {
+            try {
+                const u = Number(localStorage.getItem('brush_last_unit'));
+                if (u === 3 || u === 4) currentUnit = u;
+                const s = localStorage.getItem('brush_last_side');
+                if (s === 'boiler' || s === 'yard') currentSide = s;
+            } catch {}
+        }
+
+        function savePrefs() {
+            try {
+                localStorage.setItem('brush_last_unit', String(currentUnit));
+                localStorage.setItem('brush_last_side', currentSide);
+            } catch {}
+        }
+
+        function applyUnitTheme() {
+            document.body.classList.remove('theme-unit-3', 'theme-unit-4');
+            document.body.classList.add(currentUnit === 3 ? 'theme-unit-3' : 'theme-unit-4');
+
+            const metaTheme = document.getElementById('theme-color-meta');
+            if (metaTheme) metaTheme.setAttribute('content', currentUnit === 3 ? '#2563eb' : '#e11d48');
+
+            const badge = document.getElementById('header-unit-badge');
+            if (badge) badge.textContent = `${currentUnit}호기`;
+
+            const modalHeader = document.getElementById('modal-header');
+            if (modalHeader) {
+                modalHeader.className = currentUnit === 3
+                    ? 'px-4 py-3 bg-gradient-to-r from-blue-700 to-sky-600 text-white flex items-center justify-between'
+                    : 'px-4 py-3 bg-gradient-to-r from-rose-700 to-red-600 text-white flex items-center justify-between';
+            }
+        }
+
+        function loadStats() {
+            try {
+                const cached = localStorage.getItem('brush_stats_cache');
+                if (cached) {
+                    const parsed = JSON.parse(cached);
+                    if (Array.isArray(parsed)) {
+                        globalStats = parsed;
+                        renderAll();
+                    }
+                }
+            } catch {}
+
+            fetch(`${SCRIPT_URL}?action=getStats&t=${Date.now()}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (Array.isArray(data)) {
+                        globalStats = data;
+                        try { localStorage.setItem('brush_stats_cache', JSON.stringify(data)); } catch {}
+                        renderAll();
+                    }
+                })
+                .catch(err => console.warn('Brush stats load error:', err));
+        }
+
+        function getStatFor(locationCode) {
+            return globalStats.find(item => item.unit == `${currentUnit}호기` && item.location == locationCode) || null;
+        }
+
+        function setUnit(unit) {
+            if (currentUnit === unit) return;
+            if (selectedCodes.size > 0) {
+                if (!confirm(`${currentUnit}호기에 선택된 ${selectedCodes.size}개를 비우고 ${unit}호기로 이동할까요?`)) return;
+                selectedCodes.clear();
+            }
             currentUnit = unit;
-            document.querySelectorAll('.unit-btn').forEach(b => b.classList.remove('active'));
-            btnElement.classList.add('active');
-            document.querySelectorAll('.brush-btn').forEach(b => b.classList.remove('clicked'));
+            recentlySavedCodes.clear();
+            savePrefs();
+            renderAll();
         }
 
-        function sendData(locationCode, btnElement) {
-            btnElement.classList.add('clicked');
-            const payload = {
-                brushId: `${currentUnit}호기`,
-                location: locationCode
+        function setSide(side) {
+            currentSide = side;
+            currentZoneIdx = 0;
+            savePrefs();
+            renderAll();
+        }
+
+        function setZone(idx) {
+            currentZoneIdx = idx;
+            renderAll();
+        }
+
+        function toggleBrushSelection(code) {
+            if (selectedCodes.has(code)) {
+                selectedCodes.delete(code);
+            } else {
+                selectedCodes.add(code);
+            }
+            if (navigator.vibrate) navigator.vibrate(25);
+            renderStage();
+            renderControls();
+            renderBottomBar();
+        }
+
+        function clearSelection() {
+            selectedCodes.clear();
+            renderStage();
+            renderControls();
+            renderBottomBar();
+        }
+
+        function renderControls() {
+            const cfg = SIDE_CONFIG[currentSide];
+            const statsLink = document.getElementById('stats-link');
+            if (statsLink) statsLink.href = `./monthly_stats.html?unit=${currentUnit}`;
+
+            const trackBg = currentUnit === 3 ? 'bg-blue-50/90' : 'bg-rose-50/90';
+            const tm = document.getElementById('unit-track-mobile');
+            const tp = document.getElementById('unit-track-pc');
+            if (tm) tm.className = `grid grid-cols-2 gap-1 p-1 rounded-2xl ${trackBg}`;
+            if (tp) tp.className = `grid grid-cols-2 gap-1 p-1 rounded-xl ${trackBg} w-56`;
+
+            const activeU3 = 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md shadow-blue-500/25 font-black';
+            const activeU4 = 'bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-md shadow-rose-500/25 font-black';
+            const inactiveU = 'text-slate-500 hover:text-slate-800 font-bold';
+
+            document.getElementById('btn-unit-3-m').className = `py-2.5 px-3 rounded-xl text-xs transition-all outline-none focus:outline-none ${currentUnit === 3 ? activeU3 : inactiveU}`;
+            document.getElementById('btn-unit-4-m').className = `py-2.5 px-3 rounded-xl text-xs transition-all outline-none focus:outline-none ${currentUnit === 4 ? activeU4 : inactiveU}`;
+            document.getElementById('btn-unit-3-pc').className = `py-2 px-3 rounded-lg text-sm transition-all outline-none focus:outline-none ${currentUnit === 3 ? activeU3 : inactiveU}`;
+            document.getElementById('btn-unit-4-pc').className = `py-2 px-3 rounded-lg text-sm transition-all outline-none focus:outline-none ${currentUnit === 4 ? activeU4 : inactiveU}`;
+
+            const sb = document.getElementById('btn-side-boiler');
+            const sy = document.getElementById('btn-side-yard');
+            const dotB = document.getElementById('dot-boiler');
+            const dotY = document.getElementById('dot-yard');
+            sb.className = currentSide === 'boiler'
+                ? 'py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 bg-white text-slate-900 shadow-sm'
+                : 'py-2 px-3 rounded-lg text-xs font-bold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 text-slate-400 hover:text-slate-700';
+            sy.className = currentSide === 'yard'
+                ? 'py-2 px-3 rounded-lg text-xs font-extrabold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 bg-white text-slate-900 shadow-sm'
+                : 'py-2 px-3 rounded-lg text-xs font-bold transition-all outline-none focus:outline-none flex items-center justify-center gap-2 text-slate-400 hover:text-slate-700';
+            if (dotB) dotB.style.opacity = currentSide === 'boiler' ? '1' : '0.35';
+            if (dotY) dotY.style.opacity = currentSide === 'yard' ? '1' : '0.35';
+
+            const activeTextCls = currentUnit === 3 ? 'text-blue-700 bg-white' : 'text-rose-700 bg-white';
+            const activeBarCls = currentUnit === 3 ? 'bg-blue-600' : 'bg-rose-600';
+
+            const zoneTabsEl = document.getElementById('zone-tabs');
+            zoneTabsEl.innerHTML = cfg.zones.map((z, idx) => {
+                const active = idx === currentZoneIdx;
+                const selInZone = Array.from(selectedCodes).filter(c => c.startsWith(z.code + '-')).length;
+                const badge = selInZone > 0
+                    ? `<span class="ml-1.5 px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black">${selInZone}</span>`
+                    : '';
+                return `
+                    <button type="button" onclick="setZone(${idx})"
+                        class="relative py-3 px-3 text-center transition-all outline-none focus:outline-none ${active
+                            ? activeTextCls
+                            : 'text-slate-400 hover:text-slate-700'}">
+                        <div class="text-xs ${active ? 'font-black' : 'font-bold'} flex items-center justify-center">${z.title}${badge}</div>
+                        ${active ? `<span class="absolute bottom-0 left-5 right-5 h-[3px] rounded-t-full ${activeBarCls}"></span>` : ''}
+                    </button>`;
+            }).join('');
+        }
+
+        function buildBrushButtonHtml(zoneCode, num, col, compact) {
+            const code = `${zoneCode}-${num}${col}`;
+            const shortCode = `${num}${col}`;
+            const stat = getStatFor(code);
+            const count = stat ? Number(stat.count || 0) : 0;
+            const isSelected = selectedCodes.has(code);
+            const isJustSaved = recentlySavedCodes.has(code);
+
+            let heatCls = '';
+            if (count >= 5) heatCls = 'heat-high';
+            else if (count >= 3) heatCls = 'heat-mid';
+
+            const hCls = compact ? 'min-h-[46px] px-0.5 py-1' : 'min-h-[58px] px-0.5 py-1.5';
+            const codeCls = compact ? 'text-[12px]' : 'text-xs';
+
+            return `
+                <button type="button" onclick="toggleBrushSelection('${code}')"
+                    class="brush-cell ${heatCls} ${isSelected ? 'selected' : ''} ${isJustSaved ? 'just-saved' : ''} ${hCls}">
+                    ${isSelected ? '<span class="absolute top-0.5 right-1 text-[9px] font-black">✓</span>' : ''}
+                    <span class="${codeCls} font-black leading-tight">${shortCode}</span>
+                    <span class="cell-sub text-[9px] font-bold ${count >= 5 ? 'text-rose-600' : (count >= 3 ? 'text-amber-700' : 'text-slate-400')} mt-0.5 leading-none">${count > 0 ? `${count}회` : '-'}</span>
+                </button>`;
+        }
+
+        // [PC 전용] 기존 평면도 배치 (위에서 내려다본 도면: 왼쪽 열 COLLECTOR · 오른쪽 열 TURBINE, 모두 A→D)
+        const PC_BLUEPRINT_CONFIG = {
+            yard: {
+                label: 'YARD 방향',
+                dotCls: 'bg-purple-500',
+                zones: [
+                    { code: 'C/Y', title: 'COLLECTOR (C/Y)' },
+                    { code: 'T/Y', title: 'TURBINE (T/Y)' }
+                ],
+                leftNums: [4, 3, 2, 1],
+                rightNums: [8, 7, 6, 5],
+                leftLabel: '4~1번',
+                rightLabel: '8~5번',
+                cols: ['A', 'B', 'C', 'D']
+            },
+            boiler: {
+                label: 'BOILER 방향',
+                dotCls: 'bg-amber-500',
+                zones: [
+                    { code: 'C/B', title: 'COLLECTOR (C/B)' },
+                    { code: 'T/B', title: 'TURBINE (T/B)' }
+                ],
+                leftNums: [1, 2, 3, 4],
+                rightNums: [5, 6, 7, 8],
+                leftLabel: '1~4번',
+                rightLabel: '5~8번',
+                cols: ['A', 'B', 'C', 'D']
+            }
+        };
+
+        function buildZoneCardHtml(cfg, zone, compact) {
+            const selInZone = Array.from(selectedCodes).filter(c => c.startsWith(zone.code + '-')).length;
+            const cardHeaderCls = currentUnit === 3
+                ? 'bg-gradient-to-r from-blue-700 via-blue-600 to-sky-600'
+                : 'bg-gradient-to-r from-rose-700 via-rose-600 to-red-600';
+
+            const colHeadersLeft = cfg.cols.map(c => `<div class="text-center text-[10px] font-black text-slate-500">${c}</div>`).join('');
+            const colHeadersRight = cfg.cols.map(c => `<div class="text-center text-[10px] font-black text-slate-500">${c}</div>`).join('');
+
+            const rowsHtml = [0, 1, 2, 3].map(rIdx => {
+                const lNum = cfg.leftNums[rIdx];
+                const rNum = cfg.rightNums[rIdx];
+                const leftCells = cfg.cols.map(col => buildBrushButtonHtml(zone.code, lNum, col, compact)).join('');
+                const rightCells = cfg.cols.map(col => buildBrushButtonHtml(zone.code, rNum, col, compact)).join('');
+                return `
+                    <div class="grid grid-cols-[1fr_2px_1fr] gap-1.5 items-center">
+                        <div class="grid grid-cols-4 gap-1">${leftCells}</div>
+                        <div class="h-full bg-slate-300 rounded-full"></div>
+                        <div class="grid grid-cols-4 gap-1">${rightCells}</div>
+                    </div>`;
+            }).join('');
+
+            const headerHtml = compact
+                ? `<div class="px-3.5 py-2 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
+                        <span class="text-sm font-black text-slate-900">${zone.title}</span>
+                        ${selInZone > 0
+                            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black">선택 ${selInZone}개</span>`
+                            : `<span class="text-[11px] font-bold text-slate-400">${cfg.label}</span>`}
+                   </div>`
+                : `<div class="${cardHeaderCls} text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                        <span class="text-sm font-black">${currentUnit}호기 · ${zone.title}</span>
+                        <span class="text-[11px] font-extrabold bg-white/20 px-2.5 py-0.5 rounded-full">${cfg.label}</span>
+                   </div>`;
+
+            return `
+                <div class="unit-card-frame bg-white/95 backdrop-blur-sm rounded-2xl border overflow-hidden">
+                    ${headerHtml}
+                    <div class="${compact ? 'p-2.5 space-y-1.5' : 'p-2.5 space-y-2'}">
+                        <div class="grid grid-cols-[1fr_2px_1fr] gap-1.5 text-center">
+                            <div>
+                                <div class="text-[10px] font-black text-slate-500 mb-1">${cfg.leftLabel}</div>
+                                <div class="grid grid-cols-4 gap-1">${colHeadersLeft}</div>
+                            </div>
+                            <div></div>
+                            <div>
+                                <div class="text-[10px] font-black text-slate-500 mb-1">${cfg.rightLabel}</div>
+                                <div class="grid grid-cols-4 gap-1">${colHeadersRight}</div>
+                            </div>
+                        </div>
+                        <div class="space-y-1.5">${rowsHtml}</div>
+                    </div>
+                </div>`;
+        }
+
+        function renderStage() {
+            // 1. 모바일: 내가 서 있는 방향 정면 시선 (1구역 집중 표시)
+            const mobileStage = document.getElementById('brush-stage-mobile');
+            const mCfg = SIDE_CONFIG[currentSide];
+            mobileStage.innerHTML = buildZoneCardHtml(mCfg, mCfg.zones[currentZoneIdx], false);
+
+            // 2. PC: 기존 평면도 2×2 배치 (위 YARD: 좌 C/Y · 우 T/Y [4→1] / 아래 BOILER: 좌 C/B · 우 T/B [1→4])
+            const pcStage = document.getElementById('brush-stage-pc');
+            const buildPcSideRow = (sideKey) => {
+                const cfg = PC_BLUEPRINT_CONFIG[sideKey];
+                return `
+                    <div class="space-y-2">
+                        <div class="flex items-center gap-2 px-1">
+                            <span class="w-2.5 h-2.5 rounded-full ${cfg.dotCls}"></span>
+                            <h2 class="text-xs font-black text-slate-700 tracking-wide">${currentUnit}호기 · ${cfg.label}</h2>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3.5">
+                            ${buildZoneCardHtml(cfg, cfg.zones[0], true)}
+                            ${buildZoneCardHtml(cfg, cfg.zones[1], true)}
+                        </div>
+                    </div>`;
             };
-
-            fetch(SCRIPT_URL, {
-                method: 'POST',
-                mode: 'no-cors',
-                body: JSON.stringify(payload)
-            }).then(() => {
-                console.log("전송 완료:", payload);
-            }).catch(err => console.error("전송 에러:", err));
+            const axisDivider = `
+                <div class="flex items-center gap-3 py-0.5">
+                    <div class="h-px flex-1 bg-slate-400/40"></div>
+                    <span class="text-[11px] font-black text-slate-500 tracking-widest">GENERATOR AXIS (발전기 축)</span>
+                    <div class="h-px flex-1 bg-slate-400/40"></div>
+                </div>`;
+            pcStage.innerHTML = buildPcSideRow('yard') + axisDivider + buildPcSideRow('boiler');
         }
 
-        init();
+        function renderBottomBar() {
+            const list = Array.from(selectedCodes);
+            const chipsBar = document.getElementById('selected-chips-bar');
+            const summaryEl = document.getElementById('bottom-summary');
+            const subEl = document.getElementById('bottom-sub');
+            const clearBtn = document.getElementById('clear-btn');
+            const submitBtn = document.getElementById('submit-btn');
+            const submitText = document.getElementById('submit-btn-text');
+
+            if (list.length === 0) {
+                chipsBar.classList.add('hidden');
+                chipsBar.innerHTML = '';
+                summaryEl.textContent = `[${currentUnit}호기] 교체할 브러쉬를 터치해 선택하세요`;
+                subEl.textContent = '여러 개 선택한 뒤 한 번에 등록할 수 있습니다';
+                clearBtn.classList.add('hidden');
+                submitBtn.disabled = true;
+                submitText.textContent = '교체 등록';
+                return;
+            }
+
+            chipsBar.classList.remove('hidden');
+            chipsBar.innerHTML = list.map(code => `
+                <button type="button" onclick="toggleBrushSelection('${code}')"
+                    class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-black shrink-0 flex items-center gap-1 hover:bg-emerald-100">
+                    <span>${code}</span>
+                    <span class="text-emerald-500">✕</span>
+                </button>`).join('');
+
+            summaryEl.textContent = `[${currentUnit}호기] 총 ${list.length}개 선택됨`;
+            subEl.textContent = '잘못 누른 항목은 버튼이나 위 칩을 눌러 바로 해제';
+            clearBtn.classList.remove('hidden');
+            submitBtn.disabled = false;
+            submitText.textContent = `${list.length}개 교체 등록`;
+        }
+
+        function renderMonthlyLiveCard() {
+            const moreLink = document.getElementById('monthly-more-link');
+            if (moreLink) moreLink.href = `./monthly_stats.html?unit=${currentUnit}`;
+
+            const now = new Date();
+            const currKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const prevKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+
+            const unitStats = globalStats.filter(item => item.unit == `${currentUnit}호기` && item.lastDate);
+            const currItems = [];
+            let prevCount = 0;
+
+            unitStats.forEach(item => {
+                const d = new Date(item.lastDate);
+                if (isNaN(d.getTime())) return;
+                const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                if (ym === currKey) currItems.push({ location: item.location, date: d });
+                else if (ym === prevKey) prevCount++;
+            });
+
+            currItems.sort((a, b) => b.date - a.date);
+
+            const badgeEl = document.getElementById('monthly-curr-badge');
+            const prevEl = document.getElementById('monthly-prev-text');
+            const listEl = document.getElementById('monthly-live-list');
+            if (badgeEl) badgeEl.textContent = `${currItems.length}개`;
+            if (prevEl) prevEl.textContent = `지난달 ${prevCount}개`;
+
+            if (!listEl) return;
+            if (currItems.length === 0) {
+                listEl.innerHTML = `<span class="text-xs font-semibold text-slate-400">아직 이번 달 교체 내역이 없습니다. 위에서 선택해 등록하면 여기에 바로 표시됩니다.</span>`;
+                return;
+            }
+
+            listEl.innerHTML = currItems.map(it => {
+                const md = `${it.date.getMonth() + 1}.${it.date.getDate()}`;
+                const isJust = recentlySavedCodes.has(it.location);
+                const chipCls = isJust
+                    ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                    : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900';
+                const subCls = isJust ? 'text-emerald-600' : 'text-amber-600';
+                const href = `./dashboard.html?unit=${encodeURIComponent(currentUnit + '호기')}&location=${encodeURIComponent(it.location)}`;
+                return `
+                    <a href="${href}"
+                        class="px-2.5 py-1 rounded-xl border text-xs font-extrabold transition-colors flex items-center gap-1 ${chipCls}">
+                        <span>${it.location}</span>
+                        <span class="text-[10px] font-bold ${subCls}">(${md})</span>
+                        ${isJust ? '<span class="text-[9px] font-black px-1 rounded bg-emerald-600 text-white">방금</span>' : ''}
+                    </a>`;
+            }).join('');
+        }
+
+        function renderAll() {
+            applyUnitTheme();
+            renderControls();
+            renderStage();
+            renderMonthlyLiveCard();
+            renderBottomBar();
+            lucide.createIcons();
+        }
+
+        function openConfirmModal() {
+            const list = Array.from(selectedCodes);
+            if (list.length === 0 || isSubmitting) return;
+            document.getElementById('modal-subtitle').textContent = `[${currentUnit}호기] 아래 ${list.length}개 브러쉬의 교체 이력을 시트에 등록할까요?`;
+            document.getElementById('modal-list').innerHTML = list.map(code =>
+                `<span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-black">${code}</span>`
+            ).join('');
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            if (isSubmitting) return;
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        async function submitSelectedBrushes() {
+            const list = Array.from(selectedCodes);
+            if (list.length === 0 || isSubmitting) return;
+
+            isSubmitting = true;
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = `등록 중 (0/${list.length})...`;
+
+            try {
+                const nowIso = new Date().toISOString();
+                for (let i = 0; i < list.length; i++) {
+                    const code = list[i];
+                    confirmBtn.textContent = `등록 중 (${i + 1}/${list.length})...`;
+                    await fetch(SCRIPT_URL, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        body: JSON.stringify({
+                            brushId: `${currentUnit}호기`,
+                            location: code
+                        })
+                    });
+
+                    recentlySavedCodes.add(code);
+                    const existing = getStatFor(code);
+                    if (existing) {
+                        existing.count = Number(existing.count || 0) + 1;
+                        existing.lastDate = nowIso;
+                    } else {
+                        globalStats.push({
+                            unit: `${currentUnit}호기`,
+                            location: code,
+                            count: 1,
+                            lastDate: nowIso
+                        });
+                    }
+                }
+
+                try { localStorage.setItem('brush_stats_cache', JSON.stringify(globalStats)); } catch {}
+                selectedCodes.clear();
+                isSubmitting = false;
+                closeConfirmModal();
+                renderAll();
+                showToast(`✅ [${currentUnit}호기] ${list.length}개 브러쉬 교체 등록 완료!`);
+
+                setTimeout(loadStats, 2000);
+            } catch (err) {
+                console.error(err);
+                alert('교체 등록 중 통신 오류가 발생했습니다. 네트워크를 확인해 주세요.');
+                isSubmitting = false;
+            } finally {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = '교체 입력 완료';
+            }
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'pointer-events-none');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'pointer-events-none');
+                el.classList.remove('opacity-100');
+            }, 2800);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            syncServerPinHash();
+            readSavedPrefs();
+            renderAll();
+            loadStats();
+        });
     </script>
-    <script src="../shared/pwa-init.js" data-root="../" data-active="brush"></script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="brush" data-hide-bottom-nav="true"></script>
 </body>
 
 </html>

@@ -3,384 +3,684 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="ONE PLANT">
-    <meta name="theme-color" content="#333333">
+    <meta name="theme-color" content="#2563eb" id="theme-color-meta">
     <link rel="manifest" href="../manifest.json">
     <link rel="apple-touch-icon" href="../icons/icon-180.png">
     <link rel="stylesheet" href="../shared/pwa.css">
-    <title>브러쉬 관리 대시보드</title>
+    <title>브러쉬 교체 현황</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
         body {
-            font-family: 'Malgun Gothic', sans-serif;
-            margin: 0;
-            padding: 0;
-            background: #f0f2f5;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #0f172a;
+            min-height: 100vh;
+            background-attachment: fixed;
+            -webkit-tap-highlight-color: transparent;
+            transition: background 0.25s ease;
         }
 
-        header {
-            background: #333;
-            color: white;
-            padding: 15px 20px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-shrink: 0;
+        body.theme-unit-3 {
+            background: linear-gradient(155deg, #eff6ff 0%, #dbeafe 45%, #bfdbfe 100%);
+        }
+        body.theme-unit-3 .unit-header {
+            background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        body.theme-unit-3 .unit-card-frame {
+            border-color: rgba(147, 197, 253, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(37, 99, 235, 0.2);
         }
 
-        h1 {
-            margin: 0;
-            font-size: 1.2rem;
+        body.theme-unit-4 {
+            background: linear-gradient(155deg, #fff1f2 0%, #ffe4e6 45%, #fecdd3 100%);
+        }
+        body.theme-unit-4 .unit-header {
+            background: linear-gradient(135deg, #be123c 0%, #e11d48 55%, #dc2626 100%);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        body.theme-unit-4 .unit-card-frame {
+            border-color: rgba(253, 164, 175, 0.85);
+            box-shadow: 0 8px 24px -10px rgba(225, 29, 72, 0.2);
         }
 
-        /* 메인 컨테이너 */
-        .container {
-            display: flex;
-            flex: 1;
-            overflow: hidden;
-        }
-
-        /* [PC 기본 스타일] */
-        .list-panel {
-            width: 220px;
-            background: white;
-            border-right: 1px solid #ddd;
-            overflow-y: auto;
-            display: flex;
-            flex-direction: column;
-            flex-shrink: 0;
-        }
-
-        .chart-panel {
-            flex: 1;
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            overflow-y: auto;
-        }
-
-        /* ================================================================= */
-        /* ▼▼▼ [핵심] 모바일 화면(하단 목록 배치) 디자인 변경 ▼▼▼ */
-        /* ================================================================= */
-        @media (max-width: 768px) {
-            .container {
-                /* column-reverse: HTML 순서(목록->차트)를 화면에선 (차트->목록)으로 뒤집음 */
-                flex-direction: column-reverse;
-            }
-
-            .list-panel {
-                width: 100%;
-                height: 25%;
-                border-right: none;
-                border-top: 2px solid #ddd;
-                /* 경계선을 위쪽으로 이동 */
-            }
-
-            .chart-panel {
-                width: 100%;
-                height: 75%;
-                padding: 10px;
-            }
-
-            h1 {
-                font-size: 1rem;
-            }
-
-            .info-card {
-                padding: 10px;
-                margin-bottom: 5px;
-            }
-
-            .info-card h3 {
-                font-size: 14px;
-                margin-bottom: 2px;
-            }
-
-            .info-card p {
-                font-size: 11px;
-            }
-        }
-
-        /* ================================================================= */
-
-        .search-box {
-            padding: 10px;
-            border-bottom: 1px solid #eee;
-        }
-
-        .search-box input {
-            width: 100%;
-            padding: 8px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            box-sizing: border-box;
-            font-size: 14px;
-        }
-
-        .item-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-        }
-
-        .item-row {
-            padding: 10px 15px;
-            border-bottom: 1px solid #f0f0f0;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-
-        .item-row:hover {
-            background: #f8f9fa;
-        }
-
-        .item-row.active {
-            background: #e3f2fd;
-            border-left: 4px solid #2196f3;
-        }
-
-        .item-header {
-            display: flex;
-            justify-content: space-between;
-            margin-bottom: 3px;
-            font-weight: bold;
-            font-size: 14px;
-        }
-
-        .item-sub {
-            font-size: 12px;
-            color: #666;
-            display: flex;
-            justify-content: space-between;
-        }
-
-        .chart-container {
-            background: white;
-            padding: 10px;
-            border-radius: 10px;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
-            flex: 1;
-            position: relative;
-            min-height: 200px;
-        }
-
-        .info-card {
-            margin-bottom: 10px;
-            background: white;
-            padding: 15px;
-            border-radius: 10px;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
-            flex-shrink: 0;
-        }
-
-        #loading {
-            text-align: center;
-            padding: 20px;
-            color: #666;
-            font-size: 13px;
-        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
 </head>
 
-<body>
-    <header>
-        <h1>교체 현황</h1>
-        <button onclick="loadStats()"
-            style="padding: 5px 12px; cursor:pointer; font-size:13px; border:none; border-radius:4px; background:#555; color:white;">새로고침</button>
-    </header>
-    <div class="container">
-        <div class="list-panel">
-            <div class="search-box">
-                <input type="text" id="searchInput" placeholder="위치 검색 (예: C/Y-4A)" onkeyup="filterList()">
-            </div>
-            <div id="loading">데이터 로딩중...</div>
-            <ul class="item-list" id="brushList"></ul>
-        </div>
+<body class="pb-16 theme-unit-3">
 
-        <div class="chart-panel">
-            <div class="info-card">
-                <h3 id="detailTitle" style="margin-top:0;">선택된 브러쉬 없음</h3>
-                <p id="detailText" style="margin-bottom:0; color:#555;">목록에서 선택하세요.</p>
+    <!-- 상단 바 -->
+    <header class="unit-header text-white border-b sticky top-0 z-40 px-3 py-2.5 md:px-6 shadow-md">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="./inspector.html"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-colors">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black tracking-tight truncate">브러쉬 교체 현황</h1>
+                        <span id="header-unit-badge"
+                            class="text-[11px] font-black bg-white/20 text-white px-2 py-0.5 rounded-full shrink-0">3호기</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs font-semibold text-white/80 truncate">브러쉬별 수명(교체 주기) · 경과일 · 이력 타임라인</p>
+                </div>
             </div>
-            <div class="chart-container">
-                <canvas id="myChart"></canvas>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="loadStats(true)" title="새로고침"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+                    <i data-lucide="refresh-cw" id="refresh-icon" class="w-4 h-4"></i>
+                </button>
+                <a id="monthly-link" href="./monthly_stats.html?unit=3"
+                    class="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white text-slate-900 hover:bg-white/90 text-xs font-extrabold transition-colors">
+                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                    <span>월별 통계</span>
+                </a>
             </div>
         </div>
-    </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-2.5 md:px-6 mt-3">
+        <!-- PC: 좌측 목록(320px) + 우측 상세 분석 / 모바일: 상단 상세 분석 + 하단 목록 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+
+            <!-- 상세 분석 영역 (모바일에서 가장 먼저 표시 -> order-1, PC에서는 우측 8칸 -> lg:order-2) -->
+            <section id="detail-section" class="order-1 lg:order-2 lg:col-span-8 space-y-3">
+
+                <!-- 선택된 브러쉬 히어로 카드 + 핵심 4대 지표 -->
+                <div class="unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border p-4 space-y-3.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h2 id="detail-title" class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">브러쉬를 선택하세요</h2>
+                                <span id="detail-status-pill" class="hidden text-[11px] font-black px-2.5 py-0.5 rounded-full"></span>
+                            </div>
+                            <p id="detail-sub" class="text-xs font-semibold text-slate-400 mt-0.5">목록에서 브러쉬를 누르면 수명 주기와 교체 이력을 바로 보여줍니다.</p>
+                        </div>
+                        <span id="detail-zone-tag" class="hidden text-xs font-extrabold px-3 py-1 rounded-xl bg-slate-100 text-slate-600 shrink-0"></span>
+                    </div>
+
+                    <!-- 한눈에 이해되는 4대 핵심 지표 -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                            <div class="text-[10px] font-bold text-slate-400">누적 교체</div>
+                            <div id="metric-count" class="text-lg md:text-xl font-black text-slate-900 mt-0.5">-</div>
+                        </div>
+                        <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                            <div class="text-[10px] font-bold text-slate-400">평균 수명 (주기)</div>
+                            <div id="metric-avg-days" class="text-lg md:text-xl font-black text-slate-900 mt-0.5">-</div>
+                        </div>
+                        <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                            <div class="text-[10px] font-bold text-slate-400">최근 교체일</div>
+                            <div id="metric-last-date" class="text-lg md:text-xl font-black text-slate-900 mt-0.5">-</div>
+                        </div>
+                        <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                            <div class="text-[10px] font-bold text-slate-400">교체 후 경과</div>
+                            <div id="metric-elapsed" class="text-lg md:text-xl font-black text-slate-900 mt-0.5">-</div>
+                        </div>
+                    </div>
+
+                    <!-- 평균 수명 대비 현재 경과 게이지 -->
+                    <div id="life-gauge-wrap" class="hidden rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5">
+                        <div class="flex items-center justify-between text-[11px] font-bold">
+                            <span class="text-slate-600">평균 수명 대비 현재 사용률</span>
+                            <span id="life-gauge-label" class="font-black text-slate-900">0%</span>
+                        </div>
+                        <div class="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                            <div id="life-gauge-bar" class="h-full rounded-full transition-all duration-300" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 교체 주기(수명 일수) 추이 차트 -->
+                <div class="unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border p-4 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-sm font-black text-slate-900">교체 주기(수명 일수) 추이</h3>
+                            <p class="text-[11px] font-semibold text-slate-400">그래프가 아래로 내려갈수록 브러쉬가 더 빨리 닳고 있다는 신호입니다</p>
+                        </div>
+                        <span id="chart-avg-badge" class="hidden text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600"></span>
+                    </div>
+
+                    <div id="chart-empty-msg" class="py-12 text-center text-xs font-bold text-slate-400">
+                        브러쉬를 선택하면 수명 추이 그래프가 표시됩니다.
+                    </div>
+                    <div id="chart-canvas-wrap" class="hidden relative h-56 md:h-64">
+                        <canvas id="myChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- 상세 교체 이력 타임라인 -->
+                <div class="unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border p-4 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-black text-slate-900">교체 이력 타임라인</h3>
+                        <span id="history-count-label" class="text-[11px] font-bold text-slate-400"></span>
+                    </div>
+                    <div id="history-timeline" class="flex flex-wrap gap-1.5">
+                        <span class="text-xs font-semibold text-slate-400">브러쉬를 선택하면 교체 날짜 목록이 표시됩니다.</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 브러쉬 선택 목록 (PC 좌측 4칸 / 모바일 하단) -->
+            <aside class="order-2 lg:order-1 lg:col-span-4 unit-card-frame bg-white/95 backdrop-blur-md rounded-2xl border overflow-hidden lg:sticky lg:top-[72px]">
+                <div class="p-3 border-b border-slate-100 space-y-2">
+                    <!-- 3호기 / 4호기 전환 세그먼트 -->
+                    <div id="unit-track" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-blue-50/90">
+                        <button type="button" id="btn-unit-3" onclick="setFilterUnit(3)"
+                            class="py-2 px-3 rounded-lg text-xs font-black transition-all outline-none focus:outline-none">
+                            3호기
+                        </button>
+                        <button type="button" id="btn-unit-4" onclick="setFilterUnit(4)"
+                            class="py-2 px-3 rounded-lg text-xs font-black transition-all outline-none focus:outline-none">
+                            4호기
+                        </button>
+                    </div>
+
+                    <!-- 구역 필터 + 정렬 -->
+                    <div class="flex items-center justify-between gap-1.5">
+                        <div id="zone-filter-bar" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+                        <button type="button" id="sort-toggle-btn" onclick="toggleSort()"
+                            class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">
+                            다빈도순
+                        </button>
+                    </div>
+
+                    <!-- 위치 검색 -->
+                    <div class="relative">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="searchInput" oninput="renderList()"
+                            placeholder="위치 검색 (예: C/Y-4A)"
+                            class="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white">
+                    </div>
+                </div>
+
+                <div id="loading" class="p-6 text-center text-xs font-bold text-slate-400">데이터 불러오는 중...</div>
+                <ul id="brushList" class="divide-y divide-slate-100 max-h-[420px] lg:max-h-[calc(100vh-270px)] overflow-y-auto"></ul>
+            </aside>
+        </div>
+    </main>
 
     <script>
-        // ▼▼▼ 본인의 구글 앱스 스크립트 주소 입력 (필수!) ▼▼▼
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyn5VaSQ0Fd21EgY5OcHQRPc7-oRpwQTiGzoaJlXnWeNCPPpM3CWUynSGPnjYKb5LO7jg/exec";
-        // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
         let allData = [];
         let myChart = null;
+        let currentUnit = 3;
+        let zoneFilter = 'ALL'; // 'ALL' | 'C/Y' | 'T/Y' | 'C/B' | 'T/B'
+        let sortMode = 'count'; // 'count' | 'recent'
+        let selectedItem = null; // { unit, location, count, lastDate }
+        let didInitialDeepLink = false;
 
-        window.onload = loadStats;
-
-        function loadStats() {
-            const loadingEl = document.getElementById('loading');
-
-            // 1. 캐시 로드
-            const cachedData = localStorage.getItem('brush_stats_cache');
-            if (cachedData) {
-                try {
-                    allData = JSON.parse(cachedData);
-                    renderList(allData);
-                    loadingEl.style.display = 'none';
-                    checkDeepLink(); // 캐시 데이터로도 딥링크 처리 시도
-                } catch (e) {
-                    console.error("캐시 파싱 실패:", e);
-                }
-            } else {
-                loadingEl.style.display = 'block';
-                document.getElementById('brushList').innerHTML = '';
-            }
-
-            // 2. 백그라운드 fetch
-            fetch(`${SCRIPT_URL}?action=getStats`)
-                .then(res => res.json())
-                .then(data => {
-                    allData = data;
-                    localStorage.setItem('brush_stats_cache', JSON.stringify(data)); // 캐시 저장
-                    renderList(data);
-                    loadingEl.style.display = 'none';
-
-                    checkDeepLink();
-                })
-                .catch(err => {
-                    console.error("로딩 실패:", err);
-                    if (!allData || allData.length === 0) {
-                        alert("데이터 로드 실패: " + err);
-                    }
-                });
+        function parseUnitNum(unitStr) {
+            const n = Number(String(unitStr || '').replace(/[^0-9]/g, ''));
+            return (n === 3 || n === 4) ? n : 3;
         }
 
-        function checkDeepLink() {
-            const params = new URLSearchParams(window.location.search);
-            const pUnit = params.get('unit');
-            const pLoc = params.get('location');
+        function describeZone(loc) {
+            const s = String(loc || '');
+            if (s.startsWith('C/Y-')) return 'YARD · COLLECTOR';
+            if (s.startsWith('T/Y-')) return 'YARD · TURBINE';
+            if (s.startsWith('C/B-')) return 'BOILER · COLLECTOR';
+            if (s.startsWith('T/B-')) return 'BOILER · TURBINE';
+            return '';
+        }
 
-            if (pUnit && pLoc) {
-                document.getElementById('searchInput').value = pLoc;
-                filterList();
-                setTimeout(() => {
-                    const items = document.querySelectorAll('.item-row');
-                    for (let item of items) {
-                        if (item.innerText.includes(pUnit) && item.innerText.includes(pLoc)) {
-                            item.click();
-                            break;
-                        }
-                    }
-                }, 200);
+        function formatDateShort(dateVal) {
+            if (!dateVal) return '-';
+            const d = new Date(dateVal);
+            if (isNaN(d.getTime())) return '-';
+            return `${String(d.getFullYear()).slice(2)}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function applyUnitTheme() {
+            document.body.classList.remove('theme-unit-3', 'theme-unit-4');
+            document.body.classList.add(currentUnit === 3 ? 'theme-unit-3' : 'theme-unit-4');
+
+            const meta = document.getElementById('theme-color-meta');
+            if (meta) meta.setAttribute('content', currentUnit === 3 ? '#2563eb' : '#e11d48');
+            document.getElementById('header-unit-badge').textContent = `${currentUnit}호기`;
+            document.getElementById('monthly-link').href = `./monthly_stats.html?unit=${currentUnit}`;
+
+            const track = document.getElementById('unit-track');
+            track.className = `grid grid-cols-2 gap-1 p-1 rounded-xl ${currentUnit === 3 ? 'bg-blue-50/90' : 'bg-rose-50/90'}`;
+
+            const u3 = document.getElementById('btn-unit-3');
+            const u4 = document.getElementById('btn-unit-4');
+            u3.className = currentUnit === 3
+                ? 'py-2 px-3 rounded-lg text-xs font-black transition-all outline-none focus:outline-none bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-md shadow-blue-500/25'
+                : 'py-2 px-3 rounded-lg text-xs font-bold transition-all outline-none focus:outline-none text-slate-500 hover:text-slate-800';
+            u4.className = currentUnit === 4
+                ? 'py-2 px-3 rounded-lg text-xs font-black transition-all outline-none focus:outline-none bg-gradient-to-r from-rose-600 to-red-500 text-white shadow-md shadow-rose-500/25'
+                : 'py-2 px-3 rounded-lg text-xs font-bold transition-all outline-none focus:outline-none text-slate-500 hover:text-slate-800';
+
+            renderZoneFilterButtons();
+        }
+
+        function renderZoneFilterButtons() {
+            const zones = ['ALL', 'C/Y', 'T/Y', 'C/B', 'T/B'];
+            const activeCls = currentUnit === 3
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-rose-600 text-white border-rose-600';
+            document.getElementById('zone-filter-bar').innerHTML = zones.map(z => `
+                <button type="button" onclick="setZoneFilter('${z}')"
+                    class="px-2 py-1 rounded-lg border text-[10px] font-extrabold shrink-0 transition-all outline-none focus:outline-none ${zoneFilter === z
+                        ? activeCls
+                        : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}">
+                    ${z === 'ALL' ? '전체' : z}
+                </button>`).join('');
+        }
+
+        function setFilterUnit(unit) {
+            if (currentUnit === unit) return;
+            currentUnit = unit;
+            try { localStorage.setItem('brush_last_unit', String(unit)); } catch {}
+            applyUnitTheme();
+            renderList();
+            // 호기 전환 시 해당 호기 첫 번째(최다 교체) 항목 자동 선택
+            const filtered = getFilteredList();
+            if (filtered.length > 0) {
+                selectBrushItem(filtered[0], false);
             }
         }
 
-        function renderList(data) {
-            const list = document.getElementById('brushList');
-            list.innerHTML = "";
+        function setZoneFilter(z) {
+            zoneFilter = z;
+            renderZoneFilterButtons();
+            renderList();
+        }
 
-            data.forEach(item => {
-                let dateStr = "-";
-                if (item.lastDate) {
-                    const d = new Date(item.lastDate);
-                    dateStr = `${d.getFullYear().toString().slice(2)}.${d.getMonth() + 1}.${d.getDate()}`;
+        function toggleSort() {
+            sortMode = sortMode === 'count' ? 'recent' : 'count';
+            document.getElementById('sort-toggle-btn').textContent = sortMode === 'count' ? '다빈도순' : '최근순';
+            renderList();
+        }
+
+        function getFilteredList() {
+            const kw = (document.getElementById('searchInput').value || '').trim().toUpperCase();
+            const unitStr = `${currentUnit}호기`;
+            const arr = allData.filter(item => {
+                if (item.unit != unitStr) return false;
+                if (zoneFilter !== 'ALL' && !String(item.location || '').startsWith(zoneFilter + '-')) return false;
+                if (kw && !String(item.location || '').toUpperCase().includes(kw)) return false;
+                return true;
+            });
+
+            return arr.sort((a, b) => {
+                if (sortMode === 'recent') {
+                    return new Date(b.lastDate || 0) - new Date(a.lastDate || 0);
                 }
-                const li = document.createElement('li');
-                li.className = 'item-row';
-                li.onclick = () => loadHistory(item, li);
-                li.innerHTML = `
-                    <div class="item-header">
-                        <span>${item.location}</span>
-                        <span style="color:${item.count > 5 ? 'red' : 'green'}">${item.count}회</span>
-                    </div>
-                    <div class="item-sub">
-                        <span>${item.unit}</span>
-                        <span>${dateStr}</span>
-                    </div>
-                `;
-                list.appendChild(li);
+                const diff = Number(b.count || 0) - Number(a.count || 0);
+                if (diff !== 0) return diff;
+                return new Date(b.lastDate || 0) - new Date(a.lastDate || 0);
             });
         }
 
-        function filterList() {
-            const keyword = document.getElementById('searchInput').value.toUpperCase();
-            const filtered = allData.filter(item =>
-                item.location.toUpperCase().includes(keyword) ||
-                String(item.unit).includes(keyword)
-            );
-            renderList(filtered);
+        function renderList() {
+            const listEl = document.getElementById('brushList');
+            const items = getFilteredList();
+
+            if (items.length === 0) {
+                listEl.innerHTML = `<li class="p-6 text-center text-xs font-bold text-slate-400">해당 조건의 브러쉬 기록이 없습니다.</li>`;
+                return;
+            }
+
+            const activeBg = currentUnit === 3
+                ? 'bg-blue-50/90 border-l-4 border-l-blue-600'
+                : 'bg-rose-50/90 border-l-4 border-l-rose-600';
+
+            listEl.innerHTML = items.map(item => {
+                const isActive = selectedItem && selectedItem.unit == item.unit && selectedItem.location == item.location;
+                const cnt = Number(item.count || 0);
+                const badgeCls = cnt >= 5
+                    ? 'bg-rose-100 text-rose-700'
+                    : (cnt >= 3 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700');
+
+                return `
+                    <li onclick="handleRowClick('${item.unit}', '${item.location}')"
+                        class="px-3.5 py-2.5 cursor-pointer transition-colors hover:bg-slate-50 flex items-center justify-between gap-2 ${isActive ? activeBg : ''}">
+                        <div class="min-w-0">
+                            <div class="text-sm font-black text-slate-900 truncate">${item.location}</div>
+                            <div class="text-[10px] font-semibold text-slate-400">${describeZone(item.location)} · 최근 ${formatDateShort(item.lastDate)}</div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${badgeCls}">${cnt}회</span>
+                    </li>`;
+            }).join('');
         }
 
-        function loadHistory(item, element) {
-            document.querySelectorAll('.item-row').forEach(el => el.classList.remove('active'));
-            element.classList.add('active');
+        function handleRowClick(unitStr, loc) {
+            const found = allData.find(it => it.unit == unitStr && it.location == loc) || {
+                unit: unitStr,
+                location: loc,
+                count: 0,
+                lastDate: null
+            };
+            selectBrushItem(found, true);
+        }
 
-            document.getElementById('detailTitle').innerText = `[${item.unit}] ${item.location}`;
-            document.getElementById('detailText').innerText = "분석 중...";
+        function selectBrushItem(item, scrollOnMobile) {
+            selectedItem = item;
+            const uNum = parseUnitNum(item.unit);
+            if (uNum !== currentUnit) {
+                currentUnit = uNum;
+                applyUnitTheme();
+            }
+            renderList();
 
-            fetch(`${SCRIPT_URL}?action=getHistory&location=${encodeURIComponent(item.location)}&unit=${encodeURIComponent(item.unit)}`)
+            // 기본 헤더 & 카드 즉시 표시
+            document.getElementById('detail-title').textContent = `${item.unit} · ${item.location}`;
+            document.getElementById('detail-sub').textContent = '교체 이력 및 수명 주기를 불러오는 중...';
+
+            const zoneTag = document.getElementById('detail-zone-tag');
+            const zDesc = describeZone(item.location);
+            if (zDesc) {
+                zoneTag.textContent = zDesc;
+                zoneTag.classList.remove('hidden');
+            } else {
+                zoneTag.classList.add('hidden');
+            }
+
+            const cnt = Number(item.count || 0);
+            const pill = document.getElementById('detail-status-pill');
+            pill.classList.remove('hidden');
+            if (cnt >= 5) {
+                pill.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700';
+                pill.textContent = '다빈도 점검 필요';
+            } else if (cnt >= 3) {
+                pill.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800';
+                pill.textContent = '교체 주의';
+            } else {
+                pill.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+                pill.textContent = '정상';
+            }
+
+            document.getElementById('metric-count').textContent = `${cnt}회`;
+            document.getElementById('metric-last-date').textContent = formatDateShort(item.lastDate);
+
+            if (item.lastDate) {
+                const elapsedDays = Math.max(0, Math.floor((Date.now() - new Date(item.lastDate).getTime()) / 86400000));
+                document.getElementById('metric-elapsed').textContent = `${elapsedDays}일`;
+            } else {
+                document.getElementById('metric-elapsed').textContent = '-';
+            }
+            document.getElementById('metric-avg-days').textContent = '...';
+
+            if (scrollOnMobile && window.innerWidth < 1024) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            fetch(`${SCRIPT_URL}?action=getHistory&location=${encodeURIComponent(item.location)}&unit=${encodeURIComponent(item.unit)}&t=${Date.now()}`)
                 .then(res => res.json())
                 .then(dates => {
-                    drawChart(dates);
-                    document.getElementById('detailText').innerText = `총 ${dates.length}번 교체됨`;
+                    if (!selectedItem || selectedItem.location !== item.location || selectedItem.unit !== item.unit) return;
+                    renderHistoryAnalysis(Array.isArray(dates) ? dates : []);
                 })
                 .catch(err => {
                     console.error(err);
-                    document.getElementById('detailText').innerText = "로딩 실패";
+                    document.getElementById('detail-sub').textContent = '상세 이력을 불러오지 못했습니다.';
                 });
         }
 
-        function drawChart(dateStrings) {
-            const ctx = document.getElementById('myChart').getContext('2d');
-            const dates = dateStrings.map(d => new Date(d)).sort((a, b) => a - b);
-            const labels = [];
-            const diffDays = [];
+        function renderHistoryAnalysis(dateStrings) {
+            const dates = dateStrings
+                .map(d => new Date(d))
+                .filter(d => !isNaN(d.getTime()))
+                .sort((a, b) => a - b);
 
-            if (dates.length > 0) {
-                const startD = dates[0].toISOString().slice(2, 10).replace(/-/g, '.');
-                labels.push(startD);
-                diffDays.push(0);
+            document.getElementById('metric-count').textContent = `${dates.length}회`;
+            document.getElementById('history-count-label').textContent = `총 ${dates.length}건`;
+
+            const emptyMsg = document.getElementById('chart-empty-msg');
+            const canvasWrap = document.getElementById('chart-canvas-wrap');
+            const avgBadge = document.getElementById('chart-avg-badge');
+            const gaugeWrap = document.getElementById('life-gauge-wrap');
+            const timelineEl = document.getElementById('history-timeline');
+
+            if (dates.length === 0) {
+                document.getElementById('detail-sub').textContent = '아직 등록된 교체 이력이 없습니다.';
+                document.getElementById('metric-avg-days').textContent = '-';
+                document.getElementById('metric-last-date').textContent = '-';
+                document.getElementById('metric-elapsed').textContent = '-';
+                gaugeWrap.classList.add('hidden');
+                avgBadge.classList.add('hidden');
+                canvasWrap.classList.add('hidden');
+                emptyMsg.classList.remove('hidden');
+                emptyMsg.textContent = '아직 교체 이력이 없어 그래프를 표시할 수 없습니다.';
+                timelineEl.innerHTML = `<span class="text-xs font-semibold text-slate-400">교체 기록 없음</span>`;
+                return;
             }
 
+            const lastD = dates[dates.length - 1];
+            const elapsedDays = Math.max(0, Math.floor((Date.now() - lastD.getTime()) / 86400000));
+            document.getElementById('metric-last-date').textContent = formatDateShort(lastD);
+            document.getElementById('metric-elapsed').textContent = `${elapsedDays}일`;
+
+            // 교체 주기(일수) 계산
+            const intervals = [];
             for (let i = 1; i < dates.length; i++) {
-                const diffTime = Math.abs(dates[i] - dates[i - 1]);
-                const diffDay = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                const d2 = dates[i].toISOString().slice(2, 10).replace(/-/g, '.');
-                labels.push(`${d2}`);
-                diffDays.push(diffDay);
+                const diffDay = Math.max(1, Math.round((dates[i] - dates[i - 1]) / 86400000));
+                intervals.push({ date: dates[i], days: diffDay });
             }
 
+            // 타임라인 렌더링 (최신순)
+            const timelineItems = [];
+            for (let i = dates.length - 1; i >= 0; i--) {
+                const d = dates[i];
+                const dStr = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+                const usedDays = i > 0 ? Math.max(1, Math.round((dates[i] - dates[i - 1]) / 86400000)) : null;
+                timelineItems.push(`
+                    <div class="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center gap-1.5">
+                        <span class="text-[10px] font-black text-slate-400">#${i + 1}</span>
+                        <span class="font-extrabold text-slate-800">${dStr}</span>
+                        ${usedDays !== null ? `<span class="text-[10px] font-black ${currentUnit === 3 ? 'text-blue-600' : 'text-rose-600'}">${usedDays}일 사용</span>` : `<span class="text-[10px] font-bold text-slate-400">최초 기록</span>`}
+                    </div>`);
+            }
+            timelineEl.innerHTML = timelineItems.join('');
+
+            if (intervals.length === 0) {
+                document.getElementById('detail-sub').textContent = '1회 교체 기록됨 · 2회 이상 교체되면 평균 수명과 추이 그래프가 자동 계산됩니다.';
+                document.getElementById('metric-avg-days').textContent = '측정 전';
+                gaugeWrap.classList.add('hidden');
+                avgBadge.classList.add('hidden');
+                canvasWrap.classList.add('hidden');
+                emptyMsg.classList.remove('hidden');
+                emptyMsg.textContent = '교체 기록이 1건입니다. 다음 교체부터 수명(사용 일수) 추이 그래프가 표시됩니다.';
+                return;
+            }
+
+            const avgDays = Math.round(intervals.reduce((s, x) => s + x.days, 0) / intervals.length);
+            const lastInterval = intervals[intervals.length - 1].days;
+
+            document.getElementById('metric-avg-days').textContent = `${avgDays}일`;
+            document.getElementById('detail-sub').textContent = `총 ${dates.length}회 교체 · 평균 ${avgDays}일 주기로 교체 (직전 사용 ${lastInterval}일)`;
+
+            // 평균 수명 대비 경과율 게이지
+            const ratioPct = Math.min(150, Math.round((elapsedDays / Math.max(1, avgDays)) * 100));
+            gaugeWrap.classList.remove('hidden');
+            const gaugeLabel = document.getElementById('life-gauge-label');
+            const gaugeBar = document.getElementById('life-gauge-bar');
+            gaugeLabel.textContent = `${ratioPct}% (${elapsedDays}일 / 평균 ${avgDays}일)`;
+            gaugeBar.style.width = `${Math.min(100, ratioPct)}%`;
+            gaugeBar.className = `h-full rounded-full transition-all duration-300 ${ratioPct >= 90 ? 'bg-rose-500' : (ratioPct >= 70 ? 'bg-amber-500' : (currentUnit === 3 ? 'bg-blue-600' : 'bg-rose-600'))}`;
+
+            // 차트 표시
+            avgBadge.textContent = `평균 수명 ${avgDays}일`;
+            avgBadge.classList.remove('hidden');
+            emptyMsg.classList.add('hidden');
+            canvasWrap.classList.remove('hidden');
+
+            drawChart(
+                intervals.map(x => formatDateShort(x.date)),
+                intervals.map(x => x.days),
+                avgDays
+            );
+        }
+
+        function drawChart(labels, diffDays, avgDays) {
+            const ctx = document.getElementById('myChart').getContext('2d');
             if (myChart) myChart.destroy();
+
+            const lineColor = currentUnit === 3 ? '#2563eb' : '#e11d48';
+            const fillColor = currentUnit === 3 ? 'rgba(37, 99, 235, 0.12)' : 'rgba(225, 29, 72, 0.12)';
 
             myChart = new Chart(ctx, {
                 type: 'line',
                 data: {
                     labels: labels,
-                    datasets: [{
-                        label: '사용 기간 (일)',
-                        data: diffDays,
-                        borderColor: '#2196f3',
-                        backgroundColor: 'rgba(33, 150, 243, 0.1)',
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.3
-                    }]
+                    datasets: [
+                        {
+                            label: '사용 기간 (일)',
+                            data: diffDays,
+                            borderColor: lineColor,
+                            backgroundColor: fillColor,
+                            borderWidth: 2.5,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            pointBackgroundColor: '#ffffff',
+                            pointBorderColor: lineColor,
+                            pointBorderWidth: 2.5,
+                            fill: true,
+                            tension: 0.3
+                        },
+                        {
+                            label: `평균 (${avgDays}일)`,
+                            data: labels.map(() => avgDays),
+                            borderColor: '#94a3b8',
+                            borderWidth: 1.5,
+                            borderDash: [5, 5],
+                            pointRadius: 0,
+                            fill: false
+                        }
+                    ]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    scales: { y: { beginAtZero: true, ticks: { maxTicksLimit: 5 } } },
-                    plugins: { legend: { display: false } }
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            align: 'end',
+                            labels: { boxWidth: 12, font: { size: 11, weight: 'bold' }, color: '#64748b' }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (c) => ` ${c.dataset.label}: ${c.parsed.y}일`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { size: 11, weight: 'bold' }, color: '#64748b' }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                font: { size: 11 },
+                                color: '#94a3b8',
+                                callback: (v) => `${v}일`
+                            },
+                            grid: { color: 'rgba(148, 163, 184, 0.16)' }
+                        }
+                    }
                 }
             });
         }
+
+        function handleInitialSelection() {
+            if (didInitialDeepLink) return;
+            const params = new URLSearchParams(window.location.search);
+            const pUnit = params.get('unit');
+            const pLoc = params.get('location');
+
+            if (pUnit && pLoc) {
+                didInitialDeepLink = true;
+                currentUnit = parseUnitNum(pUnit);
+                applyUnitTheme();
+                renderList();
+                const found = allData.find(it => it.unit == pUnit && it.location == pLoc) || {
+                    unit: pUnit,
+                    location: pLoc,
+                    count: 0,
+                    lastDate: null
+                };
+                selectBrushItem(found, false);
+                return;
+            }
+
+            if (allData.length > 0) {
+                didInitialDeepLink = true;
+                const filtered = getFilteredList();
+                if (filtered.length > 0) selectBrushItem(filtered[0], false);
+            }
+        }
+
+        function loadStats(manual) {
+            const loadingEl = document.getElementById('loading');
+            const refIcon = document.getElementById('refresh-icon');
+            if (refIcon) refIcon.classList.add('animate-spin');
+
+            if (!manual) {
+                try {
+                    const cached = localStorage.getItem('brush_stats_cache');
+                    if (cached) {
+                        const parsed = JSON.parse(cached);
+                        if (Array.isArray(parsed)) {
+                            allData = parsed;
+                            loadingEl.classList.add('hidden');
+                            renderList();
+                            handleInitialSelection();
+                        }
+                    }
+                } catch {}
+            }
+
+            fetch(`${SCRIPT_URL}?action=getStats&t=${Date.now()}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (Array.isArray(data)) {
+                        allData = data;
+                        try { localStorage.setItem('brush_stats_cache', JSON.stringify(data)); } catch {}
+                        loadingEl.classList.add('hidden');
+                        renderList();
+                        handleInitialSelection();
+                    }
+                })
+                .catch(err => {
+                    console.error(err);
+                    if (allData.length === 0) loadingEl.textContent = '데이터 불러오기 실패';
+                })
+                .finally(() => {
+                    if (refIcon) refIcon.classList.remove('animate-spin');
+                });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const pUnit = params.get('unit');
+            if (pUnit) {
+                currentUnit = parseUnitNum(pUnit);
+            } else {
+                try {
+                    const saved = Number(localStorage.getItem('brush_last_unit'));
+                    if (saved === 3 || saved === 4) currentUnit = saved;
+                } catch {}
+            }
+            applyUnitTheme();
+            lucide.createIcons();
+            loadStats(false);
+        });
     </script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="brush" data-hide-bottom-nav="true"></script>
 </body>
