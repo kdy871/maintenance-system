@@ -1175,7 +1175,7 @@
 
         async function syncBrushToPreventiveInspection(unitLabel, locations) {
             const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
             try {
                 const res = await fetch(PREVENTIVE_GAS_URL, {
                     method: 'POST',
@@ -1194,9 +1194,16 @@
                     invalidatePreventiveWeeklyCache(data.sheetName);
                     return { ok: true, data };
                 }
-                return { ok: false, error: (data && data.error) || '응답 형식 오류' };
+                let errMsg = (data && data.error) || '응답 형식 오류';
+                if (errMsg.includes('dateLabel')) {
+                    errMsg = '예방점검 WebApp.gs를 [배포 관리 → 새 버전]으로 배포해 주세요';
+                }
+                return { ok: false, error: errMsg };
             } catch (err) {
-                return { ok: false, error: err && err.message ? err.message : '통신 오류' };
+                const msg = err && err.name === 'AbortError'
+                    ? '응답 시간 초과(25초)'
+                    : (err && err.message ? err.message : '통신 오류');
+                return { ok: false, error: msg };
             } finally {
                 if (timer) clearTimeout(timer);
             }
@@ -1254,9 +1261,10 @@
                 closeConfirmModal();
                 renderAll();
                 if (syncResult.ok) {
-                    showToast(`✅ [${unitLabel}] ${list.length}개 등록 + 예방점검 5번 자동 기입 완료!`);
+                    const targetName = (syncResult.data && syncResult.data.blockTitle) || `${unitLabel} 발전기 주간점검`;
+                    showToast(`✅ [${unitLabel}] ${list.length}개 등록 + [${targetName}] 5번 기입 완료!`, 4200);
                 } else {
-                    showToast(`✅ [${unitLabel}] ${list.length}개 등록 완료 (예방점검 자동연동 확인 필요)`);
+                    showToast(`✅ [${unitLabel}] ${list.length}개 등록 (예방점검 연동 실패: ${syncResult.error})`, 5500);
                 }
 
                 setTimeout(loadStats, 2000);
@@ -1271,7 +1279,7 @@
         }
 
         let toastTimer = null;
-        function showToast(msg) {
+        function showToast(msg, durationMs) {
             const el = document.getElementById('toast');
             el.textContent = msg;
             el.classList.remove('opacity-0', 'pointer-events-none');
@@ -1280,7 +1288,7 @@
             toastTimer = setTimeout(() => {
                 el.classList.add('opacity-0', 'pointer-events-none');
                 el.classList.remove('opacity-100');
-            }, 2800);
+            }, durationMs || 3200);
         }
 
         document.addEventListener('DOMContentLoaded', () => {
