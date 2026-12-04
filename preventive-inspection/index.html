@@ -501,6 +501,7 @@
                 blocks: data.blocks || [],
                 dates: data.dates || [],
                 items: data.items.map(({ _idx, ...rest }) => rest),
+                hiddenSections: Array.isArray(data.hiddenSections) ? data.hiddenSections : undefined,
                 updatedAt: data.updatedAt || new Date().toISOString(),
                 _cachedAt: Date.now()
             };
@@ -539,12 +540,18 @@
                 const entry = getSheetSavedEntry(it);
                 return `${it.key}|${it.row}|${entry.value}|${entry.note}|${(it.options || []).join(',')}`;
             }).join('\n');
-            return `${data.activeSheet}::${(data.sheetNames || []).join(',')}::${(data.blocks || []).length}::${itemsSig}`;
+            const hiddenSig = Array.isArray(data.hiddenSections) ? data.hiddenSections.slice().sort().join(',') : '';
+            return `${data.activeSheet}::${(data.sheetNames || []).join(',')}::${(data.blocks || []).length}::${hiddenSig}::${itemsSig}`;
         }
 
         function mergeFreshSheetWithoutBlur(freshData) {
             // 사용자가 입력칸에 포커스 중이고 시트 구조가 동일하면 DOM 재생성 없이 안전하게 기준값만 최신화
             if (!freshData || freshData.activeSheet !== sheetData.activeSheet) return false;
+            if (Array.isArray(freshData.hiddenSections)) {
+                const prevHiddenSig = Array.from(hiddenSectionTitles).sort().join(',');
+                const nextHiddenSig = freshData.hiddenSections.slice().sort().join(',');
+                if (prevHiddenSig !== nextHiddenSig) return false;
+            }
             if (!Array.isArray(freshData.items) || freshData.items.length !== sheetData.items.length) return false;
             for (let i = 0; i < freshData.items.length; i++) {
                 if (freshData.items[i].key !== sheetData.items[i].key) return false;
@@ -836,14 +843,19 @@
             // 1. 5개 파트 버튼 & 주간/월간/분기 주기 버튼 렌더링
             renderPartAndCycleButtons();
 
-            // 2. 세부 블록 목록 구성 + 이번 주 제외(체크 해제) 상태 복원
+            // 2. 세부 블록 목록 구성 + 서버/로컬 제외(체크 해제) 상태 복원 (모든 기기 공통 동기화)
             const sectionTitles = [];
             sheetData.items.forEach(item => {
                 const st = item.sectionTitle || item.blockTitle;
                 if (st && !sectionTitles.includes(st)) sectionTitles.push(st);
             });
             cachedSectionTitles = sectionTitles;
-            loadHiddenSectionsForSheet(sheetData.activeSheet);
+            if (Array.isArray(data.hiddenSections)) {
+                hiddenSectionTitles = new Set(data.hiddenSections.filter(t => typeof t === 'string' && t));
+                writeHiddenSectionsLocalOnly(sheetData.activeSheet, hiddenSectionTitles);
+            } else {
+                loadHiddenSectionsForSheet(sheetData.activeSheet);
+            }
 
             if (activeSectionTitle !== 'ALL' && (!sectionTitles.includes(activeSectionTitle) || hiddenSectionTitles.has(activeSectionTitle))) {
                 activeSectionTitle = 'ALL';
@@ -855,6 +867,18 @@
 
         function getHiddenSectionsStorageKey(sheetName) {
             return `prev_insp_hidden_blocks_v1::${SPREADSHEET_ID}::${sheetName || sheetData.activeSheet || ''}`;
+        }
+
+        function writeHiddenSectionsLocalOnly(sheetName, setObj) {
+            try {
+                const key = getHiddenSectionsStorageKey(sheetName);
+                const arr = Array.from(setObj || []);
+                if (arr.length === 0) {
+                    localStorage.removeItem(key);
+                } else {
+                    localStorage.setItem(key, JSON.stringify(arr));
+                }
+            } catch {}
         }
 
         function loadHiddenSectionsForSheet(sheetName) {
@@ -871,15 +895,40 @@
             } catch {}
         }
 
+        let hiddenSyncTimer = null;
         function saveHiddenSectionsForSheet() {
-            try {
-                const key = getHiddenSectionsStorageKey(sheetData.activeSheet);
-                if (hiddenSectionTitles.size === 0) {
-                    localStorage.removeItem(key);
-                } else {
-                    localStorage.setItem(key, JSON.stringify(Array.from(hiddenSectionTitles)));
+            const targetSheet = sheetData.activeSheet;
+            const list = Array.from(hiddenSectionTitles);
+            writeHiddenSectionsLocalOnly(targetSheet, hiddenSectionTitles);
+
+            // 현재 캐시된 시트 데이터에도 최신 hiddenSections 반영 (새로고침/종합검토 이동 시 즉시 일치)
+            if (targetSheet) {
+                sheetData.hiddenSections = list;
+                writeSheetCache(targetSheet, sheetData);
+            }
+
+            if (isDemoMode || !GAS_WEB_APP_URL || !targetSheet) return;
+            clearTimeout(hiddenSyncTimer);
+            hiddenSyncTimer = setTimeout(async () => {
+                try {
+                    const res = await fetch(GAS_WEB_APP_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                            action: 'saveHiddenSections',
+                            sheetName: targetSheet,
+                            hiddenSections: list
+                        })
+                    });
+                    const data = await res.json().catch(() => null);
+                    if (data && data.success) {
+                        setSyncStatusPill('synced', '블록 체크 서버 동기화됨');
+                        setTimeout(() => setSyncStatusPill('idle'), 2200);
+                    }
+                } catch (err) {
+                    console.warn('Hidden sections server sync skipped:', err);
                 }
-            } catch {}
+            }, 350);
         }
 
         function getSectionStatsList() {

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#1e293b">
+    <title>예방점검 「종합 검토」 관리자 사용 매뉴얼</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+
+        .shot-frame {
+            border-radius: 16px;
+            border: 1px solid #cbd5e1;
+            overflow: hidden;
+            box-shadow: 0 10px 25px -10px rgba(15, 23, 42, 0.16);
+            background: #ffffff;
+        }
+
+        .shot-frame img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        @media print {
+            body {
+                background: #ffffff !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .manual-step {
+                break-inside: avoid;
+                page-break-inside: avoid;
+                box-shadow: none !important;
+                border: 1px solid #cbd5e1 !important;
+            }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+    <!-- 상단 바 (인쇄 시 숨김) -->
+    <header class="no-print sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+        <div class="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="./review.html"
+                    class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors shrink-0"
+                    title="종합 검토 화면으로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <h1 class="text-sm md:text-base font-black truncate">관리자 사용 매뉴얼</h1>
+                    <p class="text-[11px] text-slate-400 font-semibold truncate">예방점검 「종합 검토」 확인 · 서명 안내서</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="window.print()"
+                    class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span>인쇄 / PDF 저장</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-4 py-6 pb-16 space-y-5">
+
+        <!-- 표지 / 요약 카드 -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-black">
+                    ONE PLANT 설비 통합 관리
+                </span>
+                <span class="text-xs font-bold text-slate-400">PC · 스마트폰 공통 사용</span>
+            </div>
+            <h2 class="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
+                예방점검 「종합 검토」 관리자 사용 설명서
+            </h2>
+            <p class="text-xs md:text-sm text-slate-600 font-medium leading-relaxed">
+                현장에서 입력된 주간 · 월간 · 분기 예방점검 결과를 확인하고, 관리자 서명(확인 완료)을 기록하는 방법입니다.
+                <strong class="text-slate-900">종합 검토 화면은 읽기 전용</strong>이므로 실수로 점검값이 수정될 염려 없이 안심하고 확인하실 수 있습니다.
+            </p>
+            <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-700 flex flex-wrap items-center gap-2">
+                <span class="text-slate-400">접속 주소:</span>
+                <a href="https://kdy871.github.io/maintenance-system/" class="text-blue-600 underline break-all">https://kdy871.github.io/maintenance-system/</a>
+            </div>
+        </section>
+
+        <!-- STEP 1 -->
+        <article class="manual-step bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-blue-600 text-white text-sm font-black flex items-center justify-center shrink-0">1</span>
+                <div>
+                    <h3 class="text-base md:text-lg font-black text-slate-900">포털에서 「예방점검」 들어가기</h3>
+                    <p class="text-xs text-slate-500 font-semibold">메인 화면 중앙 상단의 보라색 [예방점검] 카드를 클릭하세요.</p>
+                </div>
+            </div>
+            <div class="shot-frame">
+                <img src="./manual-images/manual_step_1.png" alt="1단계: 메인 포털에서 예방점검 선택">
+            </div>
+            <ul class="text-xs md:text-sm text-slate-700 space-y-1.5 pl-4 list-disc font-medium">
+                <li>웹 브라우저 또는 홈 화면에 설치한 <strong>ONE PLANT 앱</strong>을 열고 <strong>[예방점검]</strong>을 누릅니다.</li>
+                <li>스마트폰에서 처음 접속하신 경우, 화면 하단에 뜨는 <strong>[앱 설치하기]</strong>를 눌러 홈 화면에 추가해 두면 다음부터 앱처럼 바로 열 수 있습니다.</li>
+            </ul>
+        </article>
+
+        <!-- STEP 2 -->
+        <article class="manual-step bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-blue-600 text-white text-sm font-black flex items-center justify-center shrink-0">2</span>
+                <div>
+                    <h3 class="text-base md:text-lg font-black text-slate-900">담당 파트 선택 후 「종합 검토」 누르기</h3>
+                    <p class="text-xs text-slate-500 font-semibold">파트를 고른 뒤, 주간·월간·분기 오른쪽 끝의 파란색 [종합 검토] 버튼을 누릅니다.</p>
+                </div>
+            </div>
+            <div class="shot-frame">
+                <img src="./manual-images/manual_step_2.png" alt="2단계: 담당 파트 선택 후 파란색 종합 검토 버튼 클릭">
+            </div>
+            <ul class="text-xs md:text-sm text-slate-700 space-y-1.5 pl-4 list-disc font-medium">
+                <li>상단 <strong>1. 담당 파트 선택</strong>에서 검토할 파트(<code>터빈전기</code>, <code>보일러전기</code> 등)를 누릅니다.</li>
+                <li>바로 아래 줄 오른쪽 끝의 <strong>파란색 [종합 검토]</strong> 버튼을 누르면 해당 파트의 관리자 검토 화면으로 이동합니다.</li>
+            </ul>
+        </article>
+
+        <!-- STEP 3 -->
+        <article class="manual-step bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-blue-600 text-white text-sm font-black flex items-center justify-center shrink-0">3</span>
+                <div>
+                    <h3 class="text-base md:text-lg font-black text-slate-900">상단 화면 보기 (주기 · 과거 이력 · 요약 · 확인자)</h3>
+                    <p class="text-xs text-slate-500 font-semibold">진행률, 이상 항목, 메모, 이미 확인한 관리자 이름을 한눈에 파악합니다.</p>
+                </div>
+            </div>
+            <div class="shot-frame">
+                <img src="./manual-images/manual_step_3.png" alt="3단계: 종합 검토 상단 화면 설명">
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs text-slate-700">
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+                    <div class="font-black text-slate-900">① 주기 전환 &amp; 파트 변경</div>
+                    <p class="leading-relaxed"><strong>주간 · 월간 · 분기</strong> 버튼을 눌러 전환합니다. <strong>각 주기는 따로 확인(서명)</strong>해야 하며, 우측 <strong>파트 변경</strong>으로 다른 파트도 바로 볼 수 있습니다.</p>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+                    <div class="font-black text-slate-900">② 기간 조회 (2026년 · 1~12월 · 주차)</div>
+                    <p class="leading-relaxed">점이 표시된 월·주차를 클릭하면 <strong>과거 예방점검 기록</strong>도 그대로 다시 볼 수 있습니다. (2027년·2028년 자동 추가)</p>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+                    <div class="font-black text-slate-900">③ 핵심 요약 4칸</div>
+                    <p class="leading-relaxed"><strong>주의 · 이상</strong> 또는 <strong>점검내용 · 메모</strong> 카드를 클릭하면 불량·특이사항(브러쉬 교체 등)만 즉시 모아볼 수 있습니다.</p>
+                </div>
+                <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1">
+                    <div class="font-black text-emerald-900">④ 1줄 관리자 확인 바</div>
+                    <p class="leading-relaxed">현재 기간을 이미 확인한 관리자 이름(<strong>✓ 김동용</strong> 등)이 바로 표시됩니다. 이름을 누르면 확인 시각과 의견을 볼 수 있고, <strong>확인 입력 ↓</strong>로 바로 내려갑니다.</p>
+                </div>
+            </div>
+        </article>
+
+        <!-- STEP 4 -->
+        <article class="manual-step bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-blue-600 text-white text-sm font-black flex items-center justify-center shrink-0">4</span>
+                <div>
+                    <h3 class="text-base md:text-lg font-black text-slate-900">설비별 점검 결과 상세 확인하기</h3>
+                    <p class="text-xs text-slate-500 font-semibold">블록 제목을 클릭하면 읽기 전용 상세 점검표가 펼쳐집니다.</p>
+                </div>
+            </div>
+            <div class="shot-frame">
+                <img src="./manual-images/manual_step_4.png" alt="4단계: 블록 클릭 시 펼쳐지는 읽기 전용 상세 점검표">
+            </div>
+            <ul class="text-xs md:text-sm text-slate-700 space-y-1.5 pl-4 list-disc font-medium">
+                <li><strong>초록 배지(✓ 112/112)</strong>는 완료, <strong>빨간 제목/배지</strong>는 미완료 블록입니다.</li>
+                <li>상단 필터에서 <strong>[주의 · 이상만]</strong>, <strong>[메모 · 특이사항]</strong>을 누르면 중요한 항목이 있는 블록만 자동으로 펼쳐져 빠르게 검토할 수 있습니다.</li>
+                <li>모든 블록을 한 번에 보려면 오른쪽 <strong>[모두 펼치기]</strong>, 접으려면 <strong>[모두 접기]</strong>를 누르세요.</li>
+            </ul>
+        </article>
+
+        <!-- STEP 5 -->
+        <article class="manual-step bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-emerald-600 text-white text-sm font-black flex items-center justify-center shrink-0">5</span>
+                <div>
+                    <h3 class="text-base md:text-lg font-black text-slate-900">맨 아래에서 이름 입력 후 「확인 완료」 저장하기</h3>
+                    <p class="text-xs text-slate-500 font-semibold">검토가 끝나면 하단 카드에 본인 이름을 적고 초록색 버튼을 누릅니다.</p>
+                </div>
+            </div>
+            <div class="shot-frame">
+                <img src="./manual-images/manual_step_5.png" alt="5단계: 맨 아래 관리자 종합 검토 확인 입력 및 저장">
+            </div>
+            <ol class="text-xs md:text-sm text-slate-700 space-y-1.5 pl-5 list-decimal font-medium">
+                <li>오른쪽 파란 배지(예: <strong>2026년 12월 1주차 주간점검</strong>)가 현재 검토한 기간이 맞는지 확인합니다.</li>
+                <li><strong>[확인자 이름 입력]</strong> 칸에 본인 이름을 적습니다. <em>(오입력 방지를 위해 새로고침 시 항상 빈 칸으로 초기화됩니다.)</em></li>
+                <li>필요하면 <strong>[검토 의견]</strong>을 입력하고(선택), 초록색 <strong>[관리자 확인 완료]</strong>(또는 <strong>[추가 확인 완료]</strong>) 버튼을 누릅니다.</li>
+                <li>상단 <strong>관리자 확인</strong> 줄에 <strong>✓ 본인 이름</strong>이 추가되면 완료입니다! 상세 이력(확인일시·진행률·이상건수·의견)은 구글 시트 <strong>[검토확인_이력]</strong> 탭에 자동 보관됩니다.</li>
+            </ol>
+        </article>
+
+        <!-- 자주 묻는 질문 -->
+        <section class="manual-step bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <h3 class="text-sm md:text-base font-black text-slate-900 flex items-center gap-1.5">
+                <i data-lucide="help-circle" class="w-4 h-4 text-indigo-600"></i>
+                <span>자주 묻는 질문</span>
+            </h3>
+            <div class="divide-y divide-slate-100 text-xs md:text-sm space-y-2.5">
+                <div class="pt-1">
+                    <p class="font-extrabold text-slate-900">Q. 관리자 2~3명이 모두 확인해야 하는데 가능한가요?</p>
+                    <p class="text-slate-600 mt-0.5">네, 각자 본인 이름을 입력해 <strong>[추가 확인 완료]</strong>를 누르면 상단에 <strong>✓ 김OO · ✓ 이OO · ✓ 박OO</strong> 순으로 함께 표시되고 시트에도 모두 기록됩니다.</p>
+                </div>
+                <div class="pt-2.5">
+                    <p class="font-extrabold text-slate-900">Q. 점검값이 잘못 입력되어 있어서 고치고 싶어요.</p>
+                    <p class="text-slate-600 mt-0.5">종합 검토는 <strong>읽기 전용</strong>입니다. 왼쪽 맨 위 <strong>← 버튼</strong>을 눌러 예방점검 입력 화면으로 돌아간 뒤 수정·저장해 주세요.</p>
+                </div>
+                <div class="pt-2.5">
+                    <p class="font-extrabold text-slate-900">Q. 방금 작업자가 저장했는데 화면에 안 반영됐어요.</p>
+                    <p class="text-slate-600 mt-0.5">오른쪽 맨 위 <strong>[새로고침]</strong> 버튼을 누르면 구글 시트의 최신 데이터를 즉시 불러옵니다.</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    </script>
+</body>
+
+</html>

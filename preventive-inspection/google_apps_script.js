@@ -50,6 +50,7 @@ function doGet(e) {
       blocks: parsed.blocks,
       dates: parsed.allDates,
       items: parsed.items,
+      hiddenSections: readHiddenBlocksForSheet_(sheet.getName()),
       updatedAt: new Date().toISOString()
     });
   } catch (err) {
@@ -95,6 +96,11 @@ function doPost(e) {
     // [신규] 관리자 종합 검토 확인 완료 기록 (검토확인_이력 시트)
     if (payload && payload.action === 'submitReviewConfirm') {
       return handleSubmitReviewConfirm(payload);
+    }
+
+    // [신규] 시트별 체크 해제(숨김) 블록 설정 서버 동기화 (모든 기기 공통 유지)
+    if (payload && payload.action === 'saveHiddenSections') {
+      return handleSaveHiddenSections(payload);
     }
 
     const lock = LockService.getScriptLock();
@@ -1650,6 +1656,70 @@ function handleSubmitReviewConfirm(payload) {
         periodKey: periodKey
       },
       logs: logs
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, error: err.toString() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * =========================================================================
+ * [신규] 시트별 체크 해제(숨김) 블록 설정 (ScriptProperties로 모든 기기 공통 동기화)
+ * =========================================================================
+ */
+const HIDDEN_BLOCKS_PROP_KEY = 'PREV_INSP_HIDDEN_BLOCKS_MAP_V1';
+
+function readHiddenBlocksMap_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(HIDDEN_BLOCKS_PROP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function readHiddenBlocksForSheet_(sheetName) {
+  const key = String(sheetName || '').trim();
+  if (!key) return [];
+  const map = readHiddenBlocksMap_();
+  return Array.isArray(map[key]) ? map[key] : [];
+}
+
+function handleSaveHiddenSections(payload) {
+  const sheetName = String((payload && payload.sheetName) || '').trim();
+  if (!sheetName) {
+    return jsonResponse({ success: false, error: '시트명이 비어 있습니다.' });
+  }
+  const rawList = Array.isArray(payload && payload.hiddenSections) ? payload.hiddenSections : [];
+  const cleanList = [];
+  const seen = {};
+  for (let i = 0; i < rawList.length; i++) {
+    const t = String(rawList[i] || '').trim();
+    if (!t || seen[t]) continue;
+    seen[t] = true;
+    cleanList.push(t);
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다.' });
+  }
+  try {
+    const map = readHiddenBlocksMap_();
+    if (cleanList.length === 0) {
+      delete map[sheetName];
+    } else {
+      map[sheetName] = cleanList;
+    }
+    PropertiesService.getScriptProperties().setProperty(HIDDEN_BLOCKS_PROP_KEY, JSON.stringify(map));
+    return jsonResponse({
+      success: true,
+      sheetName: sheetName,
+      hiddenSections: cleanList
     });
   } catch (err) {
     return jsonResponse({ success: false, error: err.toString() });

@@ -56,6 +56,12 @@
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
+                <a href="./manual.html"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-100 text-xs font-bold transition-colors"
+                    title="관리자 사용 매뉴얼 보기">
+                    <i data-lucide="book-open" class="w-3.5 h-3.5 text-amber-300"></i>
+                    <span>사용법</span>
+                </a>
                 <a href="https://docs.google.com/spreadsheets/d/1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8/edit"
                     target="_blank" rel="noopener noreferrer"
                     class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold transition-colors">
@@ -602,6 +608,12 @@
         function getHiddenSectionsForSheet(sheetName) {
             const hidden = new Set();
             if (!sheetName) return hidden;
+            // 1. 서버(WebApp.gs)에서 동기화된 최신 제외 목록 최우선 적용 (모든 기기 동일)
+            if (sheetName === sheetData.activeSheet && Array.isArray(sheetData.hiddenSections)) {
+                sheetData.hiddenSections.forEach(t => { if (typeof t === 'string' && t) hidden.add(t); });
+                return hidden;
+            }
+            // 2. 폴백: 로컬 저장소
             try {
                 const raw = localStorage.getItem(`prev_insp_hidden_blocks_v1::${SPREADSHEET_ID}::${sheetName}`);
                 if (!raw) return hidden;
@@ -768,8 +780,16 @@
                 activeSheet: data.activeSheet || '',
                 blocks: data.blocks || [],
                 dates: data.dates || [],
-                items: data.items || []
+                items: data.items || [],
+                hiddenSections: Array.isArray(data.hiddenSections) ? data.hiddenSections : undefined
             };
+            if (sheetData.activeSheet && Array.isArray(sheetData.hiddenSections)) {
+                try {
+                    const k = `prev_insp_hidden_blocks_v1::${SPREADSHEET_ID}::${sheetData.activeSheet}`;
+                    if (sheetData.hiddenSections.length === 0) localStorage.removeItem(k);
+                    else localStorage.setItem(k, JSON.stringify(sheetData.hiddenSections));
+                } catch {}
+            }
 
             const matchedPart = findPartForSheetName(sheetData.activeSheet);
             if (matchedPart) activePartId = matchedPart.id;
