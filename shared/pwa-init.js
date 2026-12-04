@@ -2,7 +2,7 @@
  * ONE PLANT PWA 초기화 스크립트
  * - Service Worker 자동 등록 (HTTPS / localhost 환경)
  * - 오프라인 상태 감지 배너
- * - 아이폰(iOS Safari) / 안드로이드 자동 감지 앱 설치 안내
+ * - 스마트폰(안드로이드/아이폰/카카오톡·네이버 인앱) 자동 감지 하단 앱 설치 배너
  * - 모바일 하단 퀵 네비게이션 바 (자체 하단 바가 있는 페이지 제외)
  */
 (function () {
@@ -10,7 +10,7 @@
   const rootPrefix = (scriptEl && scriptEl.getAttribute('data-root')) || './';
   const activeTab = (scriptEl && scriptEl.getAttribute('data-active')) || '';
   const hideBottomNav = scriptEl && scriptEl.getAttribute('data-hide-bottom-nav') === 'true';
-  const showInstallBanner = scriptEl && scriptEl.getAttribute('data-install-prompt') === 'true';
+  const disableInstallBanner = scriptEl && scriptEl.getAttribute('data-install-prompt') === 'false';
 
   function resolvePath(rel) {
     return rootPrefix.replace(/\/?$/, '/') + rel.replace(/^\.?\//, '');
@@ -99,17 +99,36 @@
     document.body.classList.add('op-has-bottom-nav');
   }
 
-  // 4. 아이폰 & 안드로이드 앱 설치 가이드
-  const DISMISS_KEY = 'oneplant_install_dismissed_until';
+  // 4. 스마트폰 앱 설치 안내 배너 (안드로이드 · 아이폰 · 인앱 브라우저 전체 대응)
+  const DISMISS_KEY = 'oneplant_install_dismissed_until_v2';
   let deferredInstallPrompt = null;
 
   function isStandalone() {
-    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      window.navigator.standalone === true
+    );
   }
 
   function isIOS() {
     const ua = window.navigator.userAgent || '';
     return /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isInAppBrowser() {
+    const ua = window.navigator.userAgent || '';
+    return /kakaotalk|naver|instagram|fban|fbav|line\/|band\//i.test(ua);
+  }
+
+  function isSamsungBrowser() {
+    const ua = window.navigator.userAgent || '';
+    return /samsungbrowser/i.test(ua);
+  }
+
+  function isMobileDevice() {
+    const ua = window.navigator.userAgent || '';
+    return /android|iphone|ipad|ipod|mobile|kakaotalk|naver/i.test(ua) || window.innerWidth < 1024;
   }
 
   function isDismissed() {
@@ -121,27 +140,71 @@
     }
   }
 
-  function dismissForDays(days) {
+  function dismissForHours(hours) {
     try {
-      localStorage.setItem(DISMISS_KEY, String(Date.now() + days * 24 * 60 * 60 * 1000));
+      localStorage.setItem(DISMISS_KEY, String(Date.now() + hours * 60 * 60 * 1000));
     } catch {}
     const el = document.getElementById('op-install-banner');
     if (el) el.remove();
   }
 
-  function ensureIOSGuideModal() {
-    if (document.getElementById('op-ios-guide-modal')) return document.getElementById('op-ios-guide-modal');
+  function openInstallGuideModal() {
+    const existing = document.getElementById('op-ios-guide-modal');
+    if (existing) existing.remove();
+
+    const inApp = isInAppBrowser();
+    const ios = isIOS();
+    const samsung = isSamsungBrowser();
+
+    let title = 'ONE PLANT 앱으로 설치하기';
+    let subtitle = '홈 화면에 아이콘을 추가해 전체화면 앱처럼 사용하세요';
+    let step1Title = '';
+    let step1Desc = '';
+    let step2Title = '';
+    let step2Desc = '';
+
+    if (inApp) {
+      title = '외부 브라우저로 열어 앱 설치하기';
+      subtitle = '카카오톡·네이버 안에서는 바로 설치가 제한됩니다';
+      step1Title = '우측 상단/하단 메뉴(⋮)에서 외부 브라우저로 열기';
+      step1Desc = ios
+        ? '‘Safari로 열기’ 또는 ‘기본 브라우저로 열기’를 선택해 주세요.'
+        : '‘다른 브라우저로 열기’ 또는 ‘Chrome으로 열기’를 선택해 주세요.';
+      step2Title = ios ? 'Safari 하단 공유(⬆️) → ‘홈 화면에 추가’' : '브라우저 메뉴(⋮) → ‘앱 설치’ 또는 ‘홈 화면에 추가’';
+      step2Desc = '홈 화면에 <strong>ONE PLANT</strong> 앱 아이콘이 생성되어 주소창 없이 바로 실행됩니다.';
+    } else if (ios) {
+      title = '아이폰에 앱으로 설치하기';
+      subtitle = '앱스토어 없이 10초 만에 전체화면 앱 실행';
+      step1Title = 'Safari 하단의 공유(⬆️) 버튼 누르기';
+      step1Desc = '네모에서 위쪽 화살표가 나온 아이콘을 터치하세요.';
+      step2Title = '‘홈 화면에 추가’ 선택 후 오른쪽 위 ‘추가’';
+      step2Desc = '홈 화면에 <strong>ONE PLANT</strong> 앱 아이콘이 생성되며 주소창 없이 전체화면으로 실행됩니다.';
+    } else if (samsung) {
+      title = '갤럭시(삼성 인터넷) 앱 설치하기';
+      subtitle = '홈 화면에 추가해 현장 앱처럼 빠르게 실행';
+      step1Title = '하단 메뉴(≡) 또는 주소창의 다운로드(↓) 아이콘 누르기';
+      step1Desc = '삼성 인터넷 우측 하단 <strong>≡ 메뉴</strong>를 눌러주세요.';
+      step2Title = '‘현재 페이지 추가’ → ‘홈 화면’ (또는 ‘앱 설치’) 선택';
+      step2Desc = '홈 화면에 <strong>ONE PLANT</strong> 앱 아이콘이 생성됩니다.';
+    } else {
+      title = '안드로이드(Chrome) 앱 설치하기';
+      subtitle = '앱스토어 없이 5초 만에 홈 화면 앱 설치';
+      step1Title = '브라우저 오른쪽 위 메뉴(⋮) 버튼 누르기';
+      step1Desc = 'Chrome 주소창 오른쪽 끝의 점 세 개(⋮)를 터치하세요.';
+      step2Title = '‘앱 설치’ 또는 ‘홈 화면에 추가’ 선택';
+      step2Desc = '홈 화면에 <strong>ONE PLANT</strong> 앱 아이콘이 생성되어 일반 앱처럼 실행됩니다.';
+    }
 
     const modal = document.createElement('div');
     modal.id = 'op-ios-guide-modal';
     modal.innerHTML = `
-      <div class="op-guide-sheet" role="dialog" aria-modal="true" aria-label="아이폰 홈 화면 설치 안내">
+      <div class="op-guide-sheet" role="dialog" aria-modal="true" aria-label="앱 설치 안내">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div style="display:flex;align-items:center;gap:10px;">
             <img src="${resolvePath('icons/icon-180.png')}" alt="ONE PLANT" style="width:42px;height:42px;border-radius:12px;border:1px solid #e2e8f0;" />
             <div>
-              <div style="font-size:15px;font-weight:900;color:#0f172a;">아이폰에 앱으로 설치하기</div>
-              <div style="font-size:11px;font-weight:600;color:#64748b;">앱스토어 없이 10초 만에 전체화면 앱 실행</div>
+              <div style="font-size:15px;font-weight:900;color:#0f172a;">${title}</div>
+              <div style="font-size:11px;font-weight:600;color:#64748b;">${subtitle}</div>
             </div>
           </div>
           <button type="button" id="op-ios-close-x" style="border:none;background:#f1f5f9;color:#475569;width:32px;height:32px;border-radius:9999px;font-weight:800;cursor:pointer;">✕</button>
@@ -150,16 +213,16 @@
         <div class="op-step">
           <div class="op-step-num">1</div>
           <div>
-            <div style="font-size:13px;font-weight:800;color:#0f172a;">Safari 하단의 공유(⬆️) 버튼 누르기</div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">네모에서 위쪽 화살표가 나온 아이콘을 터치하세요. (카카오톡·네이버 앱에서는 먼저 'Safari로 열기'를 눌러주세요)</div>
+            <div style="font-size:13px;font-weight:800;color:#0f172a;">${step1Title}</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">${step1Desc}</div>
           </div>
         </div>
 
         <div class="op-step">
           <div class="op-step-num">2</div>
           <div>
-            <div style="font-size:13px;font-weight:800;color:#0f172a;">‘홈 화면에 추가’ 선택 후 오른쪽 위 ‘추가’</div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">홈 화면에 <strong>ONE PLANT</strong> 앱 아이콘이 생성되며 주소창 없이 전체화면으로 실행됩니다.</div>
+            <div style="font-size:13px;font-weight:800;color:#0f172a;">${step2Title}</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">${step2Desc}</div>
           </div>
         </div>
 
@@ -176,46 +239,60 @@
     });
     modal.querySelector('#op-ios-close-x').addEventListener('click', close);
     modal.querySelector('#op-ios-close-btn').addEventListener('click', close);
+    requestAnimationFrame(() => modal.classList.add('open'));
     return modal;
   }
 
-  function renderInstallBanner(mode) {
-    if (isStandalone() || document.getElementById('op-install-banner')) return;
+  function renderInstallBanner() {
+    if (disableInstallBanner || isStandalone() || !isMobileDevice()) return;
+
+    const existing = document.getElementById('op-install-banner');
+    if (existing) {
+      // 이미 표시 중인 배너가 있는데 native prompt가 도착한 경우 문구만 자연스럽게 업그레이드
+      const btn = existing.querySelector('#op-inst-action');
+      if (btn && deferredInstallPrompt) {
+        btn.textContent = '앱 바로 설치';
+      }
+      return;
+    }
 
     const banner = document.createElement('div');
     banner.id = 'op-install-banner';
-    const desc =
-      mode === 'ios'
-        ? '아이폰 홈 화면에 추가하면 사파리 주소창 없이 진짜 앱처럼 쓸 수 있어요.'
-        : '홈 화면에 ONE PLANT 앱을 설치하면 현장에서 더 빠르게 실행됩니다.';
-    const btnText = mode === 'ios' ? '아이폰 설치 방법 보기' : '앱 바로 설치하기';
+    if (hideBottomNav) {
+      banner.classList.add('op-above-custom-bar');
+    }
+
+    const btnText = deferredInstallPrompt ? '앱 바로 설치' : '앱 설치하기';
+    const desc = isInAppBrowser()
+      ? '앱으로 설치해 사용하면 주소창 없이 훨씬 편해요'
+      : '홈 화면에 앱으로 설치해 바로 사용하세요';
 
     banner.innerHTML = `
-      <div class="op-inst-row">
+      <div class="op-inst-compact">
         <img class="op-inst-icon" src="${resolvePath('icons/icon-180.png')}" alt="ONE PLANT" />
         <div style="flex:1;min-width:0;">
-          <p class="op-inst-title">ONE PLANT 현장 웹앱 설치</p>
+          <p class="op-inst-title">ONE PLANT 앱 설치해서 사용하기</p>
           <p class="op-inst-desc">${desc}</p>
         </div>
-      </div>
-      <div class="op-inst-actions">
         <button type="button" class="op-btn-primary" id="op-inst-action">${btnText}</button>
-        <button type="button" class="op-btn-ghost" id="op-inst-later">나중에</button>
+        <button type="button" class="op-btn-close" id="op-inst-later" aria-label="닫기" title="오늘 하루 보지 않기">✕</button>
       </div>
     `;
 
     document.body.appendChild(banner);
-    banner.querySelector('#op-inst-later').addEventListener('click', () => dismissForDays(7));
+    banner.querySelector('#op-inst-later').addEventListener('click', () => dismissForHours(24));
     banner.querySelector('#op-inst-action').addEventListener('click', async () => {
-      if (mode === 'ios') {
-        ensureIOSGuideModal().classList.add('open');
-      } else if (deferredInstallPrompt) {
+      if (deferredInstallPrompt) {
         deferredInstallPrompt.prompt();
         try {
-          await deferredInstallPrompt.userChoice;
+          const choice = await deferredInstallPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            banner.remove();
+          }
         } catch {}
         deferredInstallPrompt = null;
-        banner.remove();
+      } else {
+        openInstallGuideModal();
       }
     });
   }
@@ -234,23 +311,30 @@
       deferredInstallPrompt = null;
       return;
     }
-    ensureIOSGuideModal().classList.add('open');
+    openInstallGuideModal();
   };
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    if (showInstallBanner && !isDismissed()) {
-      renderInstallBanner('android');
+    if (!disableInstallBanner && !isStandalone() && !isDismissed() && isMobileDevice()) {
+      renderInstallBanner();
     }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    const el = document.getElementById('op-install-banner');
+    if (el) el.remove();
   });
 
   document.addEventListener('DOMContentLoaded', () => {
     initOfflineBanner();
     initBottomNav();
 
-    if (showInstallBanner && !isStandalone() && !isDismissed() && isIOS()) {
-      setTimeout(() => renderInstallBanner('ios'), 1600);
+    // 스마트폰 웹 브라우저 접속 시 beforeinstallprompt 여부와 관계없이 하단 설치 안내 배너 표시
+    if (!disableInstallBanner && !isStandalone() && !isDismissed() && isMobileDevice()) {
+      setTimeout(() => renderInstallBanner(), 700);
     }
   });
 })();
