@@ -1,0 +1,1545 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1e293b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
+    <title>예방점검 종합 검토 · 관리자 확인</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 고정 헤더 -->
+    <header class="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+        <div class="max-w-6xl mx-auto px-3 md:px-6 h-14 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a id="back-to-input-link" href="./index.html"
+                    class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors shrink-0"
+                    title="예방점검 입력으로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-sm md:text-base font-black tracking-tight truncate">예방점검 종합 검토</h1>
+                        <span id="header-part-badge"
+                            class="px-2 py-0.5 rounded-full bg-indigo-500/30 border border-indigo-400/40 text-indigo-100 text-[10px] font-black shrink-0">-</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs text-slate-400 font-semibold truncate">읽기 전용 · 연도/월/주차별 이력 & 관리자 확인</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <a href="https://docs.google.com/spreadsheets/d/1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8/edit"
+                    target="_blank" rel="noopener noreferrer"
+                    class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold transition-colors">
+                    <i data-lucide="table-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>시트 열기</span>
+                </a>
+                <button type="button" onclick="loadSheetAndLogs(true)"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors">
+                    <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">새로고침</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-6xl w-full mx-auto px-3 md:px-6 py-4 pb-16 space-y-3.5 flex-1">
+
+        <!-- 1. 선택 파트 · 주기 전환 + 연도/월/주차 이력 탐색기 + KPI -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
+            <!-- 상단: 파트명 + 주간/월간/분기 탭 + 파트 변경 -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="w-1.5 h-4 rounded-full bg-indigo-600"></span>
+                        <span class="text-sm font-black text-slate-900" id="part-title-label">예방점검 · 종합 검토</span>
+                    </div>
+                    <div id="cycle-tabs-bar" class="flex flex-wrap items-center gap-1.5">
+                        <!-- 주간 / 월간 / 분기 탭 (각각 독립 확인) -->
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <label for="part-switch-select" class="text-[11px] font-bold text-slate-400 shrink-0">파트 변경</label>
+                    <select id="part-switch-select" onchange="handlePartSwitch()"
+                        class="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-extrabold text-slate-700 focus:outline-none focus:border-indigo-500">
+                    </select>
+                </div>
+            </div>
+
+            <!-- 기간 / 과거 이력 탐색기 (2025년 · 2026년 → 1월~12월 → 주차/회차) -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-[11px] font-extrabold text-slate-500 mr-0.5 flex items-center gap-1">
+                            <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-indigo-600"></i>
+                            <span>기간 조회</span>
+                        </span>
+                        <div id="archive-year-tabs" class="flex items-center gap-1">
+                            <!-- 2025년 / 2026년 ... -->
+                        </div>
+                    </div>
+                    <button type="button" id="btn-jump-latest" onclick="jumpToLatestSnapshot()"
+                        class="hidden px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm transition-colors">
+                        ↺ 최신(현재)으로
+                    </button>
+                </div>
+
+                <!-- 1월 ~ 12월 버튼 그리드 -->
+                <div id="archive-month-grid" class="grid grid-cols-6 sm:grid-cols-12 gap-1">
+                    <!-- 1월 ~ 12월 -->
+                </div>
+
+                <!-- 선택 월의 주차 / 회차 선택 칩 -->
+                <div id="archive-period-chips" class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <!-- 예: 12월 1주차 (현재), 11월 4주차 ... -->
+                </div>
+            </div>
+
+            <!-- 과거 이력 열람 안내 배너 (현재 주차가 아닐 때만 표시) -->
+            <div id="past-mode-banner" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-indigo-800 flex items-center gap-1.5" id="past-mode-text">
+                    과거 점검 이력을 열람 중입니다.
+                </span>
+                <button type="button" onclick="jumpToLatestSnapshot()"
+                    class="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[11px] font-extrabold">
+                    현재 점검으로 돌아가기
+                </button>
+            </div>
+
+            <!-- KPI 요약 4칸 (컴팩트) -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <div class="rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-2">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold text-slate-500">전체 진행률</span>
+                        <span id="kpi-done-total" class="text-[10px] font-bold text-slate-400">0 / 0</span>
+                    </div>
+                    <div class="mt-0.5 flex items-center gap-2">
+                        <span id="kpi-pct" class="text-base md:text-lg font-black text-slate-900 leading-tight">0%</span>
+                        <div class="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                            <div id="kpi-progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="button" onclick="setReviewFilter('incomplete')"
+                    class="text-left rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 px-2.5 py-2 transition-colors">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold text-slate-500">블록 완료</span>
+                        <span id="kpi-blocks-sub" class="text-[10px] font-extrabold text-slate-400"></span>
+                    </div>
+                    <div class="mt-0.5 flex items-baseline justify-between gap-1">
+                        <span id="kpi-blocks-done" class="text-base md:text-lg font-black text-slate-900 leading-tight">0 / 0</span>
+                        <span class="text-[9px] font-semibold text-slate-400 truncate" id="kpi-sheet-name">-</span>
+                    </div>
+                </button>
+
+                <button type="button" onclick="setReviewFilter('issue')"
+                    class="text-left rounded-xl bg-rose-50/60 hover:bg-rose-50 border border-rose-200/80 px-2.5 py-2 transition-colors">
+                    <div class="text-[10px] font-bold text-rose-600 flex items-center gap-1">
+                        <i data-lucide="alert-triangle" class="w-3 h-3"></i>
+                        <span>주의 · 이상</span>
+                    </div>
+                    <div class="mt-0.5 flex items-baseline justify-between gap-1">
+                        <span id="kpi-issue-count" class="text-base md:text-lg font-black text-rose-700 leading-tight">0건</span>
+                        <span class="text-[9px] font-bold text-rose-400">모아보기</span>
+                    </div>
+                </button>
+
+                <button type="button" onclick="setReviewFilter('note')"
+                    class="text-left rounded-xl bg-amber-50/60 hover:bg-amber-50 border border-amber-200/80 px-2.5 py-2 transition-colors">
+                    <div class="text-[10px] font-bold text-amber-700 flex items-center gap-1">
+                        <i data-lucide="file-text" class="w-3 h-3"></i>
+                        <span>점검내용 · 메모</span>
+                    </div>
+                    <div class="mt-0.5 flex items-baseline justify-between gap-1">
+                        <span id="kpi-note-count" class="text-base md:text-lg font-black text-amber-800 leading-tight">0건</span>
+                        <span class="text-[9px] font-bold text-amber-500">모아보기</span>
+                    </div>
+                </button>
+            </div>
+
+            <!-- 상단 컴팩트 1줄 관리자 확인 이력 (이름만 깔끔하게 바로 표시) -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span id="confirm-status-icon" class="inline-flex items-center gap-1 text-[11px] font-black text-slate-700 shrink-0">
+                        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        <span>관리자 확인</span>
+                    </span>
+                    <div id="confirmed-reviewers-inline" class="flex flex-wrap items-center gap-1">
+                        <span class="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-400 text-[11px] font-bold">미확인</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span id="period-badge-top" class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-black">
+                        -
+                    </span>
+                    <a href="#confirm-card"
+                        class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[10px] font-extrabold">
+                        확인 입력 ↓
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. 검토 필터 + 펼치기/접기 컨트롤 -->
+        <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="review-filter-bar">
+                <button type="button" onclick="setReviewFilter('all')" data-rfilter="all"
+                    class="rfilter-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-900 text-white shrink-0">전체 블록</button>
+                <button type="button" onclick="setReviewFilter('incomplete')" data-rfilter="incomplete"
+                    class="rfilter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shrink-0">미완료 블록</button>
+                <button type="button" onclick="setReviewFilter('issue')" data-rfilter="issue"
+                    class="rfilter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-rose-600 hover:bg-rose-50 shrink-0">주의 · 이상만</button>
+                <button type="button" onclick="setReviewFilter('note')" data-rfilter="note"
+                    class="rfilter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-amber-700 hover:bg-amber-50 shrink-0">메모 · 특이사항</button>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="toggleExpandAllBlocks(true)"
+                    class="px-2.5 py-1 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-bold">
+                    모두 펼치기
+                </button>
+                <button type="button" onclick="toggleExpandAllBlocks(false)"
+                    class="px-2.5 py-1 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-500 text-[11px] font-bold">
+                    모두 접기
+                </button>
+            </div>
+        </section>
+
+        <!-- 로딩 / 에러 -->
+        <div id="loading-box" class="hidden bg-white rounded-2xl border border-slate-200 p-10 text-center shadow-sm">
+            <div class="w-9 h-9 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-sm font-bold text-slate-600">점검 데이터를 불러오는 중...</p>
+        </div>
+
+        <div id="error-box" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-5 text-center space-y-2">
+            <i data-lucide="alert-triangle" class="w-7 h-7 text-rose-500 mx-auto"></i>
+            <p class="text-xs md:text-sm font-bold text-rose-800" id="error-msg">데이터를 불러오지 못했습니다.</p>
+            <button type="button" onclick="loadSheetAndLogs(true)"
+                class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">다시 시도</button>
+        </div>
+
+        <!-- 3. 읽기 전용 블록별 점검 검토 리스트 -->
+        <section id="review-blocks-container" class="space-y-2">
+            <!-- Dynamic Read-Only Accordion Cards -->
+        </section>
+
+        <!-- 4. 하단 관리자 종합 검토 확인 (끝까지 검토 후 서명) -->
+        <section id="confirm-card" class="bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <div id="confirm-card-icon" class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="pen-line" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-black text-slate-900">관리자 종합 검토 확인</h2>
+                        <p class="text-[11px] font-semibold text-slate-500">
+                            위 점검 항목 검토 완료 후 이름을 입력해 확인하세요. (일시·진행률·의견은 시트에 상세 기록)
+                        </p>
+                    </div>
+                </div>
+                <span id="period-badge" class="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black shrink-0">
+                    -
+                </span>
+            </div>
+
+            <!-- 확인 입력 폼 -->
+            <form onsubmit="submitManagerConfirm(event)" autocomplete="off" class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+                <div class="md:col-span-3">
+                    <input type="text" id="reviewer-name-input" required maxlength="20" autocomplete="off"
+                        placeholder="확인자 이름 입력 (예: 홍길동)"
+                        class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white">
+                </div>
+                <div class="md:col-span-6">
+                    <input type="text" id="reviewer-comment-input" maxlength="120" autocomplete="off"
+                        placeholder="검토 의견 (선택 · 시트에 함께 기록됨)"
+                        class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white">
+                </div>
+                <div class="md:col-span-3">
+                    <button type="submit" id="confirm-submit-btn"
+                        class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:bg-slate-300 disabled:from-slate-300 disabled:to-slate-300 text-white text-xs md:text-sm font-black shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1.5 active:scale-95 transition-all">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                        <span id="confirm-submit-text">관리자 확인 완료</span>
+                    </button>
+                </div>
+            </form>
+            <div id="confirm-error-box" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700"></div>
+        </section>
+
+    </main>
+
+    <!-- 토스트 -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
+    </div>
+
+    <script>
+        const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby5JI00cAiE2VLEvwDnlqBzoz6URpDkjvilPLRD7w7dvi2plk82cOav9GSAeGPEIN5taA/exec";
+        const SPREADSHEET_ID = "1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8";
+        const SHEET_CACHE_PREFIX = `prev_insp_sheet_cache_v1::${SPREADSHEET_ID}::`;
+        const LAST_SHEET_KEY = `prev_insp_last_sheet_v1::${SPREADSHEET_ID}`;
+        const REVIEWER_NAME_KEY = 'prev_insp_last_reviewer_name_v1';
+
+        const PARTS = [
+            { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'] },
+            { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'] },
+            { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'] },
+            { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'] },
+            { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'] },
+            { id: 'etc', label: '기타', keywords: ['기타', '공용'] }
+        ];
+        const CYCLES = [
+            { id: 'weekly', label: '주간', keywords: ['주간'] },
+            { id: 'monthly', label: '월간', keywords: ['월간'] },
+            { id: 'quarterly', label: '분기', keywords: ['분기'] }
+        ];
+
+        let activePartId = 'turbine';
+        let sheetData = { sheetNames: [], activeSheet: '', blocks: [], dates: [], items: [] };
+        let reviewLogs = [];
+        let reviewFilter = 'all'; // 'all' | 'incomplete' | 'issue' | 'note'
+        let expandedBlockIds = new Set();
+        let isSubmittingConfirm = false;
+        let loadToken = 0;
+
+        // 기간·이력(열 쌍) 상태: colIdx 0 = 최신(E:F열), 1 = 직전(G:H열), 2 = 그 이전(I:J열) ...
+        let periodSnapshots = [];
+        let selectedYear = new Date().getFullYear();
+        let selectedMonth = new Date().getMonth() + 1;
+        let selectedColIdx = 0;
+
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function normalizeName(name) {
+            return String(name || '').replace(/\s+/g, '').toLowerCase();
+        }
+
+        function findPartForSheetName(sheetName) {
+            const norm = normalizeName(sheetName);
+            return PARTS.find(p => p.keywords.some(kw => norm.includes(normalizeName(kw)))) || null;
+        }
+
+        function findCycleForSheetName(sheetName) {
+            const norm = normalizeName(sheetName);
+            return CYCLES.find(c => c.keywords.some(kw => norm.includes(normalizeName(kw)))) || null;
+        }
+
+        function findSheetForPartAndCycle(part, cycle) {
+            return (sheetData.sheetNames || []).find(name => {
+                const norm = normalizeName(name);
+                return part.keywords.some(kw => norm.includes(normalizeName(kw)))
+                    && cycle.keywords.some(kw => norm.includes(normalizeName(kw)));
+            }) || null;
+        }
+
+        function findAnySheetsForPart(part) {
+            return (sheetData.sheetNames || []).filter(name => {
+                const norm = normalizeName(name);
+                return part.keywords.some(kw => norm.includes(normalizeName(kw)));
+            });
+        }
+
+        function isIssueValue(val) {
+            if (!val) return false;
+            const v = String(val).trim();
+            return ['주의', '이상', '불량', '교체', '조치', '청소', 'X', 'NG', '부적합', '점검'].some(kw => v.includes(kw));
+        }
+
+        function isNormalValue(val) {
+            if (!val) return false;
+            const v = String(val).trim();
+            return ['양호', '정상', 'OK', '적합'].some(kw => v.includes(kw)) || v === 'O';
+        }
+
+        // 시트 날짜 헤더 텍스트(예: "2026년 12월 3일 09:19", "2026-11-27", "26.11.20")를 Date 객체로 파싱
+        function parseKoreanDateLabel(raw) {
+            const s = String(raw || '').trim();
+            if (!s || s === '미점검' || s.startsWith('__EMPTY_DATE_')) return null;
+
+            let m = s.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+            if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+
+            m = s.match(/(\d{4})[.\-\/]\s*(\d{1,2})[.\-\/]\s*(\d{1,2})/);
+            if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+
+            m = s.match(/(\d{2})[.\-\/]\s*(\d{1,2})[.\-\/]\s*(\d{1,2})/);
+            if (m) return new Date(2000 + Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+
+            m = s.match(/(\d{4})\s*년\s*(\d{1,2})\s*월/);
+            if (m) return new Date(Number(m[1]), Number(m[2]) - 1, 1);
+
+            m = s.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+            if (m) return new Date(new Date().getFullYear(), Number(m[1]) - 1, Number(m[2]));
+
+            const parsed = new Date(s);
+            if (!isNaN(parsed.getTime()) && parsed.getFullYear() >= 2020) return parsed;
+            return null;
+        }
+
+        // 한국 달력 기준 'N월 M주차' 계산 (예: 2026년 12월 1주차)
+        function getKoreanMonthWeek(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = dateObj.getMonth() + 1;
+            const d = dateObj.getDate();
+            const firstDow = new Date(y, m - 1, 1).getDay(); // 0(일)~6(토)
+            const week = Math.ceil((d + firstDow) / 7);
+            return { year: y, month: m, day: d, week };
+        }
+
+        function buildPeriodMetaFromDate(dateObj, sheetName, colIdx) {
+            const cycle = findCycleForSheetName(sheetName);
+            const kw = getKoreanMonthWeek(dateObj);
+            const mdTag = `${kw.month}.${kw.day}`;
+
+            if (cycle && cycle.id === 'monthly') {
+                return {
+                    cycleId: 'monthly',
+                    cycleLabel: '월간',
+                    year: kw.year,
+                    month: kw.month,
+                    week: kw.week,
+                    day: kw.day,
+                    mdTag,
+                    periodKey: `MONTHLY::${kw.year}-${String(kw.month).padStart(2, '0')}`,
+                    shortLabel: `${kw.month}월 월간${colIdx === 0 ? ' (현재)' : ''}`,
+                    fullDisplay: `${kw.year}년 ${kw.month}월 월간점검`
+                };
+            }
+            if (cycle && cycle.id === 'quarterly') {
+                const q = Math.ceil(kw.month / 3);
+                return {
+                    cycleId: 'quarterly',
+                    cycleLabel: '분기',
+                    year: kw.year,
+                    month: kw.month,
+                    week: kw.week,
+                    day: kw.day,
+                    mdTag,
+                    periodKey: `QUARTERLY::${kw.year}-Q${q}`,
+                    shortLabel: `${q}분기 (${kw.month}월)${colIdx === 0 ? ' (현재)' : ''}`,
+                    fullDisplay: `${kw.year}년 ${q}분기 점검`
+                };
+            }
+            return {
+                cycleId: 'weekly',
+                cycleLabel: cycle ? cycle.label : '주간',
+                year: kw.year,
+                month: kw.month,
+                week: kw.week,
+                day: kw.day,
+                mdTag,
+                periodKey: `WEEKLY::${kw.year}-${String(kw.month).padStart(2, '0')}-W${kw.week}`,
+                shortLabel: `${kw.month}월 ${kw.week}주차${colIdx === 0 ? ' (현재)' : ''}`,
+                fullDisplay: `${kw.year}년 ${kw.month}월 ${kw.week}주차 주간점검`
+            };
+        }
+
+        // 시트 내 모든 이력 열(E:F=0, G:H=1, I:J=2 ...)을 스냅샷 목록으로 구축
+        function buildPeriodSnapshots() {
+            const blocks = sheetData.blocks || [];
+            const items = sheetData.items || [];
+            let maxCols = 1;
+            blocks.forEach(b => {
+                if (Array.isArray(b.dates) && b.dates.length > maxCols) {
+                    maxCols = b.dates.length;
+                }
+            });
+
+            const cycle = findCycleForSheetName(sheetData.activeSheet);
+            const snapshots = [];
+            let prevDate = new Date();
+            const usedPeriodKeys = {};
+
+            for (let colIdx = 0; colIdx < maxCols; colIdx++) {
+                let latestDateInCol = null;
+                let anySavedInCol = false;
+
+                for (let b = 0; b < blocks.length; b++) {
+                    const blk = blocks[b];
+                    const dObj = blk.dates && blk.dates[colIdx];
+                    if (!dObj) continue;
+                    if (dObj.hasRealLabel) {
+                        const dt = parseKoreanDateLabel(dObj.label);
+                        if (dt && (!latestDateInCol || dt > latestDateInCol)) {
+                            latestDateInCol = dt;
+                        }
+                    }
+                }
+
+                // 이 열에 실제 입력된 값이 하나라도 있는지 확인 (colIdx > 0 빈 과거열 제외)
+                if (colIdx > 0) {
+                    for (let i = 0; i < items.length; i++) {
+                        const it = items[i];
+                        const blk = blocks.find(b => b.id === it.blockId);
+                        const dObj = blk && blk.dates && blk.dates[colIdx];
+                        if (!dObj || !it.valuesByDate || !it.valuesByDate[dObj.label]) continue;
+                        const entry = it.valuesByDate[dObj.label];
+                        if ((entry.value && String(entry.value).trim()) || (entry.note && String(entry.note).trim())) {
+                            anySavedInCol = true;
+                            break;
+                        }
+                    }
+                    if (!latestDateInCol && !anySavedInCol) continue;
+                }
+
+                let repDate = latestDateInCol;
+                if (!repDate) {
+                    if (colIdx === 0) {
+                        repDate = new Date();
+                    } else {
+                        repDate = new Date(prevDate.getTime());
+                        if (cycle && cycle.id === 'monthly') repDate.setMonth(repDate.getMonth() - 1);
+                        else if (cycle && cycle.id === 'quarterly') repDate.setMonth(repDate.getMonth() - 3);
+                        else repDate.setDate(repDate.getDate() - 7);
+                    }
+                }
+                prevDate = repDate;
+
+                const meta = buildPeriodMetaFromDate(repDate, sheetData.activeSheet, colIdx);
+                // 동일 주차에 2번 마감된 예외 케이스는 키 구분
+                let finalKey = meta.periodKey;
+                if (usedPeriodKeys[finalKey]) {
+                    usedPeriodKeys[finalKey]++;
+                    finalKey = `${meta.periodKey}#${usedPeriodKeys[finalKey]}`;
+                } else {
+                    usedPeriodKeys[finalKey] = 1;
+                }
+
+                snapshots.push({
+                    colIdx,
+                    dateObj: repDate,
+                    year: meta.year,
+                    month: meta.month,
+                    week: meta.week,
+                    mdTag: meta.mdTag,
+                    cycleId: meta.cycleId,
+                    cycleLabel: meta.cycleLabel,
+                    periodKey: finalKey,
+                    basePeriodKey: meta.periodKey,
+                    shortLabel: meta.shortLabel,
+                    fullDisplay: meta.fullDisplay,
+                    isCurrent: colIdx === 0
+                });
+            }
+
+            periodSnapshots = snapshots;
+
+            // 현재 선택 상태 유효성 동기화
+            const exists = periodSnapshots.some(s => s.colIdx === selectedColIdx);
+            if (!exists && periodSnapshots.length > 0) {
+                selectedColIdx = periodSnapshots[0].colIdx;
+            }
+            const activeSnap = getActiveSnapshot();
+            if (activeSnap) {
+                selectedYear = activeSnap.year;
+                selectedMonth = activeSnap.month;
+            }
+        }
+
+        function getActiveSnapshot() {
+            return periodSnapshots.find(s => s.colIdx === selectedColIdx)
+                || periodSnapshots[0]
+                || {
+                    colIdx: 0,
+                    ...buildPeriodMetaFromDate(new Date(), sheetData.activeSheet, 0),
+                    isCurrent: true
+                };
+        }
+
+        function getEntryAtCol(item, colIdx) {
+            if (!item) return { value: '', note: '' };
+            const block = (sheetData.blocks || []).find(b => b.id === item.blockId);
+            const dObj = block && block.dates && block.dates[colIdx];
+            if (dObj && item.valuesByDate && item.valuesByDate[dObj.label]) {
+                return {
+                    value: String(item.valuesByDate[dObj.label].value || '').trim(),
+                    note: String(item.valuesByDate[dObj.label].note || '').trim()
+                };
+            }
+            if (colIdx === 0 && (item.currentValue !== undefined || item.currentNote !== undefined)) {
+                return { value: String(item.currentValue || '').trim(), note: String(item.currentNote || '').trim() };
+            }
+            return { value: '', note: '' };
+        }
+
+        function getHiddenSectionsForSheet(sheetName) {
+            const hidden = new Set();
+            if (!sheetName) return hidden;
+            try {
+                const raw = localStorage.getItem(`prev_insp_hidden_blocks_v1::${SPREADSHEET_ID}::${sheetName}`);
+                if (!raw) return hidden;
+                const arr = JSON.parse(raw);
+                if (Array.isArray(arr)) {
+                    arr.forEach(t => { if (typeof t === 'string' && t) hidden.add(t); });
+                }
+            } catch {}
+            return hidden;
+        }
+
+        function getLegacyPeriodKey(snap) {
+            if (!snap || !snap.dateObj) return '';
+            const d = snap.dateObj;
+            const y = d.getFullYear();
+            const m = d.getMonth() + 1;
+            if (snap.cycleId === 'monthly') return `${y}-${String(m).padStart(2, '0')}`;
+            if (snap.cycleId === 'quarterly') return `${y}-Q${Math.ceil(m / 3)}`;
+            const tmp = new Date(Date.UTC(y, d.getMonth(), d.getDate()));
+            const dayNum = tmp.getUTCDay() || 7;
+            tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+            const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+            const weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
+            return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+        }
+
+        function getConfirmationsForSnapshot(snap) {
+            if (!snap || !sheetData.activeSheet) return [];
+            const legacyKey = getLegacyPeriodKey(snap);
+            return (reviewLogs || []).filter(l => {
+                if (l.sheetName !== sheetData.activeSheet) return false;
+                return l.periodKey === snap.periodKey
+                    || (snap.basePeriodKey && l.periodKey === snap.basePeriodKey)
+                    || (legacyKey && l.periodKey === legacyKey);
+            });
+        }
+
+        function readSheetCache(sheetName) {
+            if (!sheetName) return null;
+            try {
+                const raw = localStorage.getItem(SHEET_CACHE_PREFIX + sheetName);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (parsed && Array.isArray(parsed.items)) return parsed;
+            } catch {}
+            return null;
+        }
+
+        function writeSheetCache(sheetName, data) {
+            if (!sheetName || !data) return;
+            try {
+                localStorage.setItem(SHEET_CACHE_PREFIX + sheetName, JSON.stringify({ ...data, _cachedAt: Date.now() }));
+            } catch {}
+        }
+
+        function getInitialTarget() {
+            const params = new URLSearchParams(window.location.search);
+            const urlPart = params.get('part');
+            const urlSheet = params.get('sheet');
+            if (urlPart && PARTS.some(p => p.id === urlPart)) {
+                activePartId = urlPart;
+            }
+            let targetSheet = urlSheet || '';
+            if (!targetSheet) {
+                try { targetSheet = localStorage.getItem(LAST_SHEET_KEY) || ''; } catch {}
+            }
+            if (targetSheet && !urlPart) {
+                const matched = findPartForSheetName(targetSheet);
+                if (matched) activePartId = matched.id;
+            }
+            return targetSheet;
+        }
+
+        async function loadSheetAndLogs(forceSpinner, requestedSheetName) {
+            const token = ++loadToken;
+            const targetSheet = requestedSheetName !== undefined ? requestedSheetName : (sheetData.activeSheet || getInitialTarget());
+            const loadingBox = document.getElementById('loading-box');
+            const errorBox = document.getElementById('error-box');
+            const refreshIcon = document.getElementById('refresh-icon');
+
+            errorBox.classList.add('hidden');
+            if (refreshIcon) refreshIcon.classList.add('animate-spin');
+
+            const cached = !forceSpinner && targetSheet ? readSheetCache(targetSheet) : null;
+            if (cached) {
+                applySheetData(cached);
+                loadingBox.classList.add('hidden');
+            } else {
+                loadingBox.classList.remove('hidden');
+            }
+
+            try {
+                const sep = GAS_WEB_APP_URL.includes('?') ? '&' : '?';
+                const params = new URLSearchParams();
+                if (targetSheet) params.set('sheet', targetSheet);
+                params.set('t', String(Date.now()));
+
+                const sheetRes = await fetch(`${GAS_WEB_APP_URL}${sep}${params.toString()}`);
+                if (!sheetRes.ok) throw new Error(`HTTP ${sheetRes.status}`);
+                const data = await sheetRes.json();
+                if (token !== loadToken) return;
+                if (data.success === false) throw new Error(data.error || '시트 데이터 오류');
+
+                writeSheetCache(data.activeSheet, data);
+                applySheetData(data);
+                loadingBox.classList.add('hidden');
+
+                try {
+                    const nextUrl = `./review.html?part=${encodeURIComponent(activePartId)}&sheet=${encodeURIComponent(data.activeSheet || '')}`;
+                    window.history.replaceState(null, '', nextUrl);
+                } catch {}
+
+                await fetchReviewLogs(data.activeSheet, token);
+            } catch (err) {
+                if (token !== loadToken) return;
+                console.error(err);
+                loadingBox.classList.add('hidden');
+                if (!cached) {
+                    errorBox.classList.remove('hidden');
+                    document.getElementById('error-msg').textContent = `데이터를 불러오지 못했습니다: ${err.message}`;
+                } else {
+                    showToast('최신 동기화에 실패해 저장된 캐시를 표시 중입니다.');
+                }
+            } finally {
+                if (token === loadToken && refreshIcon) refreshIcon.classList.remove('animate-spin');
+            }
+        }
+
+        async function fetchReviewLogs(sheetName, token) {
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
+            try {
+                const sep = GAS_WEB_APP_URL.includes('?') ? '&' : '?';
+                const params = new URLSearchParams();
+                params.set('action', 'getReviewLogs');
+                if (sheetName) params.set('sheet', sheetName);
+                params.set('t', String(Date.now()));
+
+                const res = await fetch(`${GAS_WEB_APP_URL}${sep}${params.toString()}`, {
+                    signal: controller ? controller.signal : undefined
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (token !== loadToken) return;
+                if (data && data.success && Array.isArray(data.logs)) {
+                    reviewLogs = data.logs;
+                } else {
+                    reviewLogs = [];
+                }
+                renderArchiveBrowser();
+                renderConfirmCard();
+                renderReviewLogs();
+            } catch {
+                if (token !== loadToken) return;
+                renderReviewLogs();
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        }
+
+        function applySheetData(data) {
+            sheetData = {
+                sheetNames: data.sheetNames || [],
+                activeSheet: data.activeSheet || '',
+                blocks: data.blocks || [],
+                dates: data.dates || [],
+                items: data.items || []
+            };
+
+            const matchedPart = findPartForSheetName(sheetData.activeSheet);
+            if (matchedPart) activePartId = matchedPart.id;
+
+            buildPeriodSnapshots();
+            renderHeaderAndTabs();
+            renderArchiveBrowser();
+            renderKpiAndBlocks();
+            renderConfirmCard();
+        }
+
+        function renderHeaderAndTabs() {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+
+            const badge = document.getElementById('header-part-badge');
+            if (badge) badge.textContent = activePart.label;
+
+            const titleEl = document.getElementById('part-title-label');
+            if (titleEl) titleEl.textContent = `${activePart.label} · 종합 검토`;
+
+            const partSelect = document.getElementById('part-switch-select');
+            if (partSelect) {
+                partSelect.innerHTML = PARTS.map(p => {
+                    const hasSheets = findAnySheetsForPart(p).length > 0;
+                    return `<option value="${p.id}" ${p.id === activePartId ? 'selected' : ''}>${p.label}${hasSheets ? '' : ' (미연결)'}</option>`;
+                }).join('');
+            }
+
+            const cycleBar = document.getElementById('cycle-tabs-bar');
+            if (cycleBar) {
+                const matchedTabs = new Set();
+                let html = CYCLES.map(c => {
+                    const tabName = findSheetForPartAndCycle(activePart, c);
+                    if (tabName) matchedTabs.add(tabName);
+                    const isCurrent = tabName && tabName === sheetData.activeSheet;
+                    if (tabName) {
+                        return `<button type="button" onclick="switchToSheet('${escapeHtml(tabName).replace(/'/g, "\\'")}')"
+                            class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
+                                ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">${c.label}</button>`;
+                    }
+                    return `<button type="button" disabled
+                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-200 bg-slate-50/50 text-slate-300 cursor-not-allowed">${c.label}</button>`;
+                }).join('');
+
+                const extraSheets = findAnySheetsForPart(activePart).filter(n => !matchedTabs.has(n));
+                if (matchedTabs.size === 0 && extraSheets.length > 0) html = '';
+                extraSheets.forEach(name => {
+                    const isCurrent = name === sheetData.activeSheet;
+                    html += `<button type="button" onclick="switchToSheet('${escapeHtml(name).replace(/'/g, "\\'")}')"
+                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">${escapeHtml(name)}</button>`;
+                });
+                cycleBar.innerHTML = html;
+            }
+        }
+
+        // 연도(2025, 2026...) · 1월~12월 · 주차 선택기 렌더링
+        function renderArchiveBrowser() {
+            const yearTabsEl = document.getElementById('archive-year-tabs');
+            const monthGridEl = document.getElementById('archive-month-grid');
+            const periodChipsEl = document.getElementById('archive-period-chips');
+            const jumpBtn = document.getElementById('btn-jump-latest');
+            const pastBanner = document.getElementById('past-mode-banner');
+            const pastBannerText = document.getElementById('past-mode-text');
+
+            const START_YEAR = 2026;
+            const nowYear = Math.max(START_YEAR, new Date().getFullYear());
+            let maxYear = nowYear;
+            periodSnapshots.forEach(s => {
+                if (s.year >= START_YEAR && s.year > maxYear) maxYear = s.year;
+            });
+            const years = [];
+            for (let y = START_YEAR; y <= maxYear; y++) {
+                years.push(y);
+            }
+
+            if (!years.includes(selectedYear)) selectedYear = nowYear;
+
+            if (yearTabsEl) {
+                yearTabsEl.innerHTML = years.map(y => {
+                    const active = y === selectedYear;
+                    const countInYear = periodSnapshots.filter(s => s.year === y).length;
+                    return `
+                        <button type="button" onclick="selectArchiveYear(${y})"
+                            class="px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1 ${active
+                                ? 'bg-slate-900 text-white shadow-sm'
+                                : (countInYear > 0
+                                    ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                    : 'bg-white/70 border border-slate-200/70 text-slate-400 hover:text-slate-600')}">
+                            <span>${y}년</span>
+                            ${countInYear > 0 ? `<span class="text-[10px] ${active ? 'text-indigo-300' : 'text-indigo-500'}">(${countInYear})</span>` : ''}
+                        </button>`;
+                }).join('');
+            }
+
+            if (monthGridEl) {
+                let mHtml = '';
+                for (let m = 1; m <= 12; m++) {
+                    const snapsInMonth = periodSnapshots.filter(s => s.year === selectedYear && s.month === m);
+                    const hasData = snapsInMonth.length > 0;
+                    const isSelected = m === selectedMonth;
+                    const hasConfirmed = snapsInMonth.some(s => getConfirmationsForSnapshot(s).length > 0);
+
+                    let btnCls = '';
+                    if (isSelected) {
+                        btnCls = 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-black';
+                    } else if (hasData) {
+                        btnCls = 'bg-white text-slate-800 border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/50 font-extrabold';
+                    } else {
+                        btnCls = 'bg-slate-100/70 text-slate-400 border-slate-200/60 hover:bg-slate-100 font-semibold';
+                    }
+
+                    const dotHtml = hasData
+                        ? `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : (hasConfirmed ? 'bg-emerald-500' : 'bg-indigo-500')}"></span>`
+                        : '';
+
+                    mHtml += `
+                        <button type="button" onclick="selectArchiveMonth(${m})"
+                            class="py-1.5 px-1 rounded-lg border text-[11px] transition-all flex items-center justify-center gap-1 ${btnCls}">
+                            <span>${m}월</span>${dotHtml}
+                        </button>`;
+                }
+                monthGridEl.innerHTML = mHtml;
+            }
+
+            if (periodChipsEl) {
+                const snapsInMonth = periodSnapshots
+                    .filter(s => s.year === selectedYear && s.month === selectedMonth)
+                    .sort((a, b) => a.colIdx - b.colIdx);
+
+                if (snapsInMonth.length === 0) {
+                    periodChipsEl.innerHTML = `
+                        <span class="text-[11px] font-semibold text-slate-400 py-0.5">
+                            ${selectedYear}년 ${selectedMonth}월에 저장된 [${escapeHtml(sheetData.activeSheet || '-')}] 점검 기록이 없습니다.
+                        </span>`;
+                } else {
+                    periodChipsEl.innerHTML = snapsInMonth.map(s => {
+                        const isCurSelected = s.colIdx === selectedColIdx;
+                        const confs = getConfirmationsForSnapshot(s);
+                        const isConfirmed = confs.length > 0;
+                        const chipCls = isCurSelected
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50';
+                        const badge = isConfirmed
+                            ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] font-black ${isCurSelected ? 'bg-emerald-400/25 text-emerald-100' : 'bg-emerald-100 text-emerald-700'}">✓ ${confs.length}명</span>`
+                            : '';
+                        return `
+                            <button type="button" onclick="selectSnapshotCol(${s.colIdx})"
+                                class="px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all flex items-center gap-1.5 ${chipCls}">
+                                <span>${escapeHtml(s.shortLabel)}</span>
+                                <span class="text-[10px] ${isCurSelected ? 'text-indigo-200' : 'text-slate-400'}">(${s.mdTag})</span>
+                                ${badge}
+                            </button>`;
+                    }).join('');
+                }
+            }
+
+            const activeSnap = getActiveSnapshot();
+            const isViewingPast = activeSnap && !activeSnap.isCurrent;
+            if (jumpBtn) jumpBtn.classList.toggle('hidden', !isViewingPast);
+            if (pastBanner) pastBanner.classList.toggle('hidden', !isViewingPast);
+            if (pastBannerText && isViewingPast) {
+                pastBannerText.textContent = `📂 과거 점검 기록 열람 중: ${activeSnap.fullDisplay} (${activeSnap.mdTag} 기준)`;
+            }
+        }
+
+        function selectArchiveYear(year) {
+            selectedYear = year;
+            const snapsInYear = periodSnapshots.filter(s => s.year === year);
+            if (snapsInYear.length > 0) {
+                // 해당 연도에 기록이 있는 가장 최신 월 자동 선택
+                const sameMonth = snapsInYear.find(s => s.month === selectedMonth);
+                const pick = sameMonth || snapsInYear[0];
+                selectedMonth = pick.month;
+                selectedColIdx = pick.colIdx;
+            }
+            expandedBlockIds.clear();
+            renderArchiveBrowser();
+            renderKpiAndBlocks();
+            renderConfirmCard();
+        }
+
+        function selectArchiveMonth(month) {
+            selectedMonth = month;
+            const snapsInMonth = periodSnapshots.filter(s => s.year === selectedYear && s.month === month);
+            if (snapsInMonth.length > 0) {
+                selectedColIdx = snapsInMonth[0].colIdx;
+                expandedBlockIds.clear();
+                renderKpiAndBlocks();
+                renderConfirmCard();
+            } else {
+                showToast(`${selectedYear}년 ${month}월에는 아직 저장된 점검 이력이 없습니다.`);
+            }
+            renderArchiveBrowser();
+        }
+
+        function selectSnapshotCol(colIdx) {
+            selectedColIdx = colIdx;
+            const snap = getActiveSnapshot();
+            if (snap) {
+                selectedYear = snap.year;
+                selectedMonth = snap.month;
+            }
+            expandedBlockIds.clear();
+            renderArchiveBrowser();
+            renderKpiAndBlocks();
+            renderConfirmCard();
+        }
+
+        function jumpToLatestSnapshot() {
+            if (periodSnapshots.length === 0) return;
+            selectSnapshotCol(periodSnapshots[0].colIdx);
+        }
+
+        function handlePartSwitch() {
+            const sel = document.getElementById('part-switch-select');
+            if (!sel) return;
+            const part = PARTS.find(p => p.id === sel.value);
+            if (!part) return;
+            activePartId = part.id;
+
+            let targetSheet = null;
+            for (let i = 0; i < CYCLES.length; i++) {
+                const found = findSheetForPartAndCycle(part, CYCLES[i]);
+                if (found) { targetSheet = found; break; }
+            }
+            if (!targetSheet) {
+                const any = findAnySheetsForPart(part);
+                if (any.length > 0) targetSheet = any[0];
+            }
+            if (!targetSheet) {
+                showToast(`[${part.label}] 관련 시트 탭이 없습니다.`);
+                renderHeaderAndTabs();
+                return;
+            }
+            switchToSheet(targetSheet);
+        }
+
+        function switchToSheet(sheetName) {
+            if (!sheetName || sheetName === sheetData.activeSheet) return;
+            expandedBlockIds.clear();
+            reviewLogs = [];
+            selectedColIdx = 0;
+            loadSheetAndLogs(false, sheetName);
+        }
+
+        function computeSummaryStats() {
+            const items = sheetData.items || [];
+            const blocks = sheetData.blocks || [];
+            const hiddenSet = getHiddenSectionsForSheet(sheetData.activeSheet);
+            const colIdx = selectedColIdx;
+
+            let totalItems = 0;
+            let doneItems = 0;
+            let issueItems = 0;
+            let noteItems = 0;
+            let doneBlocks = 0;
+            let excludedBlocks = 0;
+
+            const blockSummaries = [];
+            blocks.forEach((block, bIdx) => {
+                const rawBlockItems = items.filter(it => it.blockId === block.id);
+                const visibleBlockItems = rawBlockItems.filter(it => !hiddenSet.has(it.sectionTitle || it.blockTitle));
+                const isMarkedHidden = hiddenSet.has(block.title) || (rawBlockItems.length > 0 && visibleBlockItems.length === 0);
+
+                // 현재 주차(colIdx=0)에서는 체크 해제된 블록을 무조건 제외
+                // 과거 주차(colIdx>0)에서도 기록이 없으면 제외, 과거에 실제 점검했던 기록이 있으면 보여줌
+                if (isMarkedHidden) {
+                    if (colIdx === 0) {
+                        excludedBlocks++;
+                        return;
+                    }
+                    const hadPastData = rawBlockItems.some(it => getEntryAtCol(it, colIdx).value !== '');
+                    if (!hadPastData) {
+                        excludedBlocks++;
+                        return;
+                    }
+                }
+
+                const bItems = isMarkedHidden ? rawBlockItems : visibleBlockItems;
+
+                let bDone = 0;
+                let bIssue = 0;
+                let bNote = 0;
+                let bSavedAny = 0;
+
+                const enrichedItems = bItems.map(it => {
+                    const entry = getEntryAtCol(it, colIdx);
+                    const hasVal = entry.value !== '';
+                    const hasNote = entry.note !== '';
+                    const isIssue = hasVal && isIssueValue(entry.value);
+                    const isNormal = hasVal && isNormalValue(entry.value);
+
+                    if (hasVal) bDone++;
+                    if (isIssue) bIssue++;
+                    if (hasNote) bNote++;
+                    if (hasVal || hasNote) bSavedAny++;
+
+                    return { item: it, value: entry.value, note: entry.note, hasVal, hasNote, isIssue, isNormal };
+                });
+
+                totalItems += bItems.length;
+                doneItems += bDone;
+                issueItems += bIssue;
+                noteItems += bNote;
+
+                const isComplete = bItems.length > 0 && bDone >= bItems.length;
+                if (isComplete) doneBlocks++;
+
+                const colDateObj = block.dates && block.dates[colIdx] ? block.dates[colIdx] : null;
+                const rawBlockDate = colDateObj && colDateObj.hasRealLabel ? String(colDateObj.label || '').trim() : '';
+                const hasValidDate = bSavedAny > 0 && rawBlockDate && rawBlockDate !== '미점검';
+
+                blockSummaries.push({
+                    idx: bIdx,
+                    block,
+                    items: enrichedItems,
+                    total: bItems.length,
+                    done: bDone,
+                    remaining: Math.max(0, bItems.length - bDone),
+                    issueCount: bIssue,
+                    noteCount: bNote,
+                    isComplete,
+                    savedDateLabel: hasValidDate ? rawBlockDate : (bSavedAny > 0 ? '저장됨' : '미점검'),
+                    hasValidDate
+                });
+            });
+
+            const activeBlockCount = blockSummaries.length;
+            const pct = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0;
+            return {
+                totalItems,
+                doneItems,
+                pct,
+                issueItems,
+                noteItems,
+                totalBlocks: activeBlockCount,
+                excludedBlocks,
+                doneBlocks,
+                incompleteBlocks: Math.max(0, activeBlockCount - doneBlocks),
+                blockSummaries
+            };
+        }
+
+        function setReviewFilter(filter) {
+            reviewFilter = filter;
+            document.querySelectorAll('.rfilter-btn').forEach(btn => {
+                const active = btn.dataset.rfilter === filter;
+                if (active) {
+                    btn.className = 'rfilter-btn px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-900 text-white shadow-sm shrink-0';
+                } else {
+                    const colorCls = btn.dataset.rfilter === 'issue'
+                        ? 'text-rose-600 hover:bg-rose-50'
+                        : (btn.dataset.rfilter === 'note' ? 'text-amber-700 hover:bg-amber-50' : 'text-slate-600 hover:bg-slate-50');
+                    btn.className = `rfilter-btn px-3 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200 ${colorCls} shrink-0`;
+                }
+            });
+
+            if (filter === 'issue' || filter === 'note') {
+                const summary = computeSummaryStats();
+                summary.blockSummaries.forEach(bs => {
+                    if ((filter === 'issue' && bs.issueCount > 0) || (filter === 'note' && bs.noteCount > 0)) {
+                        expandedBlockIds.add(bs.block.id);
+                    }
+                });
+            }
+            renderKpiAndBlocks();
+        }
+
+        function toggleBlockExpand(blockId) {
+            if (expandedBlockIds.has(blockId)) expandedBlockIds.delete(blockId);
+            else expandedBlockIds.add(blockId);
+            renderKpiAndBlocks();
+        }
+
+        function toggleExpandAllBlocks(expand) {
+            expandedBlockIds.clear();
+            if (expand) {
+                (sheetData.blocks || []).forEach(b => expandedBlockIds.add(b.id));
+            }
+            renderKpiAndBlocks();
+        }
+
+        function renderKpiAndBlocks() {
+            const summary = computeSummaryStats();
+
+            const pctEl = document.getElementById('kpi-pct');
+            const doneTotalEl = document.getElementById('kpi-done-total');
+            const barEl = document.getElementById('kpi-progress-bar');
+            const isFull = summary.totalItems > 0 && summary.doneItems === summary.totalItems;
+
+            if (pctEl) {
+                pctEl.textContent = `${summary.pct}%`;
+                pctEl.className = `text-base md:text-lg font-black leading-tight ${isFull ? 'text-emerald-600' : 'text-slate-900'}`;
+            }
+            if (doneTotalEl) doneTotalEl.textContent = `${summary.doneItems} / ${summary.totalItems}`;
+            if (barEl) {
+                barEl.style.width = `${summary.pct}%`;
+                barEl.className = `h-full rounded-full transition-all duration-300 ${isFull ? 'bg-emerald-500' : 'bg-blue-600'}`;
+            }
+
+            const blkDoneEl = document.getElementById('kpi-blocks-done');
+            const blkSubEl = document.getElementById('kpi-blocks-sub');
+            if (blkDoneEl) blkDoneEl.textContent = `${summary.doneBlocks} / ${summary.totalBlocks}개`;
+            if (blkSubEl) {
+                blkSubEl.textContent = summary.incompleteBlocks > 0
+                    ? `미완료 ${summary.incompleteBlocks}`
+                    : (summary.totalBlocks > 0 ? '완료' : '');
+                blkSubEl.className = summary.incompleteBlocks > 0
+                    ? 'text-[10px] font-black text-rose-600'
+                    : 'text-[10px] font-black text-emerald-600';
+            }
+            const sheetNameEl = document.getElementById('kpi-sheet-name');
+            if (sheetNameEl) {
+                sheetNameEl.textContent = summary.excludedBlocks > 0
+                    ? `제외 ${summary.excludedBlocks}개`
+                    : (sheetData.activeSheet || '-');
+            }
+
+            const issueEl = document.getElementById('kpi-issue-count');
+            if (issueEl) issueEl.textContent = `${summary.issueItems}건`;
+
+            const noteEl = document.getElementById('kpi-note-count');
+            if (noteEl) noteEl.textContent = `${summary.noteItems}건`;
+
+            const filterLabels = {
+                all: `전체 블록 (${summary.totalBlocks})`,
+                incomplete: `미완료 블록 (${summary.incompleteBlocks})`,
+                issue: `주의 · 이상만 (${summary.issueItems})`,
+                note: `메모 · 특이사항 (${summary.noteItems})`
+            };
+            document.querySelectorAll('.rfilter-btn').forEach(btn => {
+                const k = btn.dataset.rfilter;
+                if (filterLabels[k]) btn.textContent = filterLabels[k];
+            });
+
+            const container = document.getElementById('review-blocks-container');
+            if (!container) return;
+
+            if (summary.blockSummaries.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400 text-sm font-bold">
+                        표시할 예방점검 블록이 없습니다.
+                    </div>`;
+                return;
+            }
+
+            const filteredBlocks = summary.blockSummaries.filter(bs => {
+                if (reviewFilter === 'incomplete') return !bs.isComplete;
+                if (reviewFilter === 'issue') return bs.issueCount > 0;
+                if (reviewFilter === 'note') return bs.noteCount > 0;
+                return true;
+            });
+
+            if (filteredBlocks.length === 0) {
+                const emptyMessages = {
+                    incomplete: '✅ 미완료 블록이 없습니다! 모든 블록 점검이 완료되었습니다.',
+                    issue: '✅ 주의 · 이상(불량)으로 기록된 항목이 없습니다.',
+                    note: '작성된 점검내용(메모·특이사항)이 없습니다.',
+                    all: '표시할 점검 항목이 없습니다.'
+                };
+                container.innerHTML = `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 text-sm font-extrabold">
+                        ${emptyMessages[reviewFilter] || emptyMessages.all}
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = filteredBlocks.map(bs => {
+                const isOpen = expandedBlockIds.has(bs.block.id);
+                const visibleRows = bs.items.filter(r => {
+                    if (reviewFilter === 'issue') return r.isIssue;
+                    if (reviewFilter === 'note') return r.hasNote;
+                    return true;
+                });
+
+                const borderCls = bs.issueCount > 0
+                    ? 'border-rose-300'
+                    : (!bs.isComplete ? 'border-rose-200/80' : 'border-slate-200');
+                const titleCls = !bs.isComplete ? 'text-rose-700' : 'text-slate-900';
+                const countPill = bs.isComplete
+                    ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black shrink-0">✓ ${bs.done}/${bs.total}</span>`
+                    : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black shrink-0">${bs.done}/${bs.total} · 미입력 ${bs.remaining}</span>`;
+
+                const issuePill = bs.issueCount > 0
+                    ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black shrink-0">이상 ${bs.issueCount}</span>`
+                    : '';
+                const notePill = bs.noteCount > 0
+                    ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black shrink-0">메모 ${bs.noteCount}</span>`
+                    : '';
+
+                let tableHtml = '';
+                if (isOpen) {
+                    const metaHeaders = bs.block.metaHeaders || ['사양'];
+                    const normHeaders = metaHeaders.map(h => String(h || '').replace(/\s+/g, ''));
+                    let noIdx = normHeaders.findIndex(h => h.toLowerCase() === 'no' || h.includes('번호') || h.includes('순번'));
+                    let equipIdx = normHeaders.findIndex(h => h.includes('기기명') || h.includes('설비명'));
+                    let itemIdx = normHeaders.findIndex(h => h.includes('점검항목') || h.includes('항목'));
+                    let stdIdx = normHeaders.findIndex(h => h.includes('기준'));
+
+                    const rowsHtml = visibleRows.map((r, rIdx) => {
+                        const metaArr = r.item.meta && r.item.meta.length > 0 ? r.item.meta : [r.item.label];
+                        const noTxt = noIdx >= 0 ? (metaArr[noIdx] || '') : (metaArr.length >= 4 ? metaArr[0] : (rIdx + 1));
+                        const eqTxt = equipIdx >= 0 ? (metaArr[equipIdx] || '') : (metaArr.length >= 4 ? metaArr[1] : metaArr[0]);
+                        const itTxt = itemIdx >= 0 ? (metaArr[itemIdx] || '') : (metaArr.length >= 4 ? metaArr[2] : (metaArr[1] || ''));
+                        const stTxt = stdIdx >= 0 ? (metaArr[stdIdx] || '') : (metaArr.length >= 4 ? metaArr[3] : '');
+
+                        const rowBg = r.isIssue
+                            ? 'bg-rose-50/80'
+                            : (r.hasNote ? 'bg-amber-50/45' : (!r.hasVal ? 'bg-slate-50/70' : (rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/35')));
+
+                        const valBadge = !r.hasVal
+                            ? `<span class="inline-block px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-500 text-[11px] font-bold">미입력</span>`
+                            : (r.isIssue
+                                ? `<span class="inline-block px-2.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 text-xs font-black">${escapeHtml(r.value)}</span>`
+                                : (r.isNormal
+                                    ? `<span class="inline-block px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black">${escapeHtml(r.value)}</span>`
+                                    : `<span class="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200 text-xs font-extrabold">${escapeHtml(r.value)}</span>`));
+
+                        return `
+                            <tr class="border-t border-slate-100 ${rowBg}">
+                                <td class="px-2.5 py-2 text-center text-[11px] font-bold text-slate-400 w-10">${escapeHtml(noTxt)}</td>
+                                <td class="px-2.5 py-2 text-xs font-extrabold text-slate-800">
+                                    <div>${escapeHtml(eqTxt)}</div>
+                                    <div class="sm:hidden text-[11px] font-medium text-slate-500 mt-0.5">${escapeHtml(itTxt)}${stTxt ? ` · ${escapeHtml(stTxt)}` : ''}</div>
+                                </td>
+                                <td class="hidden sm:table-cell px-2.5 py-2 text-xs font-medium text-slate-700">${escapeHtml(itTxt)}</td>
+                                <td class="hidden md:table-cell px-2.5 py-2 text-[11px] font-medium text-slate-500">${escapeHtml(stTxt)}</td>
+                                <td class="px-2.5 py-2 text-center whitespace-nowrap">${valBadge}</td>
+                                <td class="px-2.5 py-2 text-xs ${r.hasNote ? 'font-extrabold text-amber-900' : 'text-slate-300'}">${r.hasNote ? escapeHtml(r.note) : '-'}</td>
+                            </tr>`;
+                    }).join('');
+
+                    tableHtml = `
+                        <div class="border-t border-slate-200 overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-100 text-[11px] font-extrabold text-slate-600">
+                                        <th class="px-2.5 py-2 text-center w-10">No</th>
+                                        <th class="px-2.5 py-2">기기명</th>
+                                        <th class="hidden sm:table-cell px-2.5 py-2">점검항목</th>
+                                        <th class="hidden md:table-cell px-2.5 py-2">기준값</th>
+                                        <th class="px-2.5 py-2 text-center">점검값</th>
+                                        <th class="px-2.5 py-2">점검내용</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${rowsHtml}</tbody>
+                            </table>
+                        </div>`;
+                }
+
+                return `
+                    <div class="bg-white rounded-2xl border ${borderCls} shadow-sm overflow-hidden">
+                        <button type="button" onclick="toggleBlockExpand('${escapeHtml(bs.block.id)}')"
+                            class="w-full px-3.5 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-slate-50/70 transition-colors">
+                            <div class="flex items-center gap-2 min-w-0 flex-1">
+                                <span class="w-6 h-6 rounded-lg ${bs.isComplete ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'} text-[11px] font-black flex items-center justify-center shrink-0">
+                                    ${bs.idx + 1}
+                                </span>
+                                <div class="min-w-0">
+                                    <h3 class="text-xs md:text-sm font-black truncate ${titleCls}">${escapeHtml(bs.block.title)}</h3>
+                                    <p class="text-[10px] font-semibold text-slate-400 mt-0.5">저장 일시: ${escapeHtml(bs.savedDateLabel)}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                ${issuePill}
+                                ${notePill}
+                                ${countPill}
+                                <i data-lucide="${isOpen ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-slate-400 ml-0.5"></i>
+                            </div>
+                        </button>
+                        ${tableHtml}
+                    </div>`;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function renderConfirmCard() {
+            const snap = getActiveSnapshot();
+            const periodBadge = document.getElementById('period-badge');
+            const periodBadgeTop = document.getElementById('period-badge-top');
+            if (periodBadge) periodBadge.textContent = snap.fullDisplay;
+            if (periodBadgeTop) periodBadgeTop.textContent = snap.fullDisplay;
+
+            const matchingLogs = getConfirmationsForSnapshot(snap);
+            const inlineEl = document.getElementById('confirmed-reviewers-inline');
+            const submitText = document.getElementById('confirm-submit-text');
+
+            // 검토자 이름 중복 제거 (확인 순서대로 이름만 간결하게 표시: ✓ 김동용  ✓ 김영수  ✓ 박주한)
+            const seenNames = new Set();
+            const uniqueReviewers = [];
+            matchingLogs.slice().reverse().forEach(l => {
+                const nm = String(l.reviewerName || '').trim();
+                if (!nm || seenNames.has(nm)) return;
+                seenNames.add(nm);
+                uniqueReviewers.push({ name: nm, confirmedAt: l.confirmedAt, comment: l.comment });
+            });
+
+            window._currentConfirmedReviewers = uniqueReviewers;
+
+            if (inlineEl) {
+                if (uniqueReviewers.length > 0) {
+                    inlineEl.innerHTML = uniqueReviewers.map((r, idx) => `
+                        <button type="button" onclick="showReviewerDetailToast(${idx})"
+                            class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-800 text-[11px] font-black transition-colors">
+                            ✓ ${escapeHtml(r.name)}
+                        </button>`).join('');
+                } else {
+                    inlineEl.innerHTML = `<span class="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-400 text-[11px] font-bold">미확인</span>`;
+                }
+            }
+
+            if (submitText) {
+                submitText.textContent = uniqueReviewers.length > 0 ? '추가 확인 완료' : '관리자 확인 완료';
+            }
+        }
+
+        function showReviewerDetailToast(idx) {
+            const list = window._currentConfirmedReviewers || [];
+            const r = list[idx];
+            if (!r) return;
+            const detail = `✓ ${r.name} · 확인시각 ${r.confirmedAt || '-'}${r.comment ? ` · 의견: ${r.comment}` : ''}`;
+            showToast(detail, 3500);
+        }
+
+        function renderReviewLogs() {
+            // 상단 1줄 관리자 확인 바에 이름만 표시하므로 별도 하단 이력 목록은 생략
+        }
+
+        async function submitManagerConfirm(ev) {
+            ev.preventDefault();
+            if (isSubmittingConfirm) return;
+            if (!sheetData.activeSheet) {
+                showToast('먼저 점검 시트 데이터를 불러와 주세요.');
+                return;
+            }
+
+            const nameInput = document.getElementById('reviewer-name-input');
+            const commentInput = document.getElementById('reviewer-comment-input');
+            const submitBtn = document.getElementById('confirm-submit-btn');
+            const submitText = document.getElementById('confirm-submit-text');
+            const errBox = document.getElementById('confirm-error-box');
+            if (errBox) {
+                errBox.classList.add('hidden');
+                errBox.textContent = '';
+            }
+
+            const reviewerName = (nameInput.value || '').trim();
+            const comment = (commentInput.value || '').trim();
+            if (!reviewerName) {
+                showToast('확인자 이름을 입력해 주세요.');
+                nameInput.focus();
+                return;
+            }
+
+            const summary = computeSummaryStats();
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const snap = getActiveSnapshot();
+
+            isSubmittingConfirm = true;
+            submitBtn.disabled = true;
+            const prevText = submitText ? submitText.textContent : '관리자 확인 완료';
+            if (submitText) submitText.textContent = '시트에 기록 중...';
+
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+            let succeeded = false;
+
+            try {
+                const res = await fetch(GAS_WEB_APP_URL, {
+                    method: 'POST',
+                    redirect: 'follow',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'submitReviewConfirm',
+                        sheetName: sheetData.activeSheet,
+                        partLabel: activePart.label,
+                        cycleLabel: snap.cycleLabel,
+                        reviewerName: reviewerName,
+                        progressText: `${summary.pct}%`,
+                        doneTotalText: `${summary.doneItems}/${summary.totalItems}`,
+                        issueCount: summary.issueItems,
+                        noteCount: summary.noteItems,
+                        comment: comment,
+                        periodKey: snap.periodKey
+                    }),
+                    signal: controller ? controller.signal : undefined
+                });
+                const text = await res.text();
+                let data = null;
+                try { data = JSON.parse(text); } catch {}
+                if (!data || data.success === false) {
+                    let errMsg = (data && data.error) || '';
+                    if (!errMsg) {
+                        errMsg = text && text.includes('<!DOCTYPE')
+                            ? '예방점검 WebApp.gs 배포/권한 응답 오류 (배포 관리 → 새 버전 재배포 확인)'
+                            : `서버 응답 오류 (HTTP ${res.status})`;
+                    } else if (errMsg.includes('dateLabel')) {
+                        errMsg = '예방점검 WebApp.gs를 [배포 관리 → 새 버전]으로 먼저 배포해 주세요.';
+                    }
+                    throw new Error(errMsg);
+                }
+
+                if (Array.isArray(data.logs)) {
+                    reviewLogs = data.logs;
+                } else if (data.record) {
+                    reviewLogs = [data.record, ...reviewLogs];
+                }
+                succeeded = true;
+                nameInput.value = '';
+                commentInput.value = '';
+                renderArchiveBrowser();
+                renderConfirmCard();
+                renderReviewLogs();
+                showToast(`✅ [${snap.fullDisplay}] ${reviewerName}님 확인 완료 기록됨!`, 4000);
+            } catch (err) {
+                console.error(err);
+                const msg = err && err.name === 'AbortError'
+                    ? '응답 시간 초과(20초) — 잠시 후 다시 눌러주세요.'
+                    : (err && err.message ? err.message : '통신 오류가 발생했습니다.');
+                if (errBox) {
+                    errBox.textContent = `⚠️ 기록 실패: ${msg}`;
+                    errBox.classList.remove('hidden');
+                }
+                showToast(`⚠️ 기록 실패: ${msg}`, 5000);
+            } finally {
+                if (timer) clearTimeout(timer);
+                isSubmittingConfirm = false;
+                submitBtn.disabled = false;
+                if (!succeeded && submitText) {
+                    submitText.textContent = prevText;
+                }
+            }
+        }
+
+        let toastTimer = null;
+        function showToast(msg, durationMs) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'pointer-events-none');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'pointer-events-none');
+                el.classList.remove('opacity-100');
+            }, durationMs || 3200);
+        }
+
+        function resetConfirmInputs() {
+            const nameEl = document.getElementById('reviewer-name-input');
+            const cmtEl = document.getElementById('reviewer-comment-input');
+            if (nameEl) nameEl.value = '';
+            if (cmtEl) cmtEl.value = '';
+            try { localStorage.removeItem(REVIEWER_NAME_KEY); } catch {}
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            resetConfirmInputs();
+            lucide.createIcons();
+            loadSheetAndLogs(false, getInitialTarget());
+        });
+
+        window.addEventListener('pageshow', () => {
+            resetConfirmInputs();
+        });
+    </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="preventive"></script>
+</body>
+
+</html>

@@ -13,6 +13,7 @@
 
 const WEBAPP_SPREADSHEET_ID = '1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8';
 const OCR_QUEUE_SHEET_NAME = 'OCR_대기열';
+const REVIEW_LOG_SHEET_NAME = '검토확인_이력';
 const OCR_CHUNK_SIZE = 45000;
 
 function doGet(e) {
@@ -21,10 +22,14 @@ function doGet(e) {
     if (action === 'ocrQueueStatus') {
       return handleGetOcrQueueStatus();
     }
+    if (action === 'getReviewLogs') {
+      return handleGetReviewLogs(e && e.parameter ? e.parameter.sheet : '');
+    }
 
     const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const sheets = ss.getSheets().filter(function (s) {
-      return !s.isSheetHidden() && s.getName() !== '점검이력_DB' && s.getName() !== OCR_QUEUE_SHEET_NAME;
+      const name = s.getName();
+      return !s.isSheetHidden() && name !== '점검이력_DB' && name !== OCR_QUEUE_SHEET_NAME && name !== REVIEW_LOG_SHEET_NAME;
     });
 
     if (sheets.length === 0) {
@@ -85,6 +90,11 @@ function doPost(e) {
     // [신규] 브러쉬 교체 입력 시 3/4호기 발전기 주간점검 5번 항목 '점검내용(F열)' 자동 기입
     if (payload && payload.action === 'syncBrushReplacement') {
       return handleSyncBrushReplacement(payload);
+    }
+
+    // [신규] 관리자 종합 검토 확인 완료 기록 (검토확인_이력 시트)
+    if (payload && payload.action === 'submitReviewConfirm') {
+      return handleSubmitReviewConfirm(payload);
     }
 
     const lock = LockService.getScriptLock();
@@ -1334,7 +1344,8 @@ function handleSyncBrushReplacement(payload) {
   try {
     const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const sheets = ss.getSheets().filter(function (s) {
-      return !s.isSheetHidden() && s.getName() !== '점검이력_DB' && s.getName() !== OCR_QUEUE_SHEET_NAME;
+      const name = s.getName();
+      return !s.isSheetHidden() && name !== '점검이력_DB' && name !== OCR_QUEUE_SHEET_NAME && name !== REVIEW_LOG_SHEET_NAME;
     });
 
     // 1. 주간 시트 후보 정렬 (터빈전기+주간 최우선 -> 터빈+주간 -> 발전기+주간 -> 기타 주간)
@@ -1499,6 +1510,149 @@ function handleSyncBrushReplacement(payload) {
       error: err.toString(),
       stack: err.stack || ''
     });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * =========================================================================
+ * [신규] 관리자 종합 검토 확인 기록 (검토확인_이력 시트)
+ * =========================================================================
+ */
+function getOrCreateReviewLogSheet_(ss) {
+  let sheet = ss.getSheetByName(REVIEW_LOG_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(REVIEW_LOG_SHEET_NAME);
+    const headers = [
+      '확인일시', '시트명', '파트', '주기', '확인자',
+      '진행률', '완료/전체', '이상건수', '메모건수', '검토의견', '기간키'
+    ];
+    sheet.getRange(1, 1, 1, headers.length)
+      .setValues([headers])
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readReviewLogs_(ss, filterSheetName) {
+  const sheet = ss.getSheetByName(REVIEW_LOG_SHEET_NAME);
+  if (!sheet) return [];
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  const vals = sheet.getRange(2, 1, lastRow - 1, 11).getDisplayValues();
+  const filterNorm = String(filterSheetName || '').trim();
+  const logs = [];
+
+  for (let i = vals.length - 1; i >= 0; i--) {
+    const r = vals[i];
+    const rowSheet = String(r[1] || '').trim();
+    if (!r[0] && !rowSheet) continue;
+    if (filterNorm && rowSheet !== filterNorm) continue;
+    logs.push({
+      confirmedAt: String(r[0] || '').trim(),
+      sheetName: rowSheet,
+      partLabel: String(r[2] || '').trim(),
+      cycleLabel: String(r[3] || '').trim(),
+      reviewerName: String(r[4] || '').trim(),
+      progressText: String(r[5] || '').trim(),
+      doneTotalText: String(r[6] || '').trim(),
+      issueCount: Number(r[7] || 0) || 0,
+      noteCount: Number(r[8] || 0) || 0,
+      comment: String(r[9] || '').trim(),
+      periodKey: String(r[10] || '').trim()
+    });
+    if (logs.length >= 300) break;
+  }
+  return logs;
+}
+
+function handleGetReviewLogs(sheetName) {
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const logs = readReviewLogs_(ss, sheetName);
+    return jsonResponse({
+      success: true,
+      sheetName: String(sheetName || '').trim(),
+      logs: logs
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, error: err.toString() });
+  }
+}
+
+function handleSubmitReviewConfirm(payload) {
+  const sheetName = String((payload && payload.sheetName) || '').trim();
+  const reviewerName = String((payload && payload.reviewerName) || '').trim();
+  if (!sheetName) {
+    return jsonResponse({ success: false, error: '검토 대상 시트명이 비어 있습니다.' });
+  }
+  if (!reviewerName) {
+    return jsonResponse({ success: false, error: '확인자 이름을 입력해 주세요.' });
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.' });
+  }
+
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const logSheet = getOrCreateReviewLogSheet_(ss);
+    const nowText = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
+    const partLabel = String((payload && payload.partLabel) || '').trim();
+    const cycleLabel = String((payload && payload.cycleLabel) || '').trim();
+    const progressText = String((payload && payload.progressText) || '').trim();
+    const doneTotalText = String((payload && payload.doneTotalText) || '').trim();
+    const issueCount = Number((payload && payload.issueCount) || 0) || 0;
+    const noteCount = Number((payload && payload.noteCount) || 0) || 0;
+    const comment = String((payload && payload.comment) || '').trim();
+    const periodKey = String((payload && payload.periodKey) || '').trim();
+
+    const rowData = [
+      nowText,
+      sheetName,
+      partLabel,
+      cycleLabel,
+      reviewerName,
+      progressText,
+      doneTotalText,
+      issueCount,
+      noteCount,
+      comment,
+      periodKey
+    ];
+    const nextRow = logSheet.getLastRow() + 1;
+    const targetRange = logSheet.getRange(nextRow, 1, 1, rowData.length);
+    targetRange.setNumberFormat('@');
+    targetRange.setValues([rowData]);
+    SpreadsheetApp.flush();
+
+    const logs = readReviewLogs_(ss, sheetName);
+    return jsonResponse({
+      success: true,
+      record: {
+        confirmedAt: nowText,
+        sheetName: sheetName,
+        partLabel: partLabel,
+        cycleLabel: cycleLabel,
+        reviewerName: reviewerName,
+        progressText: progressText,
+        doneTotalText: doneTotalText,
+        issueCount: issueCount,
+        noteCount: noteCount,
+        comment: comment,
+        periodKey: periodKey
+      },
+      logs: logs
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, error: err.toString() });
   } finally {
     lock.releaseLock();
   }

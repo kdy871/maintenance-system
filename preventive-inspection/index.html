@@ -155,34 +155,75 @@
                 </div>
             </div>
 
-            <!-- 2단계: 선택된 파트의 예방점검 주기 (주간 / 월간 / 분기) -->
+            <!-- 2단계: 선택된 파트의 예방점검 주기 (주간 / 월간 / 분기) + 우측 종합 검토(관리자 확인) -->
             <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 shrink-0">
                     <span class="w-1.5 h-4 rounded-full bg-blue-600"></span>
                     <span class="text-xs font-extrabold text-slate-700" id="cycle-bar-title">예방점검 주기 선택</span>
                 </div>
-                <div id="cycle-buttons-bar" class="flex flex-wrap items-center gap-1.5">
-                    <!-- Dynamic Weekly / Monthly / Quarterly Buttons -->
+                <div class="flex items-center justify-between sm:justify-end gap-2 flex-1 min-w-0">
+                    <div id="cycle-buttons-bar" class="flex flex-wrap items-center gap-1.5">
+                        <!-- Dynamic Weekly / Monthly / Quarterly Buttons -->
+                    </div>
+                    <a id="review-page-link" href="./review.html"
+                        class="px-3 py-1.5 rounded-lg text-xs md:text-sm font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                        title="선택한 파트의 예방점검 종합 검토 및 관리자 확인">
+                        <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i>
+                        <span>종합 검토</span>
+                    </a>
                 </div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pt-1">
-                <!-- 예방점검 블록 선택 (시트 내 A1:D1, A46:D46 등) -->
-                <div class="md:col-span-6">
-                    <label class="block text-[10px] font-bold text-slate-400 mb-1.5">세부 블록 이동</label>
-                    <select id="section-select" onchange="handleSectionChange()"
-                        class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-bold text-slate-800 focus:outline-none focus:border-blue-500">
-                    </select>
+                <!-- 예방점검 블록 선택 + 이번 주 표시/제외 체크박스 드롭다운 -->
+                <div class="md:col-span-6 relative" id="section-dropdown-wrap">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label class="block text-[10px] font-bold text-slate-500">세부 블록 이동 · 이번 주 표시 관리</label>
+                        <span class="text-[10px] font-semibold text-slate-400">체크 해제 시 화면·진행률 제외</span>
+                    </div>
+                    <button type="button" id="section-dropdown-btn" onclick="toggleBlockDropdown(event)"
+                        aria-haspopup="listbox" aria-expanded="false"
+                        class="w-full px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-xs md:text-sm font-bold text-slate-800 focus:outline-none focus:border-blue-500 flex items-center justify-between gap-2 transition-colors">
+                        <span id="section-trigger-text" class="truncate text-left">블록 불러오는 중...</span>
+                        <span class="flex items-center gap-1.5 shrink-0">
+                            <span id="section-trigger-badges" class="flex items-center gap-1"></span>
+                            <i data-lucide="chevron-down" id="section-dropdown-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                        </span>
+                    </button>
+
+                    <!-- 커스텀 블록 체크박스 패널 -->
+                    <div id="section-dropdown-panel"
+                        class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+                        <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <button type="button" id="dropdown-show-all-btn" onclick="selectAllCheckedSections()"
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white hover:bg-blue-700 transition-colors">
+                                체크된 전체 보기
+                            </button>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="checkAllSections(true)"
+                                    class="px-2 py-1 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors">
+                                    전체 체크
+                                </button>
+                                <button type="button" onclick="checkAllSections(false)"
+                                    class="px-2 py-1 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-500 hover:bg-slate-100 transition-colors">
+                                    전체 해제
+                                </button>
+                            </div>
+                        </div>
+                        <div id="section-dropdown-list" class="max-h-[56vh] overflow-y-auto divide-y divide-slate-100">
+                            <!-- Dynamic Block Checkboxes & Red Incomplete Status -->
+                        </div>
+                    </div>
                 </div>
 
                 <!-- 현재 날짜·시간 고정 표시 + 진행률 -->
                 <div class="md:col-span-6 flex flex-col justify-center">
-                    <div class="flex items-center justify-between text-[11px] font-bold mb-1">
-                        <span class="text-slate-500 flex items-center gap-1">
-                            <i data-lucide="clock" class="w-3 h-3 text-blue-600"></i>
-                            <span id="live-clock-badge">현재 시각 불러오는 중...</span>
+                    <div class="flex items-center justify-between text-[11px] font-bold mb-1 gap-2">
+                        <span class="text-slate-500 flex items-center gap-1 min-w-0 truncate">
+                            <i data-lucide="clock" class="w-3 h-3 text-blue-600 shrink-0"></i>
+                            <span id="live-clock-badge" class="truncate">현재 시각 불러오는 중...</span>
                         </span>
-                        <span id="progress-text" class="text-blue-700">0 / 0 (0%)</span>
+                        <span id="progress-text" class="text-blue-700 shrink-0">0 / 0 (0%)</span>
                     </div>
                     <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
                         <div id="progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
@@ -308,6 +349,9 @@
         };
         let activePartId = 'turbine';
         let activeSectionTitle = 'ALL';
+        let cachedSectionTitles = [];
+        let hiddenSectionTitles = new Set();
+        let isBlockDropdownOpen = false;
         let statusFilter = 'all';
         const VALUE_INPUTMODE_KEY = 'prev_insp_val_inputmode_v1';
         let valueInputMode = 'decimal'; // 'decimal' (스마트폰 숫자패드) | 'text' (한글·문자 키보드)
@@ -792,26 +836,286 @@
             // 1. 5개 파트 버튼 & 주간/월간/분기 주기 버튼 렌더링
             renderPartAndCycleButtons();
 
-            // 2. 세부 블록 선택기 (시트 내부 A1:D1, A46:D46 등)
-            const sectionSelect = document.getElementById('section-select');
+            // 2. 세부 블록 목록 구성 + 이번 주 제외(체크 해제) 상태 복원
             const sectionTitles = [];
             sheetData.items.forEach(item => {
                 const st = item.sectionTitle || item.blockTitle;
                 if (st && !sectionTitles.includes(st)) sectionTitles.push(st);
             });
-            if (activeSectionTitle !== 'ALL' && !sectionTitles.includes(activeSectionTitle)) {
+            cachedSectionTitles = sectionTitles;
+            loadHiddenSectionsForSheet(sheetData.activeSheet);
+
+            if (activeSectionTitle !== 'ALL' && (!sectionTitles.includes(activeSectionTitle) || hiddenSectionTitles.has(activeSectionTitle))) {
                 activeSectionTitle = 'ALL';
             }
-            let secHtml = `<option value="ALL" ${activeSectionTitle === 'ALL' ? 'selected' : ''}>전체 (${sectionTitles.length}개 블록)</option>`;
-            sectionTitles.forEach((title, idx) => {
-                const cnt = sheetData.items.filter(i => (i.sectionTitle || i.blockTitle) === title).length;
-                secHtml += `<option value="${escapeAttr(title)}" ${activeSectionTitle === title ? 'selected' : ''}>${idx + 1}. ${escapeHtml(title)} (${cnt})</option>`;
-            });
-            sectionSelect.innerHTML = secHtml;
 
             hydrateWorkingValues();
             renderSheetTable();
         }
+
+        function getHiddenSectionsStorageKey(sheetName) {
+            return `prev_insp_hidden_blocks_v1::${SPREADSHEET_ID}::${sheetName || sheetData.activeSheet || ''}`;
+        }
+
+        function loadHiddenSectionsForSheet(sheetName) {
+            hiddenSectionTitles = new Set();
+            try {
+                const raw = localStorage.getItem(getHiddenSectionsStorageKey(sheetName));
+                if (!raw) return;
+                const arr = JSON.parse(raw);
+                if (Array.isArray(arr)) {
+                    arr.forEach(t => {
+                        if (typeof t === 'string' && t) hiddenSectionTitles.add(t);
+                    });
+                }
+            } catch {}
+        }
+
+        function saveHiddenSectionsForSheet() {
+            try {
+                const key = getHiddenSectionsStorageKey(sheetData.activeSheet);
+                if (hiddenSectionTitles.size === 0) {
+                    localStorage.removeItem(key);
+                } else {
+                    localStorage.setItem(key, JSON.stringify(Array.from(hiddenSectionTitles)));
+                }
+            } catch {}
+        }
+
+        function getSectionStatsList() {
+            return cachedSectionTitles.map((title, idx) => {
+                const items = sheetData.items.filter(i => (i.sectionTitle || i.blockTitle) === title);
+                let done = 0;
+                let issueCount = 0;
+                items.forEach(it => {
+                    const v = ((workingValues[it.key] && workingValues[it.key].value) || '').trim();
+                    if (v !== '') {
+                        done++;
+                        if (isIssueValue(v)) issueCount++;
+                    }
+                });
+                const total = items.length;
+                const remaining = Math.max(0, total - done);
+                const isHidden = hiddenSectionTitles.has(title);
+                return {
+                    idx,
+                    title,
+                    total,
+                    done,
+                    remaining,
+                    issueCount,
+                    isHidden,
+                    isComplete: total > 0 && remaining === 0
+                };
+            });
+        }
+
+        function toggleBlockDropdown(ev) {
+            if (ev) ev.stopPropagation();
+            isBlockDropdownOpen = !isBlockDropdownOpen;
+            const panel = document.getElementById('section-dropdown-panel');
+            const btn = document.getElementById('section-dropdown-btn');
+            const chevron = document.getElementById('section-dropdown-chevron');
+            if (panel) panel.classList.toggle('hidden', !isBlockDropdownOpen);
+            if (btn) btn.setAttribute('aria-expanded', isBlockDropdownOpen ? 'true' : 'false');
+            if (chevron) chevron.style.transform = isBlockDropdownOpen ? 'rotate(180deg)' : '';
+            if (isBlockDropdownOpen) {
+                renderBlockSelectorUI();
+            }
+        }
+
+        function closeBlockDropdown() {
+            if (!isBlockDropdownOpen) return;
+            isBlockDropdownOpen = false;
+            const panel = document.getElementById('section-dropdown-panel');
+            const btn = document.getElementById('section-dropdown-btn');
+            const chevron = document.getElementById('section-dropdown-chevron');
+            if (panel) panel.classList.add('hidden');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+            if (chevron) chevron.style.transform = '';
+        }
+
+        function toggleSectionVisibilityByIndex(idx, ev) {
+            if (ev) ev.stopPropagation();
+            const title = cachedSectionTitles[idx];
+            if (!title) return;
+
+            if (hiddenSectionTitles.has(title)) {
+                hiddenSectionTitles.delete(title);
+            } else {
+                hiddenSectionTitles.add(title);
+                if (activeSectionTitle === title) {
+                    activeSectionTitle = 'ALL';
+                }
+            }
+            saveHiddenSectionsForSheet();
+            renderSheetTable();
+            updateProgressUI();
+        }
+
+        function focusSectionByIndex(idx) {
+            const title = cachedSectionTitles[idx];
+            if (!title) return;
+            let reEnabled = false;
+            if (hiddenSectionTitles.has(title)) {
+                hiddenSectionTitles.delete(title);
+                saveHiddenSectionsForSheet();
+                reEnabled = true;
+            }
+            activeSectionTitle = title;
+            closeBlockDropdown();
+            renderSheetTable();
+            updateProgressUI();
+            if (reEnabled) {
+                showToast(`제외되어 있던 [${title}] 블록을 다시 표시했습니다.`);
+            }
+        }
+
+        function selectAllCheckedSections() {
+            activeSectionTitle = 'ALL';
+            closeBlockDropdown();
+            renderSheetTable();
+            updateProgressUI();
+        }
+
+        function checkAllSections(shouldCheck) {
+            if (shouldCheck) {
+                hiddenSectionTitles.clear();
+            } else {
+                hiddenSectionTitles = new Set(cachedSectionTitles);
+                activeSectionTitle = 'ALL';
+            }
+            saveHiddenSectionsForSheet();
+            renderSheetTable();
+            updateProgressUI();
+            showToast(shouldCheck ? '모든 블록을 표시·진행률에 포함했습니다.' : '모든 블록을 체크 해제했습니다. 점검할 블록만 체크해 주세요.');
+        }
+
+        function renderBlockSelectorUI() {
+            const stats = getSectionStatsList();
+            const totalBlocks = stats.length;
+            const visibleStats = stats.filter(s => !s.isHidden);
+            const hiddenCount = totalBlocks - visibleStats.length;
+            const incompleteVisible = visibleStats.filter(s => !s.isComplete);
+
+            // 1. 드롭다운 트리거 버튼 문구 + 상태 배지
+            const triggerTextEl = document.getElementById('section-trigger-text');
+            const triggerBadgesEl = document.getElementById('section-trigger-badges');
+            const triggerBtnEl = document.getElementById('section-dropdown-btn');
+
+            if (triggerTextEl) {
+                if (totalBlocks === 0) {
+                    triggerTextEl.textContent = '블록 없음';
+                } else if (activeSectionTitle === 'ALL') {
+                    triggerTextEl.textContent = hiddenCount > 0
+                        ? `선택된 ${visibleStats.length} / ${totalBlocks}개 블록`
+                        : `전체 (${totalBlocks}개 블록)`;
+                } else {
+                    const curStat = stats.find(s => s.title === activeSectionTitle);
+                    triggerTextEl.textContent = curStat
+                        ? `${curStat.idx + 1}. ${curStat.title}`
+                        : activeSectionTitle;
+                }
+            }
+
+            if (triggerBadgesEl) {
+                const badges = [];
+                if (activeSectionTitle === 'ALL') {
+                    if (visibleStats.length === 0 && totalBlocks > 0) {
+                        badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-600 text-[10px] font-extrabold">모두 제외됨</span>`);
+                    } else if (incompleteVisible.length > 0) {
+                        badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black">미완료 ${incompleteVisible.length}</span>`);
+                    } else if (visibleStats.length > 0) {
+                        badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black">✓ 완료</span>`);
+                    }
+                    if (hiddenCount > 0) {
+                        badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-600 text-[10px] font-bold">제외 ${hiddenCount}</span>`);
+                    }
+                } else {
+                    const curStat = stats.find(s => s.title === activeSectionTitle);
+                    if (curStat) {
+                        if (curStat.isComplete) {
+                            badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black">✓ ${curStat.done}/${curStat.total}</span>`);
+                        } else {
+                            badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black">${curStat.done}/${curStat.total}</span>`);
+                        }
+                    }
+                }
+                triggerBadgesEl.innerHTML = badges.join('');
+            }
+
+            if (triggerBtnEl) {
+                const hasRedAlert = (activeSectionTitle === 'ALL' && incompleteVisible.length > 0)
+                    || (activeSectionTitle !== 'ALL' && stats.some(s => s.title === activeSectionTitle && !s.isComplete));
+                triggerBtnEl.classList.toggle('border-rose-300', hasRedAlert);
+                triggerBtnEl.classList.toggle('bg-rose-50/40', hasRedAlert);
+                triggerBtnEl.classList.toggle('border-slate-200', !hasRedAlert);
+                triggerBtnEl.classList.toggle('bg-slate-50', !hasRedAlert);
+            }
+
+            // 2. 드롭다운 내부 목록 (체크박스 + 빨간 미완료 표시)
+            const showAllBtn = document.getElementById('dropdown-show-all-btn');
+            if (showAllBtn) {
+                showAllBtn.textContent = hiddenCount > 0
+                    ? `체크된 전체 보기 (${visibleStats.length}/${totalBlocks})`
+                    : `전체 보기 (${totalBlocks})`;
+                showAllBtn.className = activeSectionTitle === 'ALL'
+                    ? 'px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white shadow-sm transition-colors'
+                    : 'px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 transition-colors';
+            }
+
+            const listEl = document.getElementById('section-dropdown-list');
+            if (listEl) {
+                if (stats.length === 0) {
+                    listEl.innerHTML = `<div class="p-4 text-center text-xs font-bold text-slate-400">표시할 블록이 없습니다.</div>`;
+                } else {
+                    listEl.innerHTML = stats.map(s => {
+                        const isFocused = activeSectionTitle === s.title;
+                        const rowBg = isFocused
+                            ? 'bg-blue-50/90'
+                            : (s.isHidden ? 'bg-slate-50/70' : (!s.isComplete ? 'bg-rose-50/35 hover:bg-rose-50/70' : 'bg-white hover:bg-slate-50'));
+                        const titleCls = s.isHidden
+                            ? 'text-slate-400 line-through font-semibold'
+                            : (!s.isComplete ? 'text-rose-600 font-black' : 'text-slate-800 font-bold');
+                        const statusPill = s.isHidden
+                            ? `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-500 text-[10px] font-bold shrink-0">제외됨</span>`
+                            : (s.isComplete
+                                ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black shrink-0">✓ ${s.done}/${s.total}</span>`
+                                : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black shrink-0">${s.done}/${s.total} · 미입력 ${s.remaining}</span>`);
+
+                        return `
+                            <div class="flex items-center gap-2 px-3 py-2.5 transition-colors ${rowBg}">
+                                <label class="flex items-center justify-center p-1 -m-1 cursor-pointer shrink-0" onclick="event.stopPropagation()" title="${s.isHidden ? '체크하여 이번 주 점검에 포함' : '체크 해제하여 이번 주 점검에서 제외'}">
+                                    <input type="checkbox" ${s.isHidden ? '' : 'checked'}
+                                        onchange="toggleSectionVisibilityByIndex(${s.idx}, event)"
+                                        class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer accent-blue-600">
+                                </label>
+                                <button type="button" onclick="focusSectionByIndex(${s.idx})"
+                                    class="flex-1 min-w-0 flex items-center justify-between gap-2 text-left py-0.5">
+                                    <span class="text-xs md:text-sm truncate ${titleCls}">
+                                        ${!s.isHidden && !s.isComplete ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 mr-1 align-middle"></span>' : ''}${s.idx + 1}. ${escapeHtml(s.title)}
+                                    </span>
+                                    ${statusPill}
+                                </button>
+                            </div>`;
+                    }).join('');
+                }
+            }
+        }
+
+        document.addEventListener('click', (e) => {
+            if (!isBlockDropdownOpen) return;
+            const wrap = document.getElementById('section-dropdown-wrap');
+            if (wrap && !wrap.contains(e.target)) {
+                closeBlockDropdown();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && isBlockDropdownOpen) {
+                closeBlockDropdown();
+            }
+        });
 
         function normalizeSheetName(name) {
             return String(name || '').replace(/\s+/g, '').toLowerCase();
@@ -902,6 +1206,15 @@
             });
 
             cycleBar.innerHTML = cycleHtml;
+
+            const reviewLink = document.getElementById('review-page-link');
+            if (reviewLink) {
+                const params = new URLSearchParams();
+                params.set('part', activePart.id);
+                if (sheetData.activeSheet) params.set('sheet', sheetData.activeSheet);
+                reviewLink.href = `./review.html?${params.toString()}`;
+            }
+
             lucide.createIcons();
         }
 
@@ -945,6 +1258,7 @@
             renderPartAndCycleButtons();
 
             if (targetSheet && targetSheet !== sheetData.activeSheet) {
+                closeBlockDropdown();
                 activeSectionTitle = 'ALL';
                 writeLastSheetName(targetSheet);
                 loadFromSheet(false, targetSheet);
@@ -955,6 +1269,7 @@
 
         function selectCycleSheet(sheetName) {
             if (!sheetName || sheetName === sheetData.activeSheet) return;
+            closeBlockDropdown();
             activeSectionTitle = 'ALL';
             writeLastSheetName(sheetName);
             loadFromSheet(false, sheetName);
@@ -1030,12 +1345,6 @@
             updateProgressUI();
         }
 
-        function handleSectionChange() {
-            activeSectionTitle = document.getElementById('section-select').value;
-            renderSheetTable();
-            updateProgressUI();
-        }
-
         function setStatusFilter(filter) {
             statusFilter = filter;
             document.querySelectorAll('.status-filter-btn').forEach(btn => {
@@ -1063,6 +1372,7 @@
             const q = (document.getElementById('search-input').value || '').trim().toLowerCase();
             return sheetData.items.filter(item => {
                 const secTitle = item.sectionTitle || item.blockTitle;
+                if (hiddenSectionTitles.has(secTitle)) return false;
                 if (activeSectionTitle !== 'ALL' && secTitle !== activeSectionTitle) return false;
 
                 const cur = workingValues[item.key] || { value: '', note: '' };
@@ -1099,10 +1409,19 @@
             }
 
             if (visibleItems.length === 0) {
-                container.innerHTML = `
-                    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400 font-bold text-sm">
-                        선택한 조건에 해당하는 항목이 없습니다.
-                    </div>`;
+                const allHidden = cachedSectionTitles.length > 0 && cachedSectionTitles.every(t => hiddenSectionTitles.has(t));
+                container.innerHTML = allHidden
+                    ? `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+                           <p class="text-slate-600 font-extrabold text-sm">모든 세부 블록이 체크 해제되어 있습니다.</p>
+                           <p class="text-slate-400 font-semibold text-xs">상단 [세부 블록 이동]에서 이번 주 점검할 블록을 체크해 주세요.</p>
+                           <button type="button" onclick="checkAllSections(true)"
+                               class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm">
+                               전체 블록 다시 체크
+                           </button>
+                       </div>`
+                    : `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400 font-bold text-sm">
+                           선택한 조건에 해당하는 항목이 없습니다.
+                       </div>`;
                 return;
             }
 
@@ -1284,8 +1603,11 @@
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
                                 ${blockStatusBadgeHtml}
-                                <span class="text-[11px] font-bold bg-white/15 px-2.5 py-0.5 rounded-full shrink-0">
-                                    ${doneBlockCount} / ${allBlockItems.length}
+                                <span id="block-counter-${escapeAttr(block.id)}"
+                                    class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 border ${doneBlockCount >= allBlockItems.length && allBlockItems.length > 0
+                                        ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                                        : 'bg-rose-500/25 text-rose-200 border-rose-400/40'}">
+                                    ${doneBlockCount >= allBlockItems.length && allBlockItems.length > 0 ? '✓ ' : ''}${doneBlockCount} / ${allBlockItems.length}
                                 </span>
                             </div>
                         </div>
@@ -1442,10 +1764,15 @@
             }
         }
 
+        function getProgressScopeItems() {
+            if (activeSectionTitle === 'ALL') {
+                return sheetData.items.filter(i => !hiddenSectionTitles.has(i.sectionTitle || i.blockTitle));
+            }
+            return sheetData.items.filter(i => (i.sectionTitle || i.blockTitle) === activeSectionTitle);
+        }
+
         function updateProgressUI() {
-            const scopeItems = activeSectionTitle === 'ALL'
-                ? sheetData.items
-                : sheetData.items.filter(i => (i.sectionTitle || i.blockTitle) === activeSectionTitle);
+            const scopeItems = getProgressScopeItems();
 
             const total = scopeItems.length;
             let done = 0;
@@ -1455,15 +1782,39 @@
             });
 
             const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-            document.getElementById('progress-text').textContent = `${done} / ${total} (${pct}%)`;
-            document.getElementById('progress-bar').style.width = `${pct}%`;
+            const isFull = total > 0 && done === total;
+            const progTextEl = document.getElementById('progress-text');
+            const progBarEl = document.getElementById('progress-bar');
+            if (progTextEl) {
+                progTextEl.textContent = `${done} / ${total} (${pct}%)`;
+                progTextEl.className = isFull ? 'text-emerald-700 font-black shrink-0' : 'text-blue-700 shrink-0';
+            }
+            if (progBarEl) {
+                progBarEl.style.width = `${pct}%`;
+                progBarEl.className = isFull
+                    ? 'h-full bg-emerald-500 rounded-full transition-all duration-300'
+                    : 'h-full bg-blue-600 rounded-full transition-all duration-300';
+            }
+
+            // 화면에 열려 있는 각 블록 헤더의 [완료/전체] 배지도 실시간 갱신
+            (sheetData.blocks || []).forEach(block => {
+                const counterEl = document.getElementById(`block-counter-${block.id}`);
+                if (!counterEl) return;
+                const allBlockItems = sheetData.items.filter(i => i.blockId === block.id);
+                const doneCnt = allBlockItems.filter(i => ((workingValues[i.key] && workingValues[i.key].value) || '').trim() !== '').length;
+                const blkDone = allBlockItems.length > 0 && doneCnt >= allBlockItems.length;
+                counterEl.textContent = `${blkDone ? '✓ ' : ''}${doneCnt} / ${allBlockItems.length}`;
+                counterEl.className = `text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 border ${blkDone
+                    ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                    : 'bg-rose-500/25 text-rose-200 border-rose-400/40'}`;
+            });
+
+            renderBlockSelectorUI();
             updateBottomBarText();
         }
 
         function updateBottomBarText() {
-            const scopeItems = activeSectionTitle === 'ALL'
-                ? sheetData.items
-                : sheetData.items.filter(i => (i.sectionTitle || i.blockTitle) === activeSectionTitle);
+            const scopeItems = getProgressScopeItems();
             const total = scopeItems.length;
             let done = 0;
             scopeItems.forEach(item => {
@@ -1476,7 +1827,7 @@
             const sumEl = document.getElementById('bottom-summary');
             const subEl = document.getElementById('bottom-sub');
             if (sumEl) {
-                sumEl.textContent = `[${sheetData.activeSheet || '-'}] ${nowText} · ${remaining > 0 ? `미입력 ${remaining}건` : '전체 입력 완료!'}`;
+                sumEl.textContent = `[${sheetData.activeSheet || '-'}] ${nowText} · ${total === 0 ? '선택된 블록 없음' : (remaining > 0 ? `미입력 ${remaining}건` : '전체 입력 완료!')}`;
             }
             if (subEl) {
                 subEl.textContent = dirtyKeys.size > 0
