@@ -568,22 +568,47 @@
     return out;
   }
 
+  function getQueueSnapshotFingerprint(snap) {
+    if (!snap) return '';
+    const jobsSig = (snap.jobs || []).map((j) => `${j.jobId}|${j.status}|${j.summary}|${j.isStuck ? 1 : 0}|${j.retryCount || 0}`).join('\n');
+    return `${snap.queueHealth}|${snap.pendingCount}|${snap.completedCount}|${snap.errorCount}|${snap.workerRunning ? 1 : 0}|${snap.stuckCount || 0}|${snap.triggerDelayed ? 1 : 0}::${jobsSig}`;
+  }
+
+  function patchOcrModalQueueBlockOnly() {
+    const modal = document.getElementById('pi-ocr-modal');
+    if (!modal || !state.open) return false;
+    const wrap = modal.querySelector('#pi-ocr-queue-block-wrap');
+    if (!wrap) return false;
+    const prevList = wrap.querySelector('#pi-ocr-queue-mini-scroll');
+    const prevScroll = prevList ? prevList.scrollTop : 0;
+    wrap.innerHTML = renderQueueStatusBlock();
+    bindQueueStatusHandlers(wrap);
+    const nextList = wrap.querySelector('#pi-ocr-queue-mini-scroll');
+    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
+    return true;
+  }
+
   async function fetchQueueStatus(silent, customCtx) {
     const ctx = customCtx || queueMonitor.ctx || state.ctx || {};
     if (!ctx.gasUrl) return null;
+    const prevSig = getQueueSnapshotFingerprint(queueMonitor.snapshot);
     if (!silent) {
       state.queueLoading = true;
       queueMonitor.loading = true;
-      if (state.open && (state.step === 'select' || state.step === 'queued')) renderModal();
+      if (state.open && (state.step === 'select' || state.step === 'queued')) {
+        if (!patchOcrModalQueueBlockOnly()) renderModal();
+      }
       if (queueMonitor.open) renderQueueMonitor();
     }
+    let nextSnap = null;
     try {
       const sep = ctx.gasUrl.includes('?') ? '&' : '?';
       const res = await fetch(`${ctx.gasUrl}${sep}action=ocrQueueStatus&t=${Date.now()}`);
       if (!res.ok) return null;
       const data = await res.json();
       if (data && data.success) {
-        return applyQueueSnapshot(data);
+        nextSnap = applyQueueSnapshot(data);
+        return nextSnap;
       }
       return null;
     } catch {
@@ -591,11 +616,20 @@
     } finally {
       state.queueLoading = false;
       queueMonitor.loading = false;
-      if (state.open && (state.step === 'select' || state.step === 'queued')) {
-        renderModal();
+      const nextSig = getQueueSnapshotFingerprint(queueMonitor.snapshot);
+      const changed = !silent || prevSig !== nextSig;
+
+      if (changed && state.open && (state.step === 'select' || state.step === 'queued')) {
+        if (!patchOcrModalQueueBlockOnly()) renderModal();
       }
       if (queueMonitor.open) {
-        renderQueueMonitor();
+        if (changed) {
+          renderQueueMonitor();
+        } else {
+          // 변동이 없으면 DOM을 절대 다시 그리지 않고 마지막 조회 시각만 제자리 갱신 (스크롤 튐·깜빡임 0%)
+          const timeEl = document.getElementById('pi-qmon-last-time');
+          if (timeEl) timeEl.textContent = queueMonitor.lastFetchedAt || '-';
+        }
         scheduleQueueMonitorPoll();
       }
     }
@@ -853,7 +887,7 @@
       ? `<div class="text-[11px] text-slate-400 font-medium py-3 text-center">처리 현황 불러오는 중...</div>`
       : jobs.length === 0
         ? `<div class="text-[11px] text-slate-400 font-medium py-2.5 text-center">아직 백그라운드 접수 내역이 없습니다.</div>`
-        : `<div class="divide-y divide-slate-100 max-h-36 overflow-y-auto">
+        : `<div id="pi-ocr-queue-mini-scroll" class="divide-y divide-slate-100 max-h-36 overflow-y-auto">
             ${jobs.map((j) => `
               <div class="py-1.5 flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
@@ -1280,7 +1314,7 @@
               </button>` : ''}
           </div>
 
-          ${renderQueueStatusBlock()}
+          <div id="pi-ocr-queue-block-wrap">${renderQueueStatusBlock()}</div>
         </div>`;
 
       modal.querySelector('#pi-ocr-close-x').addEventListener('click', tryCloseModal);
@@ -1390,7 +1424,7 @@
               </p>` : ''}
           </div>
 
-          ${renderQueueStatusBlock()}
+          <div id="pi-ocr-queue-block-wrap">${renderQueueStatusBlock()}</div>
 
           <div class="grid grid-cols-2 gap-2 pt-1">
             <button type="button" id="pi-ocr-add-more"
@@ -1893,13 +1927,17 @@
         </div>`;
 
     const finishedTotal = snap.completedCount + snap.errorCount;
+    const prevBackdrop = document.getElementById('pi-qmon-backdrop');
+    const prevBackdropScroll = prevBackdrop ? prevBackdrop.scrollTop : 0;
+    const prevListEl = document.getElementById('pi-qmon-list-scroll');
+    const prevListScroll = prevListEl ? prevListEl.scrollTop : 0;
 
     modal.innerHTML = `
       <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-sm md:text-base font-black truncate">📋 백그라운드 처리 현황</h3>
           <p class="text-[11px] text-slate-300 font-medium truncate mt-0.5">
-            ${snap.pendingCount > 0 ? '5초마다 자동 갱신 · ' : ''}마지막 조회 ${escapeHtml(queueMonitor.lastFetchedAt || '-')} · 최근 ${snap.totalCount}건
+            ${snap.pendingCount > 0 ? '자동 갱신 · ' : ''}마지막 조회 <span id="pi-qmon-last-time">${escapeHtml(queueMonitor.lastFetchedAt || '-')}</span> · 최근 ${snap.totalCount}건
           </p>
         </div>
         <button type="button" id="pi-qmon-close-x"
@@ -1918,7 +1956,7 @@
         </div>
 
         <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-          <div class="max-h-[46vh] overflow-y-auto">
+          <div id="pi-qmon-list-scroll" class="max-h-[46vh] overflow-y-auto">
             ${listHtml}
           </div>
         </div>
@@ -1975,6 +2013,8 @@
     modal.querySelectorAll('[data-qmon-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         queueMonitor.filter = btn.getAttribute('data-qmon-filter') || 'all';
+        const listBox = document.getElementById('pi-qmon-list-scroll');
+        if (listBox) listBox.scrollTop = 0;
         renderQueueMonitor();
       });
     });
@@ -1995,6 +2035,11 @@
         postQueueMonitorAction({ action: 'cancelOcrJob', jobId: jobId }, 'cancel:' + jobId, '작업을 취소했습니다.');
       });
     });
+
+    // 스크롤 위치 완전 복원 (자동 갱신 시 화면 튐·스크롤 초기화 방지)
+    const nextListEl = document.getElementById('pi-qmon-list-scroll');
+    if (nextListEl && prevListScroll > 0) nextListEl.scrollTop = prevListScroll;
+    if (prevBackdrop && prevBackdropScroll > 0) prevBackdrop.scrollTop = prevBackdropScroll;
   }
 
   function closeQueueMonitor(opts) {

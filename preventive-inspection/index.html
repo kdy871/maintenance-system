@@ -649,6 +649,70 @@
             return `${y}년 ${m}월 ${d}일 ${hh}:${mm}`;
         }
 
+        function formatShortSavedDate(raw) {
+            const s = String(raw || '').trim();
+            if (!s) return '';
+            // 1) "2026년 12월 7일 08:56" 또는 "2026년 12월 7일"
+            const kr = s.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*(\d{1,2}):(\d{2}))?/);
+            if (kr) {
+                const mm = String(kr[2]).padStart(2, '0');
+                const dd = String(kr[3]).padStart(2, '0');
+                return kr[4] ? `${mm}/${dd} ${String(kr[4]).padStart(2, '0')}:${kr[5]}` : `${mm}/${dd}`;
+            }
+            // 2) "Mon Dec 07 2026 08:56:00 GMT+0900 (한국 표준시)" — new Date() 대신 정규식으로 직접 파싱 (모바일 WebView 100% 호환)
+            const en = s.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/i);
+            if (en) {
+                const mMap = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+                const mm = mMap[en[1].toLowerCase()] || '01';
+                const dd = String(en[2]).padStart(2, '0');
+                return en[4] ? `${mm}/${dd} ${String(en[4]).padStart(2, '0')}:${en[5]}` : `${mm}/${dd}`;
+            }
+            // 3) ISO / 숫자형 날짜 "2026-12-07T08:56:00" 등
+            const iso = s.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/);
+            if (iso) {
+                const mm = String(iso[2]).padStart(2, '0');
+                const dd = String(iso[3]).padStart(2, '0');
+                return iso[4] ? `${mm}/${dd} ${String(iso[4]).padStart(2, '0')}:${iso[5]}` : `${mm}/${dd}`;
+            }
+            // 4) 기타 긴 문자열은 안전 절단
+            return s.length > 16 ? s.slice(0, 16) : s;
+        }
+
+        let savedBadgeHideTimer = null;
+        let savedBadgeDismissedKey = '';
+        let savedBadgeEpoch = 0;
+
+        function getCurrentSavedBadgeKey() {
+            return `${sheetData.activeSheet || ''}::${savedBadgeEpoch}`;
+        }
+
+        function scheduleHideSavedBadges() {
+            if (savedBadgeHideTimer) {
+                clearTimeout(savedBadgeHideTimer);
+                savedBadgeHideTimer = null;
+            }
+            const curKey = getCurrentSavedBadgeKey();
+            if (savedBadgeDismissedKey === curKey) return;
+            const badges = document.querySelectorAll('.block-saved-badge');
+            if (badges.length === 0) return;
+
+            savedBadgeHideTimer = setTimeout(() => {
+                savedBadgeDismissedKey = curKey;
+                document.querySelectorAll('.block-saved-badge').forEach((el) => {
+                    el.style.transition = 'opacity 0.35s ease, max-height 0.35s ease, margin 0.35s ease, padding 0.35s ease';
+                    el.style.opacity = '0';
+                    el.style.maxHeight = '0px';
+                    el.style.marginTop = '0px';
+                    el.style.paddingTop = '0px';
+                    el.style.paddingBottom = '0px';
+                    el.style.overflow = 'hidden';
+                    setTimeout(() => {
+                        if (el && el.parentNode) el.remove();
+                    }, 360);
+                });
+            }, 3000);
+        }
+
         function updateLiveClock() {
             const nowText = formatCurrentDateTime(new Date());
             const badge = document.getElementById('live-clock-badge');
@@ -689,24 +753,38 @@
 
             const reqSheet = targetSheetName || sheetData.activeSheet || readLastSheetName() || '';
 
-            // 1. 로컬 캐시 즉시 표시 (작업지시서와 동일한 0.01초 고속 로딩)
+            // 1. 로컬 캐시 즉시 표시 (이미 같은 시트를 보고 있다면 화면을 다시 그리지 않고 유지!)
             let hasRenderedCache = false;
             let renderedSig = '';
-            const cachedData = readSheetCache(reqSheet);
-            if (cachedData && (!reqSheet || cachedData.activeSheet === reqSheet)) {
-                applyLoadedSheetData(cachedData);
-                renderedSig = getSheetDataFingerprint(cachedData);
+            const isSameSheetAlreadyRendered = Boolean(
+                sheetData.activeSheet &&
+                sheetData.items.length > 0 &&
+                (!reqSheet || sheetData.activeSheet === reqSheet)
+            );
+
+            if (isSameSheetAlreadyRendered) {
+                renderedSig = getSheetDataFingerprint(sheetData);
                 hasRenderedCache = true;
                 loadingBox.classList.add('hidden');
                 sheetContainer.classList.remove('hidden');
                 setSyncPill('syncing', '최신 확인 중');
             } else {
-                // 처음 여는 시트여서 캐시가 없을 때만 로딩 박스 표시
-                if (sheetData.items.length === 0 || (targetSheetName && targetSheetName !== sheetData.activeSheet)) {
-                    loadingBox.classList.remove('hidden');
-                    sheetContainer.classList.add('hidden');
+                const cachedData = readSheetCache(reqSheet);
+                if (cachedData && (!reqSheet || cachedData.activeSheet === reqSheet)) {
+                    applyLoadedSheetData(cachedData);
+                    renderedSig = getSheetDataFingerprint(cachedData);
+                    hasRenderedCache = true;
+                    loadingBox.classList.add('hidden');
+                    sheetContainer.classList.remove('hidden');
+                    setSyncPill('syncing', '최신 확인 중');
+                } else {
+                    // 처음 여는 시트여서 캐시가 없을 때만 로딩 박스 표시
+                    if (sheetData.items.length === 0 || (targetSheetName && targetSheetName !== sheetData.activeSheet)) {
+                        loadingBox.classList.remove('hidden');
+                        sheetContainer.classList.add('hidden');
+                    }
+                    setSyncPill('syncing', '불러오는 중');
                 }
-                setSyncPill('syncing', '불러오는 중');
             }
 
             // 2. 백그라운드에서 구글 시트 최신 데이터 동기화
@@ -737,15 +815,17 @@
                 }
 
                 const freshSig = getSheetDataFingerprint(data);
-                const isEditingCell = document.activeElement &&
-                    sheetContainer.contains(document.activeElement) &&
-                    (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT');
 
                 if (!hasRenderedCache || freshSig !== renderedSig) {
-                    if (hasRenderedCache && isEditingCell && mergeFreshSheetWithoutBlur(data)) {
-                        // 입력 포커스 유지한 채 기준값만 안전 반영
+                    // 이미 같은 시트 구조가 화면에 그려져 있으면 스크롤·포커스·드롭다운을 전혀 건드리지 않고 값만 제자리 갱신!
+                    if (hasRenderedCache && mergeFreshSheetWithoutBlur(data)) {
+                        // 제자리 병합 완료 (화면 뚝 끊김 / 스크롤 튐 없음)
                     } else {
+                        const prevScrollY = window.scrollY;
                         applyLoadedSheetData(data);
+                        if (isSameSheetAlreadyRendered && prevScrollY > 0) {
+                            requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+                        }
                     }
                 }
 
@@ -1502,12 +1582,20 @@
 
                 const firstDateObj = block.dates && block.dates[0] ? block.dates[0] : null;
                 const rawBlockDate = firstDateObj && firstDateObj.hasRealLabel ? String(firstDateObj.label || '').trim() : '';
-                const hasValidSavedDate = savedBlockCount > 0 && rawBlockDate && rawBlockDate !== '미점검';
-                const blockStatusBadgeHtml = hasValidSavedDate
-                    ? `<span class="text-[10px] md:text-[11px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1"><i data-lucide="check-circle-2" class="w-3 h-3"></i>저장: ${escapeHtml(rawBlockDate)}</span>`
-                    : (savedBlockCount > 0
-                        ? `<span class="text-[10px] md:text-[11px] font-bold bg-blue-500/20 text-blue-200 border border-blue-400/30 px-2 py-0.5 rounded-full shrink-0">저장됨</span>`
-                        : `<span class="text-[10px] md:text-[11px] font-bold bg-slate-600/60 text-slate-300 px-2 py-0.5 rounded-full shrink-0">미점검</span>`);
+                const shortBlockDate = formatShortSavedDate(rawBlockDate);
+                const hasValidSavedDate = savedBlockCount > 0 && shortBlockDate && shortBlockDate !== '미점검';
+                const showSavedBadgeNow = savedBadgeDismissedKey !== getCurrentSavedBadgeKey();
+                const blockUninspectedBadgeHtml = savedBlockCount === 0
+                    ? `<span class="text-[10px] md:text-[11px] font-bold bg-slate-600/60 text-slate-300 px-2 py-0.5 rounded-full shrink-0">미점검</span>`
+                    : '';
+                const blockSavedSubRowHtml = (savedBlockCount > 0 && showSavedBadgeNow)
+                    ? `<div class="block-saved-badge mt-1.5 flex items-center" style="max-height:28px;">
+                           <span class="text-[10px] md:text-[11px] font-bold ${hasValidSavedDate ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : 'bg-blue-500/20 text-blue-200 border-blue-400/30'} border px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap">
+                               <i data-lucide="check-circle-2" class="w-3 h-3 shrink-0"></i>
+                               <span>${hasValidSavedDate ? `저장: ${escapeHtml(shortBlockDate)}` : '저장됨'}</span>
+                           </span>
+                       </div>`
+                    : '';
 
                 const metaHeaders = block.metaHeaders || ['사양'];
                 const metaCount = metaHeaders.length;
@@ -1652,20 +1740,23 @@
 
                 blockHtmls.push(`
                     <div class="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden">
-                        <div class="bg-slate-800 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 min-w-0">
-                                <i data-lucide="clipboard-list" class="w-4 h-4 text-blue-300 shrink-0"></i>
-                                <h2 class="text-xs md:text-sm font-black truncate">${escapeHtml(block.title)}</h2>
+                        <div class="bg-slate-800 text-white px-3.5 py-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0 flex-1">
+                                    <i data-lucide="clipboard-list" class="w-4 h-4 text-blue-300 shrink-0"></i>
+                                    <h2 class="text-xs md:text-sm font-black truncate">${escapeHtml(block.title)}</h2>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    ${blockUninspectedBadgeHtml}
+                                    <span id="block-counter-${escapeAttr(block.id)}"
+                                        class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 border ${doneBlockCount >= allBlockItems.length && allBlockItems.length > 0
+                                            ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                                            : 'bg-rose-500/25 text-rose-200 border-rose-400/40'}">
+                                        ${doneBlockCount >= allBlockItems.length && allBlockItems.length > 0 ? '✓ ' : ''}${doneBlockCount} / ${allBlockItems.length}
+                                    </span>
+                                </div>
                             </div>
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                ${blockStatusBadgeHtml}
-                                <span id="block-counter-${escapeAttr(block.id)}"
-                                    class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 border ${doneBlockCount >= allBlockItems.length && allBlockItems.length > 0
-                                        ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
-                                        : 'bg-rose-500/25 text-rose-200 border-rose-400/40'}">
-                                    ${doneBlockCount >= allBlockItems.length && allBlockItems.length > 0 ? '✓ ' : ''}${doneBlockCount} / ${allBlockItems.length}
-                                </span>
-                            </div>
+                            ${blockSavedSubRowHtml}
                         </div>
 
                         <!-- 시트형 파란색 헤더 (왼쪽: 사양 | 오른쪽: 현재 날짜·시간 -> 점검값 / 점검내용) -->
@@ -1702,6 +1793,7 @@
 
             container.innerHTML = blockHtmls.join('');
             lucide.createIcons();
+            scheduleHideSavedBadges();
         }
 
         function updateValue(itemIdx, val, isSelect) {
@@ -2038,6 +2130,8 @@
                 writeSheetCache(sheetData.activeSheet, sheetData);
 
                 localStorage.removeItem(getDraftStorageKey());
+                savedBadgeEpoch++;
+                savedBadgeDismissedKey = '';
                 showToast(`[${result.activeSheet}] ${saveDateTimeLabel} 열에 ${result.updatedCount}건 저장 완료!`);
                 await loadFromSheet(false, sheetData.activeSheet);
             } catch (err) {
@@ -2077,7 +2171,7 @@
             return escapeHtml(str).replace(/`/g, '&#96;');
         }
     </script>
-    <script src="./photo-ocr.js?v=16"></script>
+    <script src="./photo-ocr.js?v=17"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="preventive" data-hide-bottom-nav="true"></script>
 </body>
 

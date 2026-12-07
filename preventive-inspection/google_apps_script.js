@@ -174,8 +174,8 @@ function doPost(e) {
 
         let activePair = blk.dates && blk.dates.length > 0 ? blk.dates[0] : null;
         if (activePair) {
-          // 기존 E:F 입력칸의 날짜 헤더(예: E1, E46)를 웹에서 저장한 현재 날짜·시간으로 업데이트
-          sheet.getRange(blk.dateHeaderRow, activePair.valCol).setValue(dateLabel);
+          // 기존 E:F 입력칸의 날짜 헤더(예: E1, E46)를 텍스트(@) 형식으로 업데이트 (GMT Date 문자열 변환 방지)
+          sheet.getRange(blk.dateHeaderRow, activePair.valCol).setNumberFormat('@').setValue(dateLabel);
         } else {
           activePair = createFirstDateColumnPairForBlock(sheet, blk, dateLabel);
         }
@@ -624,6 +624,33 @@ function handleOcrFill(payload) {
 }
 
 /**
+ * OCR 프롬프트용 항목 라벨 생성:
+ * - [No, 기기명, 점검항목, 기준값]에서 기준값("22000 V", "0.9", "현재값 입력" 등)과 순번(No)을 제외해
+ *   AI가 기준값을 사진값으로 복사하거나 임의로 단위 환산(kV->V, %->소수)하는 문제를 원천 차단합니다.
+ */
+function buildOcrItemMetaLabel_(it) {
+  const meta = Array.isArray(it && it.meta) ? it.meta : [];
+  if (meta.length === 0) return String((it && it.label) || '').trim();
+
+  let parts = meta.slice();
+  if (parts.length >= 4) {
+    parts = parts.slice(0, parts.length - 1);
+  } else if (parts.length === 3) {
+    const lastCell = String(parts[2] || '').trim();
+    if (/^(현재값\s*입력|양호|정상|Normal값|[\d.,~-]+\s*(V|kV|A|℃|bar|rpm|Hz|LPM|kg\/cm|%|이상|이하))/i.test(lastCell)) {
+      parts = parts.slice(0, 2);
+    }
+  }
+
+  if (parts.length >= 2 && /^\d{1,3}$/.test(String(parts[0] || '').trim())) {
+    parts = parts.slice(1);
+  }
+
+  const joined = parts.map(function (v) { return String(v || '').trim(); }).filter(Boolean).join(' | ');
+  return joined || String((it && it.label) || '').trim();
+}
+
+/**
  * [공통 엔진] 제어실 모니터 사진 -> Gemini Vision 인식 및 항목 매칭 (즉시 모드 / 백그라운드 대기열 공용)
  */
 function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
@@ -646,8 +673,7 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
       return { success: false, retryable: false, error: '매칭할 점검표 항목이 없습니다.' };
     }
 
-    // [속도 최적화] 긴 key 문자열 대신 짧은 숫자 번호(1..N)로 매핑 + 블록명 중복 제거 (입력 토큰 ~75% 절감)
-    // 초간결 숫자 ID 방식이라 1,200개 항목까지 보내도 토큰 부담이 매우 적음 (기존 250개 제한으로 뒤쪽 블록이 잘리던 문제 방지)
+    // [속도/정확도 최적화] 짧은 숫자 번호(1..N) + 블록명 중복 제거 + 기준값 열 제외
     const limitedItems = targetItems.slice(0, 1200);
     const idToItem = {};
     const groupedLines = [];
@@ -656,7 +682,7 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
     for (let idx = 0; idx < limitedItems.length; idx++) {
       const it = limitedItems[idx];
       const numId = idx + 1;
-      const metaStr = Array.isArray(it.meta) ? it.meta.filter(Boolean).join(' | ') : (it.label || '');
+      const metaStr = buildOcrItemMetaLabel_(it);
       const optStr = Array.isArray(it.options) && it.options.length > 0 ? (' [' + it.options.join('/') + ']') : '';
       const blk = String(it.blockTitle || '').trim();
       if (blk && blk !== lastBlockTitle) {
@@ -679,10 +705,11 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
       '발전소 제어실 모니터 사진에서 수치/상태를 읽어 아래 [점검항목] 번호와 1:1 매칭하세요.',
       '규칙:',
       '1) 호기 일치 필수(#3 UNIT/3호기 사진은 3호기 항목만 매칭, 타 호기 절대 금지).',
-      '2) 설비명·세부채널(SLP A~D, WIND TEMP U/V/W, TOP/BTM BRG, VIB X/Y, 전류 등) 정확히 1:1 매칭.',
-      '3) 순수 숫자만(단위 제외, 소수점·음수 정확히). 단일 통합 행이면 해당 채널 최고값(MAX), U/V/W 분리 행이면 각 상 개별 입력.',
-      '4) 정지 설비: ' + stoppedRule,
-      '5) 사진에 없거나 불확실한 번호는 제외.',
+      '2) 설비명·세부채널(SLP A~D, WIND TEMP U/V/W, TOP/BTM BRG, VIB X/Y, 전류, 전압 R/S/T 등) 정확히 1:1 매칭.',
+      '3) 이미지에 표시된 숫자를 단위 환산 없이 그대로 입력(단위 문자만 제외, 소수점·음수 정확히 유지). kV→V, %→소수 등 임의 환산 절대 금지! 예: 화면이 21.5 kV면 "21.5", 99.4%면 "99.4" 그대로 입력.',
+      '4) 항목명에 "(최고/최저)"가 있으면 반드시 "최고값/최저값" 형식(예: "72.5/61.2")으로 두 값을 모두 입력하고, "(R/L)" 등 "/"로 2개 값이 명시된 항목도 "값1/값2" 형식으로 모두 입력. 그 외 단일 통합 행만 해당 채널 최고값(MAX), U/V/W·R/S/T 분리 행은 각 상 개별 입력.',
+      '5) 정지 설비: ' + stoppedRule,
+      '6) 사진에 실제 표시되지 않은 정격·기준값(예: 22000, 480 등)을 추측·복사하지 말고, 사진에서 명확히 읽힌 항목만 반환.',
       '출력은 반드시 아래 초간결 JSON만 반환:',
       '{"t":"사진 호기/시스템명","m":[[번호,"값"],[번호,"값"]]}',
       '',
@@ -709,7 +736,7 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
     const requestBodyLowThinking = {
       contents: baseContents,
       generationConfig: {
-        temperature: 0.1,
+        temperature: 0,
         responseMimeType: 'application/json',
         thinkingConfig: {
           thinkingLevel: 'low'
@@ -719,7 +746,7 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
     const requestBodyPlain = {
       contents: baseContents,
       generationConfig: {
-        temperature: 0.1,
+        temperature: 0,
         responseMimeType: 'application/json'
       }
     };
@@ -1566,7 +1593,7 @@ function writeOcrMatchesToSheet_(sheet, parsed, matches, dateLabel, overwriteExi
       const blk = blockById[touchedIds[t]];
       const pair = targetColByBlockId[touchedIds[t]];
       if (blk && pair) {
-        sheet.getRange(blk.dateHeaderRow, pair.valCol).setValue(dateLabel);
+        sheet.getRange(blk.dateHeaderRow, pair.valCol).setNumberFormat('@').setValue(dateLabel);
       }
     }
     SpreadsheetApp.flush();
