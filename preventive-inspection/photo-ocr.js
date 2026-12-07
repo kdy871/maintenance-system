@@ -12,6 +12,13 @@
   let photoUidSeq = 1;
   let historyStackDepth = 0; // 0: 닫힘, 1: #ocr-modal, 2: #ocr-zoom 또는 #ocr-confirm
   let suppressPopstateCount = 0;
+  let popstateBound = false;
+
+  function ensurePopstateBound() {
+    if (popstateBound) return;
+    popstateBound = true;
+    window.addEventListener('popstate', handleWindowPopstate);
+  }
 
   function pushOcrHash(hash) {
     try {
@@ -72,6 +79,13 @@
       suppressPopstateCount--;
       return;
     }
+    // 0. 전용 백그라운드 현황 모니터 창(#ocr-queue-monitor) -> 뒤로가기 시 모니터만 닫힘
+    if (queueMonitor.open) {
+      historyStackDepth = Math.max(0, historyStackDepth - 1);
+      closeQueueMonitor({ fromPopstate: true });
+      return;
+    }
+
     if (!state.open) {
       historyStackDepth = 0;
       return;
@@ -128,6 +142,8 @@
     queuedSummary: null,
     queueJobs: [],
     queuePendingCount: 0,
+    queueHealth: 'idle',
+    queueStuckCount: 0,
     queueLoading: false,
     queueRunningNow: false,
     result: null,
@@ -137,6 +153,176 @@
     needApiKey: false,
     ctx: null
   };
+
+  let queueMonitor = {
+    open: false,
+    filter: 'all', // 'all' | 'active' | 'done' | 'error'
+    loading: false,
+    busyAction: '', // '' | 'run' | 'clear' | 'retry:<jobId>' | 'cancel:<jobId>'
+    notice: '',
+    noticeType: 'info', // 'info' | 'ok' | 'err'
+    lastFetchedAt: '',
+    pollTimer: null,
+    prevPendingCount: -1,
+    snapshot: {
+      jobs: [],
+      pendingCount: 0,
+      waitingCount: 0,
+      processingCount: 0,
+      completedCount: 0,
+      errorCount: 0,
+      stuckCount: 0,
+      totalCount: 0,
+      workerRunning: false,
+      activeWorkerJobId: '',
+      workerStartedAtMs: 0,
+      hasScheduledTrigger: false,
+      triggerDelayed: false,
+      queueHealth: 'idle',
+      serverNowMs: 0,
+      serverNowKst: '',
+      lastWorkerRunAt: '',
+      hasServerDiagnostics: false
+    },
+    ctx: null
+  };
+
+  let lastQueueBadgeCallback = null;
+
+  function parseJobCreatedMsClient(jobId) {
+    const m = String(jobId || '').match(/^OCR_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
+    if (!m) return 0;
+    return Date.UTC(
+      parseInt(m[1], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[3], 10),
+      parseInt(m[4], 10) - 9,
+      parseInt(m[5], 10),
+      parseInt(m[6], 10)
+    );
+  }
+
+  function formatElapsedKorean(createdAtMs, nowMs) {
+    const base = Number(createdAtMs || 0);
+    if (!base) return '';
+    const diffSec = Math.max(0, Math.floor(((nowMs || Date.now()) - base) / 1000));
+    if (diffSec < 10) return '방금';
+    if (diffSec < 60) return `${diffSec}초 경과`;
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return `${mins}분 경과`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}시간 ${mins % 60}분 경과`;
+    return `${Math.floor(hrs / 24)}일 전`;
+  }
+
+  function formatTimeShortNow() {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function normalizeQueueSnapshot(data) {
+    const nowMs = Number(data && data.serverNowMs) || Date.now();
+    const hasServerDiagnostics = Boolean(data && typeof data.queueHealth === 'string');
+    const rawJobs = Array.isArray(data && data.jobs) ? data.jobs : [];
+
+    let waitingCount = 0;
+    let processingCount = 0;
+    let completedCount = 0;
+    let errorCount = 0;
+    let stuckCount = 0;
+
+    const jobs = rawJobs.map((j) => {
+      const st = String((j && j.status) || '').trim();
+      const createdAtMs = Number(j && j.createdAtMs) || parseJobCreatedMsClient(j && j.jobId);
+      const isActiveWait = (st === '대기중' || st === '재시도대기');
+      const isProcessing = (st === '처리중');
+      if (isActiveWait) waitingCount++;
+      if (isProcessing) processingCount++;
+      if (st === '완료') completedCount++;
+      if (st === '오류' || st === '취소됨') errorCount++;
+
+      let isStuck = Boolean(j && j.isStuck);
+      if (!hasServerDiagnostics && (isActiveWait || isProcessing) && createdAtMs > 0) {
+        // 구버전 WebApp.gs 폴백: 3분 넘게 대기/처리중이면 멈춤 의심으로 표시
+        if (nowMs - createdAtMs > 180000) isStuck = true;
+      }
+      if (isStuck) stuckCount++;
+
+      return {
+        jobId: String((j && j.jobId) || ''),
+        createdAt: String((j && j.createdAt) || ''),
+        createdAtMs: createdAtMs,
+        sheetName: String((j && j.sheetName) || ''),
+        sectionTitle: String((j && j.sectionTitle) || ''),
+        dateLabel: String((j && j.dateLabel) || ''),
+        status: st,
+        summary: String((j && j.summary) || ''),
+        retryCount: Number((j && j.retryCount) || 0),
+        hasChunks: j && typeof j.hasChunks === 'boolean' ? j.hasChunks : (isActiveWait || isProcessing),
+        isStuck: isStuck
+      };
+    });
+
+    const pendingCount = waitingCount + processingCount;
+    let queueHealth = hasServerDiagnostics ? String(data.queueHealth) : 'idle';
+    if (!hasServerDiagnostics) {
+      if (pendingCount === 0) queueHealth = 'idle';
+      else if (stuckCount > 0) queueHealth = 'stalled';
+      else if (processingCount > 0) queueHealth = 'running';
+      else queueHealth = 'scheduled';
+    }
+
+    return {
+      jobs: jobs,
+      pendingCount: pendingCount,
+      waitingCount: waitingCount,
+      processingCount: processingCount,
+      completedCount: completedCount,
+      errorCount: errorCount,
+      stuckCount: hasServerDiagnostics ? Number(data.stuckCount || stuckCount) : stuckCount,
+      totalCount: jobs.length,
+      workerRunning: Boolean(data && data.workerRunning),
+      activeWorkerJobId: String((data && data.activeWorkerJobId) || ''),
+      workerStartedAtMs: Number((data && data.workerStartedAtMs) || 0),
+      hasScheduledTrigger: Boolean(data && data.hasScheduledTrigger),
+      triggerDelayed: Boolean(data && data.triggerDelayed),
+      queueHealth: queueHealth,
+      serverNowMs: nowMs,
+      serverNowKst: String((data && data.serverNowKst) || ''),
+      lastWorkerRunAt: String((data && data.lastWorkerRunAt) || ''),
+      hasServerDiagnostics: hasServerDiagnostics
+    };
+  }
+
+  function applyQueueSnapshot(data) {
+    const snap = normalizeQueueSnapshot(data);
+    const prevPending = queueMonitor.prevPendingCount;
+    queueMonitor.snapshot = snap;
+    queueMonitor.lastFetchedAt = formatTimeShortNow();
+
+    state.queueJobs = snap.jobs;
+    state.queuePendingCount = snap.pendingCount;
+    state.queueHealth = snap.queueHealth;
+    state.queueStuckCount = snap.stuckCount;
+
+    // 진행중이던 항목이 줄어들면(완료됨) 점검표 시트 데이터도 자동 새로고침
+    if (prevPending > 0 && snap.pendingCount < prevPending) {
+      const refreshCb = (queueMonitor.ctx && queueMonitor.ctx.onQueueRefresh)
+        || (state.ctx && state.ctx.onQueueRefresh);
+      if (typeof refreshCb === 'function') {
+        refreshCb();
+      }
+    }
+    queueMonitor.prevPendingCount = snap.pendingCount;
+
+    if (typeof lastQueueBadgeCallback === 'function') {
+      try { lastQueueBadgeCallback(snap); } catch {}
+    }
+    return snap;
+  }
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -278,7 +464,7 @@
       }
     } catch {}
 
-    window.addEventListener('popstate', handleWindowPopstate);
+    ensurePopstateBound();
   }
 
   function compressImageToBase64(file, maxDim = 1600, quality = 0.86) {
@@ -382,52 +568,82 @@
     return out;
   }
 
-  async function fetchQueueStatus(silent) {
-    const ctx = state.ctx || {};
-    if (!ctx.gasUrl) return;
+  async function fetchQueueStatus(silent, customCtx) {
+    const ctx = customCtx || queueMonitor.ctx || state.ctx || {};
+    if (!ctx.gasUrl) return null;
     if (!silent) {
       state.queueLoading = true;
-      renderModal();
+      queueMonitor.loading = true;
+      if (state.open && (state.step === 'select' || state.step === 'queued')) renderModal();
+      if (queueMonitor.open) renderQueueMonitor();
     }
     try {
       const sep = ctx.gasUrl.includes('?') ? '&' : '?';
       const res = await fetch(`${ctx.gasUrl}${sep}action=ocrQueueStatus&t=${Date.now()}`);
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = await res.json();
       if (data && data.success) {
-        state.queueJobs = Array.isArray(data.jobs) ? data.jobs : [];
-        state.queuePendingCount = Number(data.pendingCount || 0);
+        return applyQueueSnapshot(data);
       }
-    } catch {} finally {
+      return null;
+    } catch {
+      return null;
+    } finally {
       state.queueLoading = false;
+      queueMonitor.loading = false;
       if (state.open && (state.step === 'select' || state.step === 'queued')) {
         renderModal();
+      }
+      if (queueMonitor.open) {
+        renderQueueMonitor();
+        scheduleQueueMonitorPoll();
       }
     }
   }
 
-  async function triggerRunQueueNow() {
-    const ctx = state.ctx || {};
-    if (!ctx.gasUrl || state.queueRunningNow) return;
+  async function triggerRunQueueNow(forceRecover) {
+    const ctx = queueMonitor.ctx || state.ctx || {};
+    if (!ctx.gasUrl || state.queueRunningNow || queueMonitor.busyAction) return;
     state.queueRunningNow = true;
-    renderModal();
+    queueMonitor.busyAction = 'run';
+    queueMonitor.notice = forceRecover
+      ? '멈춘 작업을 복구하여 서버에서 다시 실행하고 있습니다... (최대 1~2분 소요)'
+      : '서버 대기열 작업을 즉시 실행하고 있습니다...';
+    queueMonitor.noticeType = 'info';
+    if (state.open) renderModal();
+    if (queueMonitor.open) renderQueueMonitor();
     try {
       const res = await fetch(ctx.gasUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'runOcrQueueNow' })
+        body: JSON.stringify({ action: 'runOcrQueueNow', forceRecover: Boolean(forceRecover) })
       });
       const data = await res.json();
       if (data && data.success) {
-        state.queueJobs = Array.isArray(data.jobs) ? data.jobs : state.queueJobs;
-        state.queuePendingCount = Number(data.pendingCount || 0);
+        const snap = applyQueueSnapshot(data);
+        queueMonitor.notice = snap.pendingCount === 0
+          ? '대기 중이던 사진 처리가 모두 완료되었습니다!'
+          : `처리를 진행했습니다. (남은 대기/진행 ${snap.pendingCount}건)`;
+        queueMonitor.noticeType = 'ok';
         if (typeof ctx.onQueueRefresh === 'function') {
           ctx.onQueueRefresh();
         }
+      } else {
+        queueMonitor.notice = (data && data.error) || '대기열 실행 요청에 실패했습니다.';
+        queueMonitor.noticeType = 'err';
       }
-    } catch {} finally {
+    } catch (err) {
+      queueMonitor.notice = '서버 통신 지연 또는 오류: 잠시 후 새로고침으로 결과를 확인해 주세요.';
+      queueMonitor.noticeType = 'err';
+      fetchQueueStatus(true, ctx);
+    } finally {
       state.queueRunningNow = false;
+      queueMonitor.busyAction = '';
       if (state.open) renderModal();
+      if (queueMonitor.open) {
+        renderQueueMonitor();
+        scheduleQueueMonitorPoll();
+      }
     }
   }
 
@@ -608,25 +824,38 @@
   }
 
   function renderQueueStatusBlock() {
-    const jobs = (state.queueJobs || []).slice(0, 6);
-    const statusBadge = (st) => {
+    const snap = queueMonitor.snapshot || {};
+    const allJobs = Array.isArray(state.queueJobs) ? state.queueJobs : [];
+    const jobs = allJobs.slice(0, 4);
+    const health = state.queueHealth || 'idle';
+
+    const statusBadge = (j) => {
+      const st = j.status;
+      if (j.isStuck) return '<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-black shrink-0">멈춤 의심</span>';
       if (st === '완료') return '<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-black shrink-0">완료</span>';
       if (st === '처리중') return '<span class="px-1.5 py-0.5 rounded-md bg-blue-100 text-blue-700 text-[10px] font-black shrink-0 animate-pulse">처리중</span>';
       if (st === '재시도대기') return '<span class="px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 text-[10px] font-black shrink-0">재시도</span>';
       if (st === '오류') return '<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-black shrink-0">오류</span>';
+      if (st === '취소됨') return '<span class="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-600 text-[10px] font-black shrink-0">취소</span>';
       return '<span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black shrink-0">대기중</span>';
     };
+
+    const healthPill = health === 'stalled'
+      ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">멈춤 ${state.queueStuckCount || state.queuePendingCount}</span>`
+      : state.queuePendingCount > 0
+        ? `<span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black">진행 ${state.queuePendingCount}</span>`
+        : `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black">정상</span>`;
 
     const listHtml = state.queueLoading && jobs.length === 0
       ? `<div class="text-[11px] text-slate-400 font-medium py-3 text-center">처리 현황 불러오는 중...</div>`
       : jobs.length === 0
         ? `<div class="text-[11px] text-slate-400 font-medium py-2.5 text-center">아직 백그라운드 접수 내역이 없습니다.</div>`
-        : `<div class="divide-y divide-slate-100 max-h-40 overflow-y-auto">
+        : `<div class="divide-y divide-slate-100 max-h-36 overflow-y-auto">
             ${jobs.map((j) => `
-              <div class="py-2 flex items-start justify-between gap-2">
+              <div class="py-1.5 flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
-                    ${statusBadge(j.status)}
+                    ${statusBadge(j)}
                     <span class="text-[11px] font-extrabold text-slate-800 truncate">${escapeHtml(j.sheetName || '-')}</span>
                     <span class="text-[10px] text-slate-400 font-semibold shrink-0">${escapeHtml(j.createdAt || '')}</span>
                   </div>
@@ -636,26 +865,32 @@
             `).join('')}
           </div>`;
 
+    const moreHint = allJobs.length > jobs.length
+      ? `<div class="text-[10px] text-slate-500 font-semibold text-center pt-1">외 ${allJobs.length - jobs.length}건 더 있음 · [전체 현황 창]에서 모두 확인</div>`
+      : '';
+
     return `
-      <div class="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
-        <div class="flex items-center justify-between gap-2">
+      <div class="rounded-2xl ${health === 'stalled' ? 'bg-rose-50/70 border-rose-200' : 'bg-slate-50 border-slate-200/80'} border p-3 space-y-2">
+        <div class="flex items-center justify-between gap-1.5 flex-wrap">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-[11px] font-black text-slate-700">📋 최근 백그라운드 처리 현황</span>
-            ${state.queuePendingCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black">진행 ${state.queuePendingCount}</span>` : ''}
+            <span class="text-[11px] font-black text-slate-700">📋 최근 백그라운드 현황</span>
+            ${healthPill}
           </div>
           <div class="flex items-center gap-1 shrink-0">
             ${state.queuePendingCount > 0 ? `
               <button type="button" id="pi-ocr-run-now" ${state.queueRunningNow ? 'disabled' : ''}
-                class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-extrabold disabled:opacity-50">
-                ${state.queueRunningNow ? '실행 중...' : '⚡ 지금 처리'}
+                class="px-2 py-1 rounded-lg ${health === 'stalled' ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-blue-50 hover:bg-blue-100 text-blue-700'} text-[10px] font-extrabold disabled:opacity-50">
+                ${state.queueRunningNow ? '실행 중...' : (health === 'stalled' ? '🔄 다시 시작' : '⚡ 지금 처리')}
               </button>` : ''}
-            <button type="button" id="pi-ocr-queue-refresh"
-              class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[10px] font-bold">
-              새로고침
+            <button type="button" id="pi-ocr-open-monitor"
+              class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-extrabold">
+              전체 현황 창 (${allJobs.length || 0})
             </button>
           </div>
         </div>
+        ${health === 'stalled' ? `<p class="text-[10px] font-bold text-rose-700 leading-snug">⚠️ 대기/처리중 항목이 멈춘 것으로 보입니다. [전체 현황 창]에서 상태를 확인하거나 [다시 시작]을 눌러주세요.</p>` : ''}
         ${listHtml}
+        ${moreHint}
       </div>`;
   }
 
@@ -880,7 +1115,13 @@
     }
     const runBtn = modal.querySelector('#pi-ocr-run-now');
     if (runBtn) {
-      runBtn.addEventListener('click', () => triggerRunQueueNow());
+      runBtn.addEventListener('click', () => triggerRunQueueNow(state.queueHealth === 'stalled'));
+    }
+    const openMonBtn = modal.querySelector('#pi-ocr-open-monitor');
+    if (openMonBtn) {
+      openMonBtn.addEventListener('click', () => {
+        openPreventiveOcrQueueMonitor(state.ctx || {});
+      });
     }
   }
 
@@ -1328,6 +1569,9 @@
 
   function openPreventivePhotoOcr(ctx) {
     ensureDOM();
+    if (ctx && typeof ctx.onBadgeUpdate === 'function') {
+      lastQueueBadgeCallback = ctx.onBadgeUpdate;
+    }
     const wasAlreadyOpen = state.open;
     state = {
       open: true,
@@ -1344,8 +1588,10 @@
       loadingTitle: '',
       loadingSub: '',
       queuedSummary: null,
-      queueJobs: [],
-      queuePendingCount: 0,
+      queueJobs: queueMonitor.snapshot.jobs || [],
+      queuePendingCount: queueMonitor.snapshot.pendingCount || 0,
+      queueHealth: queueMonitor.snapshot.queueHealth || 'idle',
+      queueStuckCount: queueMonitor.snapshot.stuckCount || 0,
       queueLoading: true,
       queueRunningNow: false,
       result: null,
@@ -1364,5 +1610,429 @@
     fetchQueueStatus(false);
   }
 
+  /* =========================================================================
+   * 전용 백그라운드 처리 현황 모니터 창 (전체 목록 + 워커 생사 진단 + 멈춤 복구)
+   * ========================================================================= */
+  function ensureQueueMonitorDOM() {
+    ensurePopstateBound();
+    if (document.getElementById('pi-qmon-backdrop')) return;
+    const style = document.createElement('style');
+    style.textContent = `
+      #pi-qmon-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 10055;
+        background: rgba(15, 23, 42, 0.62);
+        -webkit-backdrop-filter: blur(5px);
+        backdrop-filter: blur(5px);
+        display: none;
+        align-items: flex-start;
+        justify-content: center;
+        padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(18px + env(safe-area-inset-bottom, 0px));
+        overflow-y: auto;
+        font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      #pi-qmon-backdrop.open { display: flex; }
+      #pi-qmon-modal {
+        position: relative;
+        width: 100%;
+        max-width: 720px;
+        background: #ffffff;
+        border-radius: 22px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 25px 60px -12px rgba(15, 23, 42, 0.4);
+        overflow: hidden;
+      }
+    `;
+    document.head.appendChild(style);
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'pi-qmon-backdrop';
+    backdrop.innerHTML = `<div id="pi-qmon-modal" role="dialog" aria-modal="true" aria-label="백그라운드 처리 현황"></div>`;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop && !queueMonitor.busyAction) {
+        closeQueueMonitor();
+      }
+    });
+    document.body.appendChild(backdrop);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && queueMonitor.open && !queueMonitor.busyAction) {
+        closeQueueMonitor();
+      }
+    });
+  }
+
+  function clearQueueMonitorPoll() {
+    if (queueMonitor.pollTimer) {
+      clearTimeout(queueMonitor.pollTimer);
+      queueMonitor.pollTimer = null;
+    }
+  }
+
+  function scheduleQueueMonitorPoll() {
+    clearQueueMonitorPoll();
+    if (!queueMonitor.open) return;
+    const snap = queueMonitor.snapshot;
+    if (snap && snap.pendingCount > 0 && !queueMonitor.busyAction) {
+      queueMonitor.pollTimer = setTimeout(() => {
+        if (queueMonitor.open && !queueMonitor.busyAction) {
+          fetchQueueStatus(true);
+        }
+      }, 5000);
+    }
+  }
+
+  async function postQueueMonitorAction(actionBody, busyKey, okMsg) {
+    const ctx = queueMonitor.ctx || state.ctx || {};
+    if (!ctx.gasUrl || queueMonitor.busyAction) return;
+    queueMonitor.busyAction = busyKey;
+    queueMonitor.notice = '';
+    renderQueueMonitor();
+    try {
+      const res = await fetch(ctx.gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(actionBody)
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        applyQueueSnapshot(data);
+        queueMonitor.notice = okMsg;
+        queueMonitor.noticeType = 'ok';
+      } else {
+        queueMonitor.notice = (data && data.error) || '요청 처리에 실패했습니다. (최신 WebApp.gs 배포 여부를 확인해 주세요)';
+        queueMonitor.noticeType = 'err';
+      }
+    } catch {
+      queueMonitor.notice = '서버 요청 중 통신 오류가 발생했습니다.';
+      queueMonitor.noticeType = 'err';
+    } finally {
+      queueMonitor.busyAction = '';
+      renderQueueMonitor();
+      scheduleQueueMonitorPoll();
+    }
+  }
+
+  function renderQueueMonitor() {
+    const modal = document.getElementById('pi-qmon-modal');
+    if (!modal || !queueMonitor.open) return;
+
+    const snap = queueMonitor.snapshot;
+    const jobs = Array.isArray(snap.jobs) ? snap.jobs : [];
+    const busy = Boolean(queueMonitor.busyAction);
+    const isBusyRun = queueMonitor.busyAction === 'run';
+
+    // 필터링
+    const filteredJobs = jobs.filter((j) => {
+      const st = j.status;
+      if (queueMonitor.filter === 'active') return st === '대기중' || st === '처리중' || st === '재시도대기';
+      if (queueMonitor.filter === 'done') return st === '완료';
+      if (queueMonitor.filter === 'error') return st === '오류' || st === '취소됨';
+      return true;
+    });
+
+    // 상단 서버 상태 진단 배너
+    let bannerHtml = '';
+    if (queueMonitor.loading && jobs.length === 0) {
+      bannerHtml = `
+        <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex items-center gap-3">
+          <div class="w-5 h-5 border-2 border-blue-200 border-t-blue-600 rounded-full animate-spin shrink-0"></div>
+          <div class="text-xs font-bold text-slate-600">구글 서버 워커 상태와 전체 대기열을 조회하고 있습니다...</div>
+        </div>`;
+    } else if (snap.queueHealth === 'running') {
+      const workerElapsed = snap.workerStartedAtMs ? formatElapsedKorean(snap.workerStartedAtMs, snap.serverNowMs) : '';
+      bannerHtml = `
+        <div class="rounded-2xl bg-blue-50 border border-blue-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-600 animate-ping mt-1 shrink-0"></span>
+            <div class="min-w-0">
+              <div class="text-xs md:text-sm font-black text-blue-900">🟢 서버가 지금 정상 처리 중입니다 (${snap.pendingCount}건 남음)</div>
+              <p class="text-[11px] font-semibold text-blue-700 mt-0.5 leading-relaxed">
+                구글 서버 워커가 실행 중입니다${workerElapsed ? ` (${workerElapsed})` : ''}. 창을 닫거나 폰을 꺼도 계속 자동 입력됩니다.
+              </p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-white/80 border border-blue-200 text-[10px] font-extrabold text-blue-700 shrink-0 self-start sm:self-center">5초마다 자동 갱신</span>
+        </div>`;
+    } else if (snap.queueHealth === 'scheduled') {
+      bannerHtml = `
+        <div class="rounded-2xl bg-indigo-50 border border-indigo-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse mt-1 shrink-0"></span>
+            <div class="min-w-0">
+              <div class="text-xs md:text-sm font-black text-indigo-900">🔵 자동 시작 예약됨 (대기 ${snap.pendingCount}건)</div>
+              <p class="text-[11px] font-semibold text-indigo-700 mt-0.5 leading-relaxed">
+                잠시 후 구글 서버 워커가 자동으로 실행됩니다. 기다리지 않고 바로 돌리려면 우측 버튼을 눌러주세요.
+              </p>
+            </div>
+          </div>
+          <button type="button" id="pi-qmon-run-btn" ${busy ? 'disabled' : ''}
+            class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm shrink-0 disabled:opacity-50 active:scale-95">
+            ${isBusyRun ? '실행 중...' : '⚡ 지금 바로 처리'}
+          </button>
+        </div>`;
+    } else if (snap.queueHealth === 'stalled') {
+      const reasonMsg = snap.processingCount > 0
+        ? `처리 중 멈춘 항목(${snap.processingCount}건)이 감지되었습니다. 아래 버튼을 누르면 멈춘 항목을 복구해 이어서 처리합니다.`
+        : snap.triggerDelayed
+          ? '자동 실행 예약이 2분 이상 지연되고 있습니다. 아래 버튼으로 즉시 다시 시작해 주세요.'
+          : '대기 중인 항목이 있지만 예약된 서버 워커가 없습니다. 아래 버튼으로 다시 시작해 주세요.';
+      bannerHtml = `
+        <div class="rounded-2xl bg-rose-50 border-2 border-rose-300 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <span class="w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5">!</span>
+            <div class="min-w-0">
+              <div class="text-xs md:text-sm font-black text-rose-900">🟠 멈춤 감지 — 다시 시작이 필요합니다 (미완료 ${snap.pendingCount}건)</div>
+              <p class="text-[11px] font-semibold text-rose-700 mt-0.5 leading-relaxed">${escapeHtml(reasonMsg)}</p>
+            </div>
+          </div>
+          <button type="button" id="pi-qmon-run-btn" ${busy ? 'disabled' : ''}
+            class="px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-md shadow-rose-500/20 shrink-0 disabled:opacity-50 active:scale-95">
+            ${isBusyRun ? '복구 실행 중...' : '🔄 멈춘 작업 다시 시작'}
+          </button>
+        </div>`;
+    } else {
+      bannerHtml = `
+        <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-black flex items-center justify-center shrink-0">✓</span>
+            <div class="min-w-0">
+              <div class="text-xs md:text-sm font-black text-emerald-900">⚪ 대기 중인 작업 없음 · 모두 처리 완료</div>
+              <p class="text-[11px] font-semibold text-emerald-700 mt-0.5">
+                ${snap.lastWorkerRunAt ? `마지막 서버 워커 실행: ${escapeHtml(snap.lastWorkerRunAt)}` : '새 사진을 올리면 이곳에서 실시간으로 진행 상태를 확인할 수 있습니다.'}
+              </p>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    const noticeHtml = queueMonitor.notice ? `
+      <div class="rounded-xl px-3 py-2 text-[11px] font-bold border ${
+        queueMonitor.noticeType === 'ok'
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          : queueMonitor.noticeType === 'err'
+            ? 'bg-rose-50 border-rose-200 text-rose-700'
+            : 'bg-blue-50 border-blue-200 text-blue-800'
+      }">${escapeHtml(queueMonitor.notice)}</div>` : '';
+
+    const tabBtn = (id, label, count, colorCls) => {
+      const active = queueMonitor.filter === id;
+      return `
+        <button type="button" data-qmon-filter="${id}"
+          class="p-2.5 rounded-xl border text-left transition-all ${active
+            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}">
+          <div class="text-[10px] font-bold ${active ? 'text-slate-300' : 'text-slate-500'}">${label}</div>
+          <div class="text-base font-black mt-0.5 ${active ? 'text-white' : colorCls}">${count}<span class="text-[11px] font-bold ml-0.5">건</span></div>
+        </button>`;
+    };
+
+    const statusBadge = (j) => {
+      const st = j.status;
+      if (j.isStuck) {
+        return `<span class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black shrink-0">${st === '처리중' ? '처리중 멈춤' : '대기 멈춤'}</span>`;
+      }
+      if (st === '완료') return '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-black shrink-0">완료</span>';
+      if (st === '처리중') return '<span class="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-black shrink-0 animate-pulse">처리중</span>';
+      if (st === '재시도대기') return '<span class="px-2 py-0.5 rounded-md bg-orange-100 text-orange-700 text-[10px] font-black shrink-0">재시도대기</span>';
+      if (st === '오류') return '<span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-black shrink-0">오류</span>';
+      if (st === '취소됨') return '<span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-600 text-[10px] font-black shrink-0">취소됨</span>';
+      return '<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black shrink-0">대기중</span>';
+    };
+
+    const listHtml = filteredJobs.length === 0
+      ? `<div class="py-10 text-center text-xs font-bold text-slate-400">
+          ${jobs.length === 0 ? '아직 백그라운드 사진 접수 내역이 없습니다.' : '선택한 상태에 해당하는 항목이 없습니다.'}
+        </div>`
+      : `<div class="divide-y divide-slate-100">
+          ${filteredJobs.map((j) => {
+            const elapsed = formatElapsedKorean(j.createdAtMs, snap.serverNowMs);
+            const isPending = j.status === '대기중' || j.status === '처리중' || j.status === '재시도대기';
+            const canRetry = j.hasChunks && (j.isStuck || j.status === '오류' || j.status === '재시도대기');
+            const canCancel = isPending;
+            const scopeLabel = j.sectionTitle && j.sectionTitle !== 'ALL' ? j.sectionTitle : '전체 블록';
+            return `
+              <div class="p-3 hover:bg-slate-50/70 transition-colors ${j.isStuck ? 'bg-rose-50/40' : ''}">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      ${statusBadge(j)}
+                      <span class="text-xs font-black text-slate-900 truncate">${escapeHtml(j.sheetName || '-')}</span>
+                      <span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">${escapeHtml(scopeLabel)}</span>
+                    </div>
+                    <p class="text-[11px] font-semibold ${j.status === '오류' || j.isStuck ? 'text-rose-700' : 'text-slate-600'} mt-1 leading-relaxed break-words">
+                      ${escapeHtml(j.summary || '-')}
+                    </p>
+                    <div class="flex items-center gap-2 mt-1 text-[10px] font-semibold text-slate-400 flex-wrap">
+                      <span>접수: ${escapeHtml(j.createdAt || '-')}</span>
+                      ${elapsed ? `<span class="${isPending ? 'text-blue-600 font-bold' : ''}">· ${escapeHtml(elapsed)}</span>` : ''}
+                      ${j.retryCount > 0 ? `<span class="text-orange-600 font-bold">· 재시도 ${j.retryCount}회</span>` : ''}
+                    </div>
+                  </div>
+                  ${(canRetry || canCancel) ? `
+                    <div class="flex flex-col gap-1 shrink-0">
+                      ${canRetry ? `
+                        <button type="button" data-qmon-retry="${escapeHtml(j.jobId)}" ${busy ? 'disabled' : ''}
+                          class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-extrabold disabled:opacity-50">
+                          ${queueMonitor.busyAction === 'retry:' + j.jobId ? '요청중...' : '재시도'}
+                        </button>` : ''}
+                      ${canCancel ? `
+                        <button type="button" data-qmon-cancel="${escapeHtml(j.jobId)}" ${busy ? 'disabled' : ''}
+                          class="px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 hover:border-rose-200 text-[10px] font-bold disabled:opacity-50">
+                          ${queueMonitor.busyAction === 'cancel:' + j.jobId ? '취소중...' : '취소'}
+                        </button>` : ''}
+                    </div>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+
+    const finishedTotal = snap.completedCount + snap.errorCount;
+
+    modal.innerHTML = `
+      <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-sm md:text-base font-black truncate">📋 백그라운드 처리 현황</h3>
+          <p class="text-[11px] text-slate-300 font-medium truncate mt-0.5">
+            ${snap.pendingCount > 0 ? '5초마다 자동 갱신 · ' : ''}마지막 조회 ${escapeHtml(queueMonitor.lastFetchedAt || '-')} · 최근 ${snap.totalCount}건
+          </p>
+        </div>
+        <button type="button" id="pi-qmon-close-x" ${busy ? 'disabled' : ''}
+          class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 disabled:opacity-40">✕</button>
+      </div>
+
+      <div class="p-4 space-y-3">
+        ${bannerHtml}
+        ${noticeHtml}
+
+        <div class="grid grid-cols-4 gap-2">
+          ${tabBtn('all', '전체', snap.totalCount, 'text-slate-900')}
+          ${tabBtn('active', '대기·진행', snap.pendingCount, snap.queueHealth === 'stalled' ? 'text-rose-600' : 'text-blue-600')}
+          ${tabBtn('done', '완료', snap.completedCount, 'text-emerald-600')}
+          ${tabBtn('error', '오류·취소', snap.errorCount, 'text-rose-600')}
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+          <div class="max-h-[46vh] overflow-y-auto">
+            ${listHtml}
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="pi-qmon-refresh" ${busy ? 'disabled' : ''}
+            class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-extrabold disabled:opacity-50">
+            ${queueMonitor.loading ? '조회 중...' : '↻ 새로고침'}
+          </button>
+          ${finishedTotal > 0 ? `
+            <button type="button" id="pi-qmon-clear-done" ${busy ? 'disabled' : ''}
+              class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-600 text-xs font-bold disabled:opacity-50">
+              ${queueMonitor.busyAction === 'clear' ? '정리 중...' : '완료·오류 정리'}
+            </button>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5">
+          ${snap.pendingCount > 0 ? `
+            <button type="button" id="pi-qmon-footer-run" ${busy ? 'disabled' : ''}
+              class="px-3.5 py-2 rounded-xl ${snap.queueHealth === 'stalled' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'} text-white text-xs font-black disabled:opacity-50">
+              ${isBusyRun ? '실행 중...' : (snap.queueHealth === 'stalled' ? '🔄 다시 시작' : '⚡ 지금 처리')}
+            </button>` : ''}
+          <button type="button" id="pi-qmon-close-btn" ${busy ? 'disabled' : ''}
+            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black disabled:opacity-50">
+            닫기
+          </button>
+        </div>
+      </div>`;
+
+    modal.querySelector('#pi-qmon-close-x').addEventListener('click', () => closeQueueMonitor());
+    modal.querySelector('#pi-qmon-close-btn').addEventListener('click', () => closeQueueMonitor());
+    modal.querySelector('#pi-qmon-refresh').addEventListener('click', () => {
+      queueMonitor.notice = '';
+      fetchQueueStatus(false);
+      const refreshCb = (queueMonitor.ctx && queueMonitor.ctx.onQueueRefresh) || (state.ctx && state.ctx.onQueueRefresh);
+      if (typeof refreshCb === 'function') refreshCb();
+    });
+
+    const runBtn = modal.querySelector('#pi-qmon-run-btn');
+    const footerRunBtn = modal.querySelector('#pi-qmon-footer-run');
+    const onRunClick = () => triggerRunQueueNow(snap.queueHealth === 'stalled');
+    if (runBtn) runBtn.addEventListener('click', onRunClick);
+    if (footerRunBtn) footerRunBtn.addEventListener('click', onRunClick);
+
+    const clearDoneBtn = modal.querySelector('#pi-qmon-clear-done');
+    if (clearDoneBtn) {
+      clearDoneBtn.addEventListener('click', () => {
+        if (!confirm(`완료·오류·취소 기록 ${finishedTotal}건을 목록에서 정리할까요?\n(대기·진행 중인 항목은 그대로 유지됩니다)`)) return;
+        postQueueMonitorAction({ action: 'clearFinishedOcrJobs' }, 'clear', '완료·오류 기록을 깔끔하게 정리했습니다.');
+      });
+    }
+
+    modal.querySelectorAll('[data-qmon-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        queueMonitor.filter = btn.getAttribute('data-qmon-filter') || 'all';
+        renderQueueMonitor();
+      });
+    });
+
+    modal.querySelectorAll('[data-qmon-retry]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jobId = btn.getAttribute('data-qmon-retry');
+        if (!jobId) return;
+        postQueueMonitorAction({ action: 'retryOcrJob', jobId: jobId }, 'retry:' + jobId, '재시도 대기열에 등록했습니다. 잠시 후 자동 실행됩니다.');
+      });
+    });
+
+    modal.querySelectorAll('[data-qmon-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jobId = btn.getAttribute('data-qmon-cancel');
+        if (!jobId) return;
+        if (!confirm('이 대기 작업을 취소할까요?')) return;
+        postQueueMonitorAction({ action: 'cancelOcrJob', jobId: jobId }, 'cancel:' + jobId, '작업을 취소했습니다.');
+      });
+    });
+  }
+
+  function closeQueueMonitor(opts) {
+    const fromPopstate = Boolean(opts && opts.fromPopstate === true);
+    const wasOpen = queueMonitor.open;
+    queueMonitor.open = false;
+    clearQueueMonitorPoll();
+    const backdrop = document.getElementById('pi-qmon-backdrop');
+    if (backdrop) backdrop.classList.remove('open');
+    if (wasOpen && !fromPopstate && historyStackDepth > 0) {
+      popOcrHash(1);
+    }
+  }
+
+  function openPreventiveOcrQueueMonitor(ctx) {
+    ensureQueueMonitorDOM();
+    if (ctx && ctx.onBadgeUpdate) {
+      lastQueueBadgeCallback = ctx.onBadgeUpdate;
+    }
+    const wasAlreadyOpen = queueMonitor.open;
+    queueMonitor.open = true;
+    queueMonitor.ctx = Object.assign({}, queueMonitor.ctx || {}, ctx || {});
+    queueMonitor.notice = '';
+    if (!wasAlreadyOpen) {
+      pushOcrHash('#ocr-queue-monitor');
+    }
+    const backdrop = document.getElementById('pi-qmon-backdrop');
+    backdrop.classList.add('open');
+    renderQueueMonitor();
+    fetchQueueStatus(false, queueMonitor.ctx);
+  }
+
+  async function pollPreventiveOcrQueueBadge(ctx) {
+    if (!ctx || !ctx.gasUrl) return null;
+    if (typeof ctx.onBadgeUpdate === 'function') {
+      lastQueueBadgeCallback = ctx.onBadgeUpdate;
+    }
+    queueMonitor.ctx = Object.assign({}, queueMonitor.ctx || {}, ctx);
+    return fetchQueueStatus(true, ctx);
+  }
+
   global.openPreventivePhotoOcr = openPreventivePhotoOcr;
+  global.openPreventiveOcrQueueMonitor = openPreventiveOcrQueueMonitor;
+  global.pollPreventiveOcrQueueBadge = pollPreventiveOcrQueueBadge;
 })(window);

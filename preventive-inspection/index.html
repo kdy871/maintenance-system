@@ -251,6 +251,12 @@
                         <i data-lucide="camera" class="w-3.5 h-3.5"></i>
                         <span>사진 자동입력</span>
                     </button>
+                    <button type="button" id="ocr-queue-monitor-btn" onclick="openOcrQueueMonitorModal()" title="백그라운드 사진 처리 전체 현황 확인"
+                        class="px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm shrink-0 flex items-center gap-1.5 active:scale-95 transition-all">
+                        <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+                        <span>처리현황</span>
+                        <span id="ocr-queue-badge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none"></span>
+                    </button>
                     <button type="button" onclick="fillVisibleDropdownDefaults()"
                         class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 shrink-0 flex items-center gap-1 active:scale-95">
                         <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
@@ -414,6 +420,7 @@
             updateLiveClock();
             setInterval(updateLiveClock, 10000);
             loadFromSheet(false, readLastSheetName());
+            setTimeout(() => refreshOcrQueueBadge(), 1200);
         });
 
         function setSyncPill(mode, text) {
@@ -1750,6 +1757,67 @@
             }
         }
 
+        let ocrBadgePollTimer = null;
+
+        function updateOcrQueueBadgeUI(snap) {
+            const btn = document.getElementById('ocr-queue-monitor-btn');
+            const badge = document.getElementById('ocr-queue-badge');
+            if (!btn || !badge || !snap) return;
+
+            const pending = Number(snap.pendingCount || 0);
+            const isStalled = snap.queueHealth === 'stalled';
+
+            if (pending > 0 && isStalled) {
+                btn.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-600 text-white hover:bg-rose-700 shadow-sm shrink-0 flex items-center gap-1.5 active:scale-95 transition-all';
+                badge.className = 'inline-flex items-center px-1.5 py-0.5 rounded-full bg-white text-rose-700 text-[10px] font-black leading-none animate-pulse';
+                badge.textContent = `멈춤 ${pending}`;
+            } else if (pending > 0) {
+                btn.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm shrink-0 flex items-center gap-1.5 active:scale-95 transition-all';
+                badge.className = 'inline-flex items-center px-1.5 py-0.5 rounded-full bg-blue-500 text-white text-[10px] font-black leading-none animate-pulse';
+                badge.textContent = `진행 ${pending}`;
+            } else {
+                btn.className = 'px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm shrink-0 flex items-center gap-1.5 active:scale-95 transition-all';
+                badge.className = 'hidden px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none';
+                badge.textContent = '';
+            }
+
+            if (ocrBadgePollTimer) {
+                clearTimeout(ocrBadgePollTimer);
+                ocrBadgePollTimer = null;
+            }
+            if (pending > 0) {
+                ocrBadgePollTimer = setTimeout(() => refreshOcrQueueBadge(), 25000);
+            }
+        }
+
+        function refreshOcrQueueBadge() {
+            if (isDemoMode || typeof pollPreventiveOcrQueueBadge !== 'function') return;
+            pollPreventiveOcrQueueBadge({
+                gasUrl: GAS_WEB_APP_URL,
+                onBadgeUpdate: updateOcrQueueBadgeUI,
+                onQueueRefresh: () => {
+                    loadFromSheet(false, sheetData.activeSheet);
+                }
+            });
+        }
+
+        function openOcrQueueMonitorModal() {
+            if (isDemoMode) {
+                showToast('구글 Apps Script 연동 후 백그라운드 처리 현황을 확인할 수 있습니다.');
+                return;
+            }
+            if (typeof openPreventiveOcrQueueMonitor === 'function') {
+                openPreventiveOcrQueueMonitor({
+                    gasUrl: GAS_WEB_APP_URL,
+                    activeSheet: sheetData.activeSheet,
+                    onBadgeUpdate: updateOcrQueueBadgeUI,
+                    onQueueRefresh: () => {
+                        loadFromSheet(false, sheetData.activeSheet);
+                    }
+                });
+            }
+        }
+
         function openPhotoOcrModal() {
             if (isDemoMode) {
                 showToast('구글 Apps Script 연동 후 사진 자동입력을 사용할 수 있습니다.');
@@ -1766,6 +1834,7 @@
                     activeSectionTitle: activeSectionTitle,
                     items: sheetData.items,
                     workingValues: workingValues,
+                    onBadgeUpdate: updateOcrQueueBadgeUI,
                     onQueueRefresh: () => {
                         loadFromSheet(false, sheetData.activeSheet);
                     },
@@ -2008,7 +2077,7 @@
             return escapeHtml(str).replace(/`/g, '&#96;');
         }
     </script>
-    <script src="./photo-ocr.js?v=14"></script>
+    <script src="./photo-ocr.js?v=15"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="preventive" data-hide-bottom-nav="true"></script>
 </body>
 
