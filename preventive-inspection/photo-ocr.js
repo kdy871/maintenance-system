@@ -607,11 +607,14 @@
     state.queueRunningNow = true;
     queueMonitor.busyAction = 'run';
     queueMonitor.notice = forceRecover
-      ? '멈춘 작업을 복구하여 서버에서 다시 실행하고 있습니다... (최대 1~2분 소요)'
-      : '서버 대기열 작업을 즉시 실행하고 있습니다...';
+      ? '멈춘 작업을 서버에서 복구 실행 중입니다. 이 창을 닫아도 서버에서 계속 처리됩니다.'
+      : '서버에서 대기열 처리를 시작했습니다. 이 창을 닫아도 서버에서 계속 처리됩니다.';
     queueMonitor.noticeType = 'info';
     if (state.open) renderModal();
-    if (queueMonitor.open) renderQueueMonitor();
+    if (queueMonitor.open) {
+      renderQueueMonitor();
+      scheduleQueueMonitorPoll();
+    }
     try {
       const res = await fetch(ctx.gasUrl, {
         method: 'POST',
@@ -1650,14 +1653,14 @@
     backdrop.id = 'pi-qmon-backdrop';
     backdrop.innerHTML = `<div id="pi-qmon-modal" role="dialog" aria-modal="true" aria-label="백그라운드 처리 현황"></div>`;
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop && !queueMonitor.busyAction) {
+      if (e.target === backdrop) {
         closeQueueMonitor();
       }
     });
     document.body.appendChild(backdrop);
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && queueMonitor.open && !queueMonitor.busyAction) {
+      if (e.key === 'Escape' && queueMonitor.open) {
         closeQueueMonitor();
       }
     });
@@ -1674,9 +1677,10 @@
     clearQueueMonitorPoll();
     if (!queueMonitor.open) return;
     const snap = queueMonitor.snapshot;
-    if (snap && snap.pendingCount > 0 && !queueMonitor.busyAction) {
+    const allowPoll = !queueMonitor.busyAction || queueMonitor.busyAction === 'run';
+    if (snap && (snap.pendingCount > 0 || queueMonitor.busyAction === 'run') && allowPoll) {
       queueMonitor.pollTimer = setTimeout(() => {
-        if (queueMonitor.open && !queueMonitor.busyAction) {
+        if (queueMonitor.open && (!queueMonitor.busyAction || queueMonitor.busyAction === 'run')) {
           fetchQueueStatus(true);
         }
       }, 5000);
@@ -1898,8 +1902,8 @@
             ${snap.pendingCount > 0 ? '5초마다 자동 갱신 · ' : ''}마지막 조회 ${escapeHtml(queueMonitor.lastFetchedAt || '-')} · 최근 ${snap.totalCount}건
           </p>
         </div>
-        <button type="button" id="pi-qmon-close-x" ${busy ? 'disabled' : ''}
-          class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold shrink-0 disabled:opacity-40">✕</button>
+        <button type="button" id="pi-qmon-close-x"
+          class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold shrink-0">✕</button>
       </div>
 
       <div class="p-4 space-y-3">
@@ -1922,7 +1926,7 @@
 
       <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
-          <button type="button" id="pi-qmon-refresh" ${busy ? 'disabled' : ''}
+          <button type="button" id="pi-qmon-refresh" ${busy && !isBusyRun ? 'disabled' : ''}
             class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-extrabold disabled:opacity-50">
             ${queueMonitor.loading ? '조회 중...' : '↻ 새로고침'}
           </button>
@@ -1938,9 +1942,9 @@
               class="px-3.5 py-2 rounded-xl ${snap.queueHealth === 'stalled' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700'} text-white text-xs font-black disabled:opacity-50">
               ${isBusyRun ? '실행 중...' : (snap.queueHealth === 'stalled' ? '🔄 다시 시작' : '⚡ 지금 처리')}
             </button>` : ''}
-          <button type="button" id="pi-qmon-close-btn" ${busy ? 'disabled' : ''}
-            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black disabled:opacity-50">
-            닫기
+          <button type="button" id="pi-qmon-close-btn"
+            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">
+            ${isBusyRun ? '닫기 (백그라운드 계속)' : '닫기'}
           </button>
         </div>
       </div>`;
