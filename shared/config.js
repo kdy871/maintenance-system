@@ -62,7 +62,7 @@
     endpoints: {
       brushStatus: 'https://script.google.com/macros/s/AKfycbyn5VaSQ0Fd21EgY5OcHQRPc7-oRpwQTiGzoaJlXnWeNCPPpM3CWUynSGPnjYKb5LO7jg/exec',
       sootBlower: 'https://script.google.com/macros/s/AKfycbwyJgKM4gfPmd3qHx7XuuazUENcOKMvQ_oBZ_6HpVOzV1WeHYMjbglkxSQ_pMB2BRno/exec',
-      epManager: 'https://script.google.com/macros/s/AKfycbxgS2_Quh2MCxGAebBf9Uydp7gR1UpKGoHfq4lt40H8LXh9zmTRfpFaEGVHnlhEVmetRA/exec',
+      epExternalUrl: 'https://3-ep-smps-pnl.netlify.app/',
       preventiveInspection: 'https://script.google.com/macros/s/AKfycby5JI00cAiE2VLEvwDnlqBzoz6URpDkjvilPLRD7w7dvi2plk82cOav9GSAeGPEIN5taA/exec',
       dues: 'https://script.google.com/macros/s/AKfycbyh6D4uJpCMpUhO_g-DmF4d-qrHh8_U2NAvUTtinKgPYjybeSohrDMzwigP5qiW2r-31Q/exec'
     },
@@ -70,10 +70,8 @@
       brushStatus: 'brush_stats_cache',
       sootBlower: 'soot_blower_all_data',
       sootBlowerLegacy: 'sb_total_records_cache',
-      epManager: 'ep_manager_cache',
       preventiveSummary: 'prev_insp_portal_summary',
       lastSyncAt: 'oneplant_last_sync_at'
-    },
-    epZones: ['ZONE 3-A', 'ZONE 3-B', 'ZONE 4-A', 'ZONE 4-B']
+    }
   };
 })(window);

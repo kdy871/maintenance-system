@@ -77,7 +77,8 @@
       {
         id: 'ep',
         label: 'EP설비',
-        href: resolvePath('tr/index.html'),
+        href: 'https://3-ep-smps-pnl.netlify.app/',
+        external: true,
         svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>'
       }
     ];
@@ -90,7 +91,7 @@
       navItems
         .map(
           (item) =>
-            `<a href="${item.href}" class="op-nav-item ${activeTab === item.id ? 'active' : ''}">${item.svg}<span>${item.label}</span></a>`
+            `<a href="${item.href}"${item.external ? ' target="_blank" rel="noopener noreferrer"' : ''} class="op-nav-item ${activeTab === item.id ? 'active' : ''}">${item.svg}<span>${item.label}</span></a>`
         )
         .join('') +
       '</div>';

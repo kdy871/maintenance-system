@@ -53,12 +53,6 @@
       "short_name": "브러쉬",
       "url": "./brush-status/inspector.html",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "EP 설비 관리",
-      "short_name": "EP 설비",
-      "url": "./tr/index.html",
-      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

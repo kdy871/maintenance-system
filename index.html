@@ -264,8 +264,8 @@
                 </div>
             </a>
 
-            <!-- 6. EP 설비 관리 -->
-            <a href="./tr/index.html" class="order-6 md:order-none group block">
+            <!-- 6. EP 설비 관리 (외부 관리 시스템 연결) -->
+            <a href="https://3-ep-smps-pnl.netlify.app/" target="_blank" rel="noopener noreferrer" class="order-6 md:order-none group block">
                 <div
                     class="app-card min-h-[76px] md:min-h-0 h-full p-4 md:p-8 rounded-2xl md:rounded-[2rem] border border-slate-200/70 md:border-slate-100 shadow-sm relative overflow-hidden flex flex-row md:flex-col items-center md:items-start gap-3.5 md:gap-0">
                     <div
@@ -278,15 +278,15 @@
                             EP 설비 관리</h2>
                         <p
                             class="text-slate-500 text-xs md:text-sm font-medium md:font-normal md:leading-relaxed mt-0.5 md:mt-0 mb-0 md:mb-8 truncate md:whitespace-normal">
-                            패널/모듈 상태 점검 및 고장 이력 관리
+                            패널/모듈 상태 점검 및 고장 이력 관리 (외부 연결)
                         </p>
                         <div
                             class="mt-auto hidden md:flex items-center text-xs font-bold text-indigo-600 uppercase tracking-wider">
-                            Open System <i data-lucide="arrow-right"
+                            Open System <i data-lucide="external-link"
                                 class="w-3 h-3 ml-2 group-hover:translate-x-1 transition-transform"></i>
                         </div>
                     </div>
-                    <i data-lucide="chevron-right" class="w-5 h-5 text-slate-300 shrink-0 md:hidden"></i>
+                    <i data-lucide="external-link" class="w-4 h-4 text-slate-400 shrink-0 md:hidden"></i>
                 </div>
             </a>
 
@@ -391,7 +391,7 @@
         function closeSearchModal() {
             searchModal.classList.add('hidden');
             searchInput.value = '';
-            searchResultsBox.innerHTML = '<div class="p-6 text-center text-xs font-medium text-slate-400">작업지시서 · 예방점검 · 브러쉬 · EP · Soot Blower를 한 번에 검색합니다.</div>';
+            searchResultsBox.innerHTML = '<div class="p-6 text-center text-xs font-medium text-slate-400">작업지시서 · 예방점검 · 브러쉬 · Soot Blower를 한 번에 검색합니다.</div>';
         }
 
         document.addEventListener('keydown', (e) => {
@@ -401,7 +401,7 @@
         function runGlobalSearch(rawQuery) {
             const q = rawQuery.trim().toLowerCase();
             if (!q) {
-                searchResultsBox.innerHTML = '<div class="p-6 text-center text-xs font-medium text-slate-400">작업지시서 · 예방점검 · 브러쉬 · EP · Soot Blower를 한 번에 검색합니다.</div>';
+                searchResultsBox.innerHTML = '<div class="p-6 text-center text-xs font-medium text-slate-400">작업지시서 · 예방점검 · 브러쉬 · Soot Blower를 한 번에 검색합니다.</div>';
                 return;
             }
 
@@ -424,28 +424,6 @@
                     }
                 });
             });
-
-            const epCache = safeJsonParse(CFG.cacheKeys.epManager, {});
-            if (epCache && typeof epCache === 'object') {
-                Object.entries(epCache).forEach(([zoneId, panels]) => {
-                    if (!panels || typeof panels !== 'object') return;
-                    Object.values(panels).forEach((mods) => {
-                        if (!Array.isArray(mods)) return;
-                        mods.forEach((m) => {
-                            const hay = `${zoneId} pnl-${m.panelId} mod-${m.moduleId} ${m.id || ''} ${m.status || ''} ${m.memo || ''} ${m.technician || ''} ${m.errorCode || ''}`.toLowerCase();
-                            if (hay.includes(q)) {
-                                matches.push({
-                                    category: `EP · ${zoneId}`,
-                                    badgeCls: m.status === 'ERROR' ? 'bg-rose-50 text-rose-600' : (m.status === 'CHECK' ? 'bg-amber-50 text-amber-700' : 'bg-indigo-50 text-indigo-700'),
-                                    title: `PNL-${m.panelId} / Mod-${m.moduleId} (${m.status || 'NORMAL'})`,
-                                    sub: [m.errorCode, m.technician, m.memo].filter(Boolean).join(' · ') || '상태 기록 확인',
-                                    href: './tr/index.html'
-                                });
-                            }
-                        });
-                    });
-                });
-            }
 
             const brushStats = safeJsonParse(CFG.cacheKeys.brushStatus, []);
             if (Array.isArray(brushStats)) {
@@ -581,29 +559,7 @@
                 }
             })());
 
-            // 4. EP 설비 (4개 ZONE 병렬 요청)
-            jobs.push((async () => {
-                try {
-                    const epCache = {};
-                    await Promise.all(CFG.epZones.map(async (zoneId) => {
-                        try {
-                            const res = await fetch(`${CFG.endpoints.epManager}?id=${encodeURIComponent(zoneId)}&t=${Date.now()}`);
-                            if (!res.ok) return;
-                            const result = await res.json();
-                            if (result && !result.error && result.panels) {
-                                epCache[zoneId] = result.panels;
-                            }
-                        } catch {}
-                    }));
-                    if (Object.keys(epCache).length > 0) {
-                        localStorage.setItem(CFG.cacheKeys.epManager, JSON.stringify(epCache));
-                    }
-                } catch (e) {
-                    console.warn('Pre-fetch failed (ep_manager):', e);
-                }
-            })());
-
-            // 5. 예방점검 기본 시트 요약 (읽기 전용 - 임시저장 draft는 절대 건드리지 않음)
+            // 4. 예방점검 기본 시트 요약 (읽기 전용 - 임시저장 draft는 절대 건드리지 않음)
             jobs.push((async () => {
                 try {
                     const res = await fetch(`${CFG.endpoints.preventiveInspection}?t=${Date.now()}`);

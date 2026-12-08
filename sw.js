@@ -4,7 +4,7 @@
  * - 동일 출처 정적 파일(HTML/JS/CSS/아이콘)은 Network-First 전략으로 최신화 유지 + 오프라인 캐시 폴백
  */
 
-const CACHE_NAME = 'oneplant-shell-v43';
+const CACHE_NAME = 'oneplant-shell-v44';
 
 const APP_SHELL_URLS = [
   './',
@@ -35,7 +35,6 @@ const APP_SHELL_URLS = [
   './brush-status/dashboard.html',
   './brush-status/monthly_stats.html',
   './soot-blower-app/index.html',
-  './tr/index.html',
   './dues-app/index.html'
 ];
 
