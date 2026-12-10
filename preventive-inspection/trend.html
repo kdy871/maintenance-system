@@ -223,32 +223,42 @@
     <!-- 메인 컨텐츠 -->
     <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-32 lg:pb-20 space-y-3 flex-1">
 
-        <!-- 1. 상단 통합 컨트롤 바 (컴팩트 배치 · 주기 통합 테두리 · 회차+정렬 통합 테두리) -->
-        <section class="bg-white rounded-2xl border border-slate-200 p-2 sm:p-2.5 shadow-sm space-y-1.5">
-            <!-- 1줄: 파트 + [주간|월간|분기] 통합바 + [4회|8회|12회|전체 | 과거→최신] 통합바 -->
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                    <div class="flex items-center gap-1 shrink-0">
-                        <span class="w-1 h-4 rounded-full bg-indigo-600 shrink-0"></span>
-                        <select id="trend-part-select" onchange="handlePartChange()" aria-label="파트 선택"
-                            class="op-compact-select px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-black text-slate-900 focus:outline-none focus:border-indigo-500 cursor-pointer">
-                        </select>
-                    </div>
-                    <div id="trend-cycle-tabs"
-                        class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold"></div>
+        <!-- 1. 상단 통합 컨트롤 바 (예방점검·종합검토와 동일 1탭 6파트 버튼 + 주기/회차 통합 바) -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-2.5">
+            <!-- 1단계: 담당 파트 선택 (1회 터치 즉시 전환) -->
+            <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
+                    <span id="trend-active-sheet-label" class="text-[10px] font-bold text-slate-400 truncate">연동 시트: -</span>
+                </div>
+                <div id="trend-part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 md:gap-2">
+                    <!-- Dynamic 6 Part Buttons -->
+                </div>
+            </div>
+
+            <!-- 2단계: 선택된 파트 · [주간|월간|분기] 통합바 + [4회|8회|12회|전체 | 과거→최신] 통합바 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2 flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="w-1.5 h-4 rounded-full bg-indigo-600 shrink-0"></span>
+                    <span id="trend-part-title" class="text-xs font-extrabold text-slate-700">터빈전기 · 트렌드</span>
                 </div>
 
-                <!-- 기간 선택 + 순서 토글: 하나의 테두리 안쪽에 통합 (특정 블록 진입 시 표시) -->
-                <div id="trend-range-controls" class="hidden inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold max-w-full">
-                    <button type="button" onclick="setRangeLimit(4)" data-range="4" class="range-btn px-2 py-1 rounded-md text-slate-600">4회</button>
-                    <button type="button" onclick="setRangeLimit(8)" data-range="8" class="range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">8회</button>
-                    <button type="button" onclick="setRangeLimit(12)" data-range="12" class="range-btn px-2 py-1 rounded-md text-slate-600">12회</button>
-                    <button type="button" onclick="setRangeLimit(0)" data-range="0" class="range-btn px-2 py-1 rounded-md text-slate-600">전체</button>
-                    <span class="w-px h-3.5 bg-slate-300 mx-0.5 shrink-0" aria-hidden="true"></span>
-                    <button type="button" id="order-toggle-btn" onclick="toggleDateOrder()" title="날짜 정렬 방향 전환"
-                        class="px-2 py-1 rounded-md bg-white hover:bg-indigo-50 text-indigo-700 font-extrabold shadow-sm shrink-0 whitespace-nowrap transition-colors">
-                        과거→최신
-                    </button>
+                <div class="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+                    <div id="trend-cycle-tabs"
+                        class="inline-flex items-center bg-white p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold"></div>
+
+                    <!-- 기간 선택 + 순서 토글: 하나의 테두리 안쪽에 통합 (특정 블록 진입 시 표시) -->
+                    <div id="trend-range-controls" class="hidden inline-flex items-center bg-white p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold max-w-full">
+                        <button type="button" onclick="setRangeLimit(4)" data-range="4" class="range-btn px-2 py-1 rounded-md text-slate-600">4회</button>
+                        <button type="button" onclick="setRangeLimit(8)" data-range="8" class="range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">8회</button>
+                        <button type="button" onclick="setRangeLimit(12)" data-range="12" class="range-btn px-2 py-1 rounded-md text-slate-600">12회</button>
+                        <button type="button" onclick="setRangeLimit(0)" data-range="0" class="range-btn px-2 py-1 rounded-md text-slate-600">전체</button>
+                        <span class="w-px h-3.5 bg-slate-300 mx-0.5 shrink-0" aria-hidden="true"></span>
+                        <button type="button" id="order-toggle-btn" onclick="toggleDateOrder()" title="날짜 정렬 방향 전환"
+                            class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold shrink-0 whitespace-nowrap transition-colors">
+                            과거→최신
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -373,12 +383,12 @@
         const LAST_SHEET_KEY = `prev_insp_last_sheet_v1::${SPREADSHEET_ID}`;
 
         const PARTS = [
-            { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'] },
-            { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'] },
-            { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'] },
-            { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'] },
-            { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'] },
-            { id: 'etc', label: '기타', keywords: ['기타', '공용'] }
+            { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'], icon: 'zap', activeCls: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
+            { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'], icon: 'flame', activeCls: 'bg-orange-500 text-white border-orange-500 shadow-sm' },
+            { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'], icon: 'power', activeCls: 'bg-indigo-600 text-white border-indigo-600 shadow-sm' },
+            { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'], icon: 'cpu', activeCls: 'bg-purple-600 text-white border-purple-600 shadow-sm' },
+            { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'], icon: 'droplets', activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
+            { id: 'etc', label: '기타', keywords: ['기타', '공용'], icon: 'layers', activeCls: 'bg-slate-700 text-white border-slate-700 shadow-sm' }
         ];
         const CYCLES = [
             { id: 'weekly', label: '주간', keywords: ['주간'] },
@@ -639,11 +649,27 @@
             const badge = document.getElementById('header-part-badge');
             if (badge) badge.textContent = activePart.label;
 
-            const partSel = document.getElementById('trend-part-select');
-            if (partSel) {
-                partSel.innerHTML = PARTS.map(p => {
+            const partTitleEl = document.getElementById('trend-part-title');
+            if (partTitleEl) partTitleEl.textContent = `${activePart.label} · 트렌드`;
+
+            const activeSheetEl = document.getElementById('trend-active-sheet-label');
+            if (activeSheetEl) activeSheetEl.textContent = `연동 시트: ${sheetData.activeSheet || '-'}`;
+
+            const partBar = document.getElementById('trend-part-buttons-bar');
+            if (partBar) {
+                partBar.innerHTML = PARTS.map(p => {
+                    const isSelected = p.id === activePartId;
                     const has = findAnySheetsForPart(p).length > 0;
-                    return `<option value="${p.id}" ${p.id === activePartId ? 'selected' : ''}>${p.label}${has ? '' : ' (미연결)'}</option>`;
+                    return `
+                        <button type="button" onclick="selectPart('${p.id}')"
+                            class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border text-xs md:text-sm font-extrabold transition-all active:scale-95 ${isSelected
+                                ? p.activeCls
+                                : (has
+                                    ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                                    : 'bg-slate-50 text-slate-400 border-slate-200/70')}">
+                            <i data-lucide="${p.icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                            <span class="truncate">${escapeHtml(p.label)}</span>
+                        </button>`;
                 }).join('');
             }
 
@@ -708,12 +734,12 @@
             if (orderBtn) {
                 orderBtn.textContent = chronologicalOrder ? '과거→최신' : '최신→과거';
             }
+
+            lucide.createIcons();
         }
 
-        function handlePartChange() {
-            const sel = document.getElementById('trend-part-select');
-            if (!sel) return;
-            const part = PARTS.find(p => p.id === sel.value);
+        function selectPart(partId) {
+            const part = PARTS.find(p => p.id === partId);
             if (!part) return;
             activePartId = part.id;
             let target = null;
@@ -727,6 +753,10 @@
             }
             if (!target) {
                 showToast(`[${part.label}] 연결된 시트가 없습니다.`);
+                renderControls();
+                return;
+            }
+            if (target === sheetData.activeSheet) {
                 renderControls();
                 return;
             }

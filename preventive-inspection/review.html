@@ -90,28 +90,37 @@
     <!-- 메인 컨텐츠 -->
     <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-16 space-y-3 flex-1">
 
-        <!-- 1. 선택 파트 · 주기 전환 + 연도/월/주차 이력 탐색기 + KPI -->
+        <!-- 1. 담당 파트 선택(예방점검과 동일 1탭 6버튼) · 주기 전환 + 연도/월/주차 이력 탐색기 + KPI -->
         <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
-            <!-- 상단: 파트 선택(좌측 통합) + 주간/월간/분기 탭 + 우측 트렌드 버튼 (앱·웹 동일 1줄 배치) -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="w-1.5 h-4 rounded-full bg-indigo-600 shrink-0"></span>
-                        <select id="part-switch-select" onchange="handlePartSwitch()" aria-label="파트 선택"
-                            class="op-compact-select px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs md:text-sm font-black text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white cursor-pointer transition-colors">
-                        </select>
-                    </div>
+            <!-- 1단계: 담당 파트 선택 (1회 터치 즉시 전환 · 예방점검과 동일 배치) -->
+            <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
+                    <span id="active-sheet-label" class="text-[10px] font-bold text-slate-400 truncate">연동 시트: -</span>
+                </div>
+                <div id="part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 md:gap-2">
+                    <!-- Dynamic Part Buttons -->
+                </div>
+            </div>
+
+            <!-- 2단계: 선택된 파트의 주기 (주간 / 월간 / 분기) + 우측 트렌드 버튼 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="w-1.5 h-4 rounded-full bg-indigo-600"></span>
+                    <span id="part-title-label" class="text-xs font-extrabold text-slate-700">터빈전기 · 종합 검토</span>
+                </div>
+                <div class="flex items-center justify-between sm:justify-end gap-2 flex-1 min-w-0">
                     <div id="cycle-tabs-bar" class="flex flex-wrap items-center gap-1.5">
                         <!-- 주간 / 월간 / 분기 탭 (각각 독립 확인) -->
                     </div>
+                    <button type="button" onclick="openTrendPage()"
+                        class="px-3 py-1.5 rounded-lg text-xs md:text-sm font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                        title="선택한 시트/블록의 시계열 트렌드 비교 페이지 열기">
+                        <i data-lucide="trending-up" class="w-3.5 h-3.5"></i>
+                        <span class="sm:hidden">트렌드</span>
+                        <span class="hidden sm:inline">트렌드 비교</span>
+                    </button>
                 </div>
-                <button type="button" onclick="openTrendPage()"
-                    class="ml-auto inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-extrabold shadow-sm shadow-indigo-500/20 transition-colors active:scale-95 shrink-0"
-                    title="선택한 시트/블록의 시계열 트렌드 비교 페이지 열기">
-                    <i data-lucide="trending-up" class="w-3.5 h-3.5"></i>
-                    <span class="sm:hidden">트렌드</span>
-                    <span class="hidden sm:inline">트렌드 비교</span>
-                </button>
             </div>
 
             <!-- 기간 / 과거 이력 탐색기 (2025년 · 2026년 → 1월~12월 → 주차/회차) -->
@@ -403,12 +412,12 @@
         const REVIEWER_NAME_KEY = 'prev_insp_last_reviewer_name_v1';
 
         const PARTS = [
-            { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'] },
-            { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'] },
-            { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'] },
-            { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'] },
-            { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'] },
-            { id: 'etc', label: '기타', keywords: ['기타', '공용'] }
+            { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'], icon: 'zap', activeCls: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
+            { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'], icon: 'flame', activeCls: 'bg-orange-500 text-white border-orange-500 shadow-sm' },
+            { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'], icon: 'power', activeCls: 'bg-indigo-600 text-white border-indigo-600 shadow-sm' },
+            { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'], icon: 'cpu', activeCls: 'bg-purple-600 text-white border-purple-600 shadow-sm' },
+            { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'], icon: 'droplets', activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
+            { id: 'etc', label: '기타', keywords: ['기타', '공용'], icon: 'layers', activeCls: 'bg-slate-700 text-white border-slate-700 shadow-sm' }
         ];
         const CYCLES = [
             { id: 'weekly', label: '주간', keywords: ['주간'] },
@@ -899,11 +908,26 @@
             const titleEl = document.getElementById('part-title-label');
             if (titleEl) titleEl.textContent = `${activePart.label} · 종합 검토`;
 
-            const partSelect = document.getElementById('part-switch-select');
-            if (partSelect) {
-                partSelect.innerHTML = PARTS.map(p => {
+            const activeSheetLabel = document.getElementById('active-sheet-label');
+            if (activeSheetLabel) {
+                activeSheetLabel.textContent = `연동 시트: ${sheetData.activeSheet || '-'}`;
+            }
+
+            const partBar = document.getElementById('part-buttons-bar');
+            if (partBar) {
+                partBar.innerHTML = PARTS.map(p => {
+                    const isSelected = p.id === activePartId;
                     const hasSheets = findAnySheetsForPart(p).length > 0;
-                    return `<option value="${p.id}" ${p.id === activePartId ? 'selected' : ''}>${p.label}${hasSheets ? '' : ' (미연결)'}</option>`;
+                    return `
+                        <button type="button" onclick="selectPart('${p.id}')"
+                            class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border text-xs md:text-sm font-extrabold transition-all active:scale-95 ${isSelected
+                                ? p.activeCls
+                                : (hasSheets
+                                    ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                                    : 'bg-slate-50 text-slate-400 border-slate-200/70')}">
+                            <i data-lucide="${p.icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                            <span class="truncate">${escapeHtml(p.label)}</span>
+                        </button>`;
                 }).join('');
             }
 
@@ -915,26 +939,28 @@
                     if (tabName) matchedTabs.add(tabName);
                     const isCurrent = tabName && tabName === sheetData.activeSheet;
                     if (tabName) {
-                        return `<button type="button" onclick="switchToSheet('${escapeHtml(tabName).replace(/'/g, "\\'")}')"
+                        return `<button type="button" data-sheet="${escapeHtml(tabName)}" onclick="switchToSheet(this.dataset.sheet)"
                             class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
                                 ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">${c.label}</button>`;
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${c.label}</button>`;
                     }
                     return `<button type="button" disabled
-                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-200 bg-slate-50/50 text-slate-300 cursor-not-allowed">${c.label}</button>`;
+                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-300 bg-slate-100/70 text-slate-400 cursor-not-allowed">${c.label}</button>`;
                 }).join('');
 
                 const extraSheets = findAnySheetsForPart(activePart).filter(n => !matchedTabs.has(n));
                 if (matchedTabs.size === 0 && extraSheets.length > 0) html = '';
                 extraSheets.forEach(name => {
                     const isCurrent = name === sheetData.activeSheet;
-                    html += `<button type="button" onclick="switchToSheet('${escapeHtml(name).replace(/'/g, "\\'")}')"
+                    html += `<button type="button" data-sheet="${escapeHtml(name)}" onclick="switchToSheet(this.dataset.sheet)"
                         class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
                             ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">${escapeHtml(name)}</button>`;
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${escapeHtml(name)}</button>`;
                 });
                 cycleBar.innerHTML = html;
             }
+
+            lucide.createIcons();
         }
 
         // 연도(2025, 2026...) · 1월~12월 · 주차 선택기 렌더링
@@ -1095,10 +1121,8 @@
             selectSnapshotCol(periodSnapshots[0].colIdx);
         }
 
-        function handlePartSwitch() {
-            const sel = document.getElementById('part-switch-select');
-            if (!sel) return;
-            const part = PARTS.find(p => p.id === sel.value);
+        function selectPart(partId) {
+            const part = PARTS.find(p => p.id === partId);
             if (!part) return;
             activePartId = part.id;
 
@@ -1113,6 +1137,10 @@
             }
             if (!targetSheet) {
                 showToast(`[${part.label}] 관련 시트 탭이 없습니다.`);
+                renderHeaderAndTabs();
+                return;
+            }
+            if (targetSheet === sheetData.activeSheet) {
                 renderHeaderAndTabs();
                 return;
             }
