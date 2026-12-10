@@ -1,22 +1,31 @@
 /**
- * ONE PLANT 작업지시서 - 엑셀 동일 배치 상단 팝업 입력 모듈
- * - 미완료/전체 작업 카드 클릭 시 페이지 위쪽으로 해당 작업 행의 엑셀(A~Q열) 입력 창을 띄웁니다.
- * - 비어있는 칸은 노란색으로 강조되고, 입력한 변경 칸만 구글 시트 해당 행에 안전하게 저장됩니다.
+ * ONE PLANT 작업지시서 - 구글 시트 스타일 중앙 팝업 입력 모듈 (v2)
+ * - 화면 세로 정중앙에 구글 시트와 동일한 A~Q열 그리드 + fx 수식 입력줄 UI로 표시
+ * - 신규 작업 등록 시 로컬 템플릿 캐시 + 백그라운드 프리페치로 0.01초 즉시 오픈 (긴 로딩 제거)
  * - 수식이 들어있는 셀은 자동 보호(읽기 전용)되어 시트 수식이 깨지지 않습니다.
  */
 (function (global) {
+  const NEW_TPL_CACHE_PREFIX = 'wo_new_tpl_v2::';
+  const DEPT_TPL_CACHE_PREFIX = 'wo_dept_tpl_v2::';
+  const ROW_CACHE_PREFIX = 'wo_row_cache_v2::';
+  const inflightPrefetch = {};
+
   let state = {
     open: false,
     mode: 'edit', // 'edit' | 'create'
     loading: false,
+    syncingTemplate: false,
     saving: false,
     allowEditFilled: false,
     viewMode: 'auto', // 'table' | 'cards'
+    activeCol: 8,
+    loadToken: 0,
     task: null,
     options: null,
     rowData: null,
     draft: {}, // { [col]: string }
-    original: {} // { [col]: string }
+    original: {}, // { [col]: string }
+    userEditedCols: new Set()
   };
 
   function escapeHtml(str) {
@@ -36,6 +45,149 @@
     return `${y}-${m}-${day}`;
   }
 
+  function buildFallbackNewRowTemplate(sheetName, deptLabel) {
+    const today = getTodayISO();
+    const eqDefault = deptLabel || '';
+    const stdCols = [
+      { col: 1, colLetter: 'A', header: '순번', value: '', fieldType: 'text' },
+      { col: 2, colLetter: 'B', header: '설계부서', value: '', fieldType: 'text' },
+      { col: 3, colLetter: 'C', header: '설계일', value: today, fieldType: 'date' },
+      { col: 4, colLetter: 'D', header: '준공 예정일', value: '', fieldType: 'date' },
+      { col: 5, colLetter: 'E', header: '호기', value: '', fieldType: 'text', suggestions: ['#1', '#2', '#3', '#4', '공용'] },
+      { col: 6, colLetter: 'F', header: '오더번호', value: '', fieldType: 'text' },
+      { col: 7, colLetter: 'G', header: '설비구분', value: eqDefault, fieldType: 'text' },
+      { col: 8, colLetter: 'H', header: '오더제목(작업명)', value: '', fieldType: 'textarea' },
+      { col: 9, colLetter: 'I', header: '정비내용', value: '', fieldType: 'textarea' },
+      { col: 10, colLetter: 'J', header: '고장원인', value: '', fieldType: 'text' },
+      { col: 11, colLetter: 'K', header: '실준공일', value: '', fieldType: 'date' },
+      { col: 12, colLetter: 'L', header: '정비원', value: '', fieldType: 'text' },
+      { col: 13, colLetter: 'M', header: '설계자', value: '', fieldType: 'text' },
+      { col: 14, colLetter: 'N', header: '비고1', value: '', fieldType: 'text' },
+      { col: 15, colLetter: 'O', header: '비고2', value: '', fieldType: 'text' },
+      { col: 16, colLetter: 'P', header: '공량(M/H)', value: '', fieldType: 'number' },
+      { col: 17, colLetter: 'Q', header: '비고', value: '미완료', fieldType: 'text', suggestions: ['미완료', '완료'] }
+    ].map((c) => ({
+      ...c,
+      displayValue: c.value,
+      isEmpty: c.value === '',
+      hasFormula: false,
+      options: [],
+      suggestions: c.suggestions || [],
+      span: 1
+    }));
+
+    return {
+      success: true,
+      sheet: sheetName,
+      rowNumber: null,
+      columns: stdCols,
+      availableSheets: Array.from({ length: 12 }, (_, i) => `${i + 1}월`),
+      _isFallback: true
+    };
+  }
+
+  function readCachedNewTemplate(gasUrl, sheetName) {
+    if (!gasUrl) return null;
+    const keys = [
+      `${NEW_TPL_CACHE_PREFIX}${gasUrl}::${sheetName}`,
+      `${DEPT_TPL_CACHE_PREFIX}${gasUrl}`
+    ];
+    for (let i = 0; i < keys.length; i++) {
+      try {
+        const raw = localStorage.getItem(keys[i]);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.columns) && parsed.columns.length > 0) {
+          const clone = JSON.parse(JSON.stringify(parsed));
+          clone.sheet = sheetName;
+          // 캐시된 날짜 기본값은 항상 오늘로 최신화
+          const today = getTodayISO();
+          clone.columns.forEach((c) => {
+            if (c.col === 3 && !c.hasFormula) c.value = today;
+            if (c.col === 17 && !c.hasFormula && !c.value) c.value = '미완료';
+            if (i === 1) {
+              // 다른 월 캐시를 재사용할 때는 순번/행번호를 비워두고 서버 응답으로 보정
+              if (c.col === 1 && !c.hasFormula) c.value = '';
+              clone.rowNumber = null;
+            }
+          });
+          return clone;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  function writeCachedNewTemplate(gasUrl, sheetName, data) {
+    if (!gasUrl || !data || !Array.isArray(data.columns)) return;
+    try {
+      const payload = JSON.stringify({ ...data, _cachedAt: Date.now() });
+      localStorage.setItem(`${NEW_TPL_CACHE_PREFIX}${gasUrl}::${sheetName}`, payload);
+      localStorage.setItem(`${DEPT_TPL_CACHE_PREFIX}${gasUrl}`, payload);
+    } catch {}
+  }
+
+  function readCachedRow(gasUrl, sheetName, rowNumber) {
+    if (!gasUrl || !sheetName || !rowNumber) return null;
+    try {
+      const raw = localStorage.getItem(`${ROW_CACHE_PREFIX}${gasUrl}::${sheetName}::${rowNumber}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed && Array.isArray(parsed.columns)) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCachedRow(gasUrl, sheetName, rowNumber, data) {
+    if (!gasUrl || !sheetName || !rowNumber || !data || !Array.isArray(data.columns)) return;
+    try {
+      localStorage.setItem(`${ROW_CACHE_PREFIX}${gasUrl}::${sheetName}::${rowNumber}`, JSON.stringify({ ...data, _cachedAt: Date.now() }));
+    } catch {}
+  }
+
+  async function prefetchWorkOrderNewRowTemplate(options) {
+    const opts = options || {};
+    if (!opts.gasUrl) return;
+    const sheetName = (opts.targetSheet && opts.targetSheet !== 'ALL')
+      ? opts.targetSheet
+      : `${new Date().getMonth() + 1}월`;
+    const key = `${opts.gasUrl}::${sheetName}`;
+    if (inflightPrefetch[key]) return;
+
+    // 이미 15분 이내에 캐시된 양식이 있으면 중복 호출 생략
+    try {
+      const raw = localStorage.getItem(`${NEW_TPL_CACHE_PREFIX}${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed._cachedAt && (Date.now() - parsed._cachedAt < 15 * 60 * 1000)) {
+          return;
+        }
+      }
+    } catch {}
+
+    inflightPrefetch[key] = true;
+    try {
+      const params = new URLSearchParams({
+        action: 'getNewRow',
+        sheet: sheetName,
+        _t: String(Date.now())
+      });
+      const res = await fetch(`${opts.gasUrl}?${params.toString()}`, {
+        method: 'GET',
+        redirect: 'follow',
+        cache: 'no-cache'
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success !== false && Array.isArray(data.columns)) {
+        writeCachedNewTemplate(opts.gasUrl, sheetName, data);
+      }
+    } catch {} finally {
+      delete inflightPrefetch[key];
+    }
+  }
+
   function injectStyles() {
     if (document.getElementById('wo-row-editor-styles')) return;
     const style = document.createElement('style');
@@ -49,9 +201,9 @@
         -webkit-backdrop-filter: blur(4px);
         backdrop-filter: blur(4px);
         display: none;
-        align-items: flex-start;
+        align-items: center;
         justify-content: center;
-        padding: calc(12px + env(safe-area-inset-top, 0px)) 10px calc(16px + env(safe-area-inset-bottom, 0px));
+        padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(18px + env(safe-area-inset-bottom, 0px));
         overflow-y: auto;
         font-family: 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
       }
@@ -60,59 +212,140 @@
       }
       #wo-row-editor-modal {
         width: 100%;
-        max-width: 1460px;
+        max-width: min(96vw, 1680px);
+        margin: auto;
         background: #ffffff;
-        border-radius: 20px;
-        border: 1px solid #e2e8f0;
-        box-shadow: 0 25px 60px -12px rgba(15, 23, 42, 0.35);
+        border-radius: 16px;
+        border: 1px solid #d1d5db;
+        box-shadow: 0 28px 70px -12px rgba(15, 23, 42, 0.42);
         overflow: hidden;
-        animation: woSlideDown 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        animation: woPopCenter 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
-      @keyframes woSlideDown {
-        from { opacity: 0; transform: translateY(-14px); }
-        to { opacity: 1; transform: translateY(0); }
+      @keyframes woPopCenter {
+        from { opacity: 0; transform: scale(0.97) translateY(8px); }
+        to { opacity: 1; transform: scale(1) translateY(0); }
       }
+
+      /* 구글 시트 스타일 fx 수식/입력 바 */
+      .wo-fx-bar {
+        display: flex;
+        align-items: center;
+        background: #ffffff;
+        border-bottom: 1px solid #dadce0;
+        height: 34px;
+        font-size: 12px;
+      }
+      .wo-fx-addr {
+        min-width: 68px;
+        padding: 0 10px;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #1f2937;
+        border-right: 1px solid #dadce0;
+        background: #f8f9fa;
+        flex-shrink: 0;
+      }
+      .wo-fx-label {
+        padding: 0 10px;
+        font-style: italic;
+        font-family: Georgia, serif;
+        font-weight: 700;
+        color: #5f6368;
+        border-right: 1px solid #eceff1;
+        flex-shrink: 0;
+        user-select: none;
+      }
+      .wo-fx-input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        border: none;
+        outline: none;
+        padding: 0 10px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #111827;
+        background: #ffffff;
+      }
+      .wo-fx-input::placeholder {
+        color: #9ca3af;
+        font-weight: 500;
+      }
+
+      /* 구글 시트 동일 그리드 표 */
       .wo-excel-scroll {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
+        background: #ffffff;
       }
       .wo-excel-table {
         width: 100%;
         border-collapse: collapse;
-        min-width: 1180px;
+        min-width: 1120px;
         table-layout: auto;
       }
-      .wo-excel-table th {
-        background: #f1f5f9;
-        border: 1px solid #cbd5e1;
-        padding: 4px 6px;
+      .wo-excel-table tr.wo-letter-row th {
+        background: #f8f9fa;
+        border: 1px solid #dadce0;
+        padding: 3px 4px;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: #5f6368;
+        text-align: center;
+        user-select: none;
+        transition: background-color 0.12s, color 0.12s;
+      }
+      .wo-excel-table tr.wo-letter-row th.col-active {
+        background: #e8f0fe;
+        color: #1a73e8;
+        font-weight: 900;
+      }
+      .wo-excel-table tr.wo-header-row th {
+        background: #f1f3f4;
+        border: 1px solid #dadce0;
+        padding: 5px 6px;
         font-size: 11px;
         font-weight: 800;
-        color: #334155;
+        color: #202124;
         text-align: center;
         white-space: nowrap;
         line-height: 1.25;
       }
-      .wo-excel-table th .wo-col-letter {
-        display: block;
-        font-size: 9px;
-        font-weight: 700;
-        color: #94a3b8;
-        margin-bottom: 1px;
-      }
-      .wo-excel-table th.is-empty-col {
-        background: #fef3c7;
+      .wo-excel-table tr.wo-header-row th.is-req-col {
+        background: #fef7e0;
         color: #92400e;
-        border-color: #f59e0b;
+      }
+      .wo-excel-table th.wo-row-gutter,
+      .wo-excel-table td.wo-row-gutter {
+        width: 44px;
+        min-width: 44px;
+        max-width: 44px;
+        background: #f8f9fa !important;
+        border: 1px solid #dadce0;
+        color: #5f6368;
+        font-size: 11px;
+        font-weight: 800;
+        text-align: center;
+        padding: 0 4px;
+        user-select: none;
+      }
+      .wo-excel-table td.wo-row-gutter.row-active {
+        background: #e8f0fe !important;
+        color: #1a73e8;
       }
       .wo-excel-table td {
-        border: 1px solid #cbd5e1;
+        border: 1px solid #dadce0;
         padding: 0;
         height: 44px;
         vertical-align: middle;
         background: #ffffff;
         position: relative;
-        transition: background-color 0.15s, box-shadow 0.15s;
+        transition: background-color 0.12s;
       }
       .wo-excel-table td.cell-readonly {
         background: #f8fafc;
@@ -125,72 +358,75 @@
         white-space: pre-wrap;
       }
       .wo-excel-table td.cell-empty {
-        background: #fefce8;
+        background: #fffdf2;
       }
       .wo-excel-table td.cell-dirty {
-        background: #ecfdf5;
+        background: #f0fdf4;
       }
       .wo-excel-table td:focus-within {
-        background: #ffffff;
-        box-shadow: inset 0 0 0 2px #2563eb;
+        background: #ffffff !important;
+        box-shadow: inset 0 0 0 2px #1a73e8;
         z-index: 2;
       }
-      /* 표(엑셀) 뷰 안쪽: 테두리 없는 셀 일체형 입력 */
+      /* 표(시트) 안쪽: 테두리 없는 콤팩트 1행 셀 일체형 입력 */
       .wo-excel-table .wo-cell-wrap {
         display: flex;
-        flex-direction: column;
+        align-items: center;
         width: 100%;
-        height: 100%;
-        min-height: 44px;
+        height: 44px;
       }
       .wo-excel-table .wo-input,
       .wo-excel-table .wo-select,
       .wo-excel-table .wo-textarea {
         width: 100%;
-        height: 100%;
-        min-height: 44px;
+        height: 44px;
         border: none;
         border-radius: 0;
-        padding: 4px 8px;
+        padding: 4px 7px;
         font-size: 12.5px;
         font-weight: 600;
-        color: #0f172a;
+        color: #111827;
         background: transparent;
         box-sizing: border-box;
         outline: none;
         box-shadow: none;
       }
       .wo-excel-table .wo-input.wo-date-with-today {
-        min-height: 26px;
         flex: 1;
-        padding: 2px 6px;
+        min-width: 0;
+        padding: 2px 4px 2px 6px;
+        font-size: 11.5px;
       }
       .wo-excel-table .wo-textarea {
         resize: none;
-        line-height: 1.3;
+        padding-top: 11px;
+        line-height: 1.35;
       }
       .wo-excel-table .wo-input::placeholder,
       .wo-excel-table .wo-textarea::placeholder {
-        color: #b45309;
-        opacity: 0.45;
+        color: #94a3b8;
         font-weight: 500;
       }
       .wo-excel-table .wo-today-btn {
-        width: 100%;
-        border: none;
-        border-top: 1px dashed rgba(217, 119, 6, 0.35);
-        border-radius: 0;
-        background: rgba(254, 243, 199, 0.55);
-        color: #92400e;
-        font-size: 9.5px;
+        flex-shrink: 0;
+        height: 24px;
+        margin-right: 4px;
+        padding: 0 5px;
+        border: 1px solid #cbd5e1;
+        border-radius: 5px;
+        background: #f8fafc;
+        color: #334155;
+        font-size: 10px;
         font-weight: 800;
-        padding: 2px 4px;
         cursor: pointer;
-        transition: background-color 0.15s;
+        transition: all 0.12s;
       }
       .wo-excel-table .wo-today-btn:hover {
-        background: rgba(253, 230, 138, 0.85);
+        background: #e8f0fe;
+        border-color: #93c5fd;
+        color: #1a73e8;
       }
+
       /* 모바일 카드 뷰 전용 입력 스타일 */
       .wo-card-view .wo-input,
       .wo-card-view .wo-select,
@@ -222,12 +458,12 @@
       .wo-card-view .wo-select:focus,
       .wo-card-view .wo-textarea:focus {
         outline: none;
-        border-color: #2563eb;
+        border-color: #1a73e8;
         background: #ffffff;
-        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+        box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.16);
       }
       .wo-card-view .wo-textarea {
-        min-height: 76px;
+        min-height: 70px;
         resize: vertical;
         line-height: 1.45;
       }
@@ -309,15 +545,11 @@
       const col = colInfo.col;
       const cur = String(state.draft[col] ?? '').trim();
       if (state.mode === 'create') {
-        if (cur !== '') {
-          updates.push({ col, value: cur });
-        }
+        if (cur !== '') updates.push({ col, value: cur });
         return;
       }
       const orig = String(state.original[col] ?? '').trim();
-      if (cur !== orig) {
-        updates.push({ col, value: cur });
-      }
+      if (cur !== orig) updates.push({ col, value: cur });
     });
     return updates;
   }
@@ -325,21 +557,20 @@
   function getColumnMinWidth(colInfo) {
     const h = String(colInfo.header || '').replace(/\s+/g, '');
     if (h.indexOf('제목') !== -1 || h.indexOf('작업명') !== -1) return '220px';
-    if (h.indexOf('정비내용') !== -1) return '240px';
-    if (h.indexOf('설계부서') !== -1) return '110px';
-    if (h.indexOf('일') !== -1) return '132px';
-    if (h.indexOf('원인') !== -1) return '118px';
-    if (h.indexOf('정비원') !== -1 || h.indexOf('설계자') !== -1) return '104px';
-    if (h.indexOf('공량') !== -1) return '76px';
-    if (h.indexOf('비고') !== -1) return '94px';
-    if (h.indexOf('순번') !== -1 || h.indexOf('호기') !== -1) return '58px';
-    return '92px';
+    if (h.indexOf('정비내용') !== -1) return '210px';
+    if (h.indexOf('설계부서') !== -1) return '96px';
+    if (h.indexOf('일') !== -1) return '148px';
+    if (h.indexOf('원인') !== -1) return '96px';
+    if (h.indexOf('정비원') !== -1 || h.indexOf('설계자') !== -1) return '86px';
+    if (h.indexOf('공량') !== -1) return '68px';
+    if (h.indexOf('비고') !== -1) return '80px';
+    if (h.indexOf('순번') !== -1 || h.indexOf('호기') !== -1) return '54px';
+    return '84px';
   }
 
   function isEditableCol(colInfo) {
     if (colInfo.hasFormula) return false;
     if (state.mode === 'create') return true;
-    // 비어있는 칸이거나 '비고' 칸(완료/미완료 전환)은 기본 입력 가능, 채워진 기존 칸은 토글 시 수정 가능
     const h = String(colInfo.header || '').replace(/\s+/g, '');
     if (colInfo.isEmpty || h.indexOf('비고') !== -1) return true;
     return state.allowEditFilled;
@@ -349,7 +580,7 @@
     const col = colInfo.col;
     const val = state.draft[col] ?? '';
     const orig = state.original[col] ?? '';
-    const isDirty = String(val).trim() !== String(orig).trim();
+    const isDirty = state.mode === 'create' ? String(val).trim() !== '' : String(val).trim() !== String(orig).trim();
     const emptyCls = colInfo.isEmpty && !isDirty ? 'is-empty' : (isDirty ? 'is-dirty' : '');
     const inputId = `${idPrefix}-col-${col}`;
     const listId = `${idPrefix}-list-${col}`;
@@ -358,7 +589,7 @@
       return `
         <div class="text-center py-1">
           <div class="text-xs font-bold text-slate-600">${escapeHtml(val || '-')}</div>
-          <span class="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-500">자동수식</span>
+          <span class="inline-block text-[9px] font-bold px-1 rounded bg-slate-200 text-slate-500">수식</span>
         </div>`;
     }
 
@@ -374,22 +605,25 @@
     }
 
     if (Array.isArray(colInfo.options) && colInfo.options.length > 0) {
-      const opts = ['<option value="">선택...</option>']
+      const opts = ['<option value="">선택</option>']
         .concat(colInfo.options.map((opt) => `<option value="${escapeHtml(opt)}" ${val === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`))
         .join('');
       return `<select id="${inputId}" data-wo-col="${col}" class="wo-select ${emptyCls}">${opts}</select>`;
     }
 
     if (colInfo.fieldType === 'textarea') {
+      if (idPrefix === 'tbl') {
+        return `<input type="text" id="${inputId}" data-wo-col="${col}" value="${escapeHtml(val)}" class="wo-input ${emptyCls}" placeholder="${col === 8 ? '작업명(필수) 입력' : '내용 입력'}" />`;
+      }
       return `<textarea rows="2" id="${inputId}" data-wo-col="${col}" class="wo-textarea ${emptyCls}" placeholder="내용 입력">${escapeHtml(val)}</textarea>`;
     }
 
     if (colInfo.fieldType === 'date') {
-      const showToday = colInfo.isEmpty || String(colInfo.header || '').indexOf('실준공') !== -1;
+      const showToday = colInfo.isEmpty || String(colInfo.header || '').indexOf('실준공') !== -1 || state.mode === 'create';
       return `
         <div class="wo-cell-wrap">
           <input type="date" id="${inputId}" data-wo-col="${col}" value="${escapeHtml(val)}" class="wo-input ${showToday ? 'wo-date-with-today' : ''} ${emptyCls}" />
-          ${showToday ? `<button type="button" data-wo-today="${col}" class="wo-today-btn">오늘 (${getTodayISO().slice(5)})</button>` : ''}
+          ${showToday ? `<button type="button" data-wo-today="${col}" class="wo-today-btn" title="오늘 날짜(${getTodayISO()}) 입력">오늘</button>` : ''}
         </div>`;
     }
 
@@ -399,7 +633,7 @@
 
     const alignCls = (String(colInfo.header || '').match(/순번|호기|오더번호|설비구분|설계자|정비원|비고|원인/)) ? 'text-center' : '';
     return `
-      <input type="text" id="${inputId}" data-wo-col="${col}" value="${escapeHtml(val)}" ${listAttr} class="wo-input ${alignCls} ${emptyCls}" placeholder="입력" />
+      <input type="text" id="${inputId}" data-wo-col="${col}" value="${escapeHtml(val)}" ${listAttr} class="wo-input ${alignCls} ${emptyCls}" placeholder="" />
       ${datalistHtml}
     `;
   }
@@ -409,43 +643,85 @@
     return window.innerWidth >= 768 ? 'table' : 'cards';
   }
 
+  function updateFxBar(col) {
+    const cols = (state.rowData && state.rowData.columns) || [];
+    const colInfo = cols.find((c) => c.col === col);
+    if (!colInfo) return;
+    state.activeCol = col;
+
+    const modal = document.getElementById('wo-row-editor-modal');
+    if (!modal) return;
+
+    const rowNum = (state.rowData && state.rowData.rowNumber) ? state.rowData.rowNumber : '신규';
+    const addrEl = modal.querySelector('#wo-fx-addr');
+    const fxInput = modal.querySelector('#wo-fx-input');
+    if (addrEl) addrEl.textContent = `${colInfo.colLetter}${rowNum === '신규' ? '' : rowNum}`;
+    if (fxInput) {
+      fxInput.value = state.draft[col] ?? '';
+      fxInput.disabled = !isEditableCol(colInfo);
+      fxInput.placeholder = `${colInfo.colLetter}열 · ${colInfo.header} 입력`;
+    }
+
+    // 구글 시트처럼 현재 선택된 열 문자(A~Q) 파란색 강조
+    modal.querySelectorAll('tr.wo-letter-row th[data-letter-col]').forEach((th) => {
+      th.classList.toggle('col-active', Number(th.getAttribute('data-letter-col')) === col);
+    });
+    const gutterTd = modal.querySelector('td.wo-row-gutter');
+    if (gutterTd) gutterTd.classList.add('row-active');
+  }
+
+  function refreshChangeSummaryUI() {
+    const summary = document.getElementById('wo-change-summary');
+    if (!summary) return;
+    const isCreate = state.mode === 'create';
+    const cnt = getChangedUpdates().length;
+    summary.innerHTML = isCreate
+      ? `<span class="text-emerald-700">${cnt}개 셀 입력됨 · 등록 준비</span>`
+      : (cnt > 0
+        ? `<span class="text-emerald-700">${cnt}개 항목 변경됨 · 저장 준비 완료</span>`
+        : '비어있는 칸을 입력한 뒤 저장하세요');
+  }
+
   function renderModal() {
     const modal = document.getElementById('wo-row-editor-modal');
     if (!modal) return;
 
     const task = state.task || {};
     const sheetLabel = (state.rowData && state.rowData.sheet) || task.sheet || '';
-    const rowLabel = (state.rowData && state.rowData.rowNumber) ? `${state.rowData.rowNumber}행` : '';
+    const rowNum = (state.rowData && state.rowData.rowNumber) ? state.rowData.rowNumber : null;
+    const rowLabel = rowNum ? `${rowNum}행` : (state.mode === 'create' ? '자동 배정' : '');
     const orderLabel = (state.rowData && state.rowData.orderNo) || task.orderNo || '-';
     const titleLabel = (state.rowData && state.rowData.title) || task.title || '';
 
-    // 1. 로딩 중 화면
+    // 1. 로딩 중 화면 (수정 모드 캐시 미스 시에만 표시)
     if (state.loading) {
       modal.innerHTML = `
-        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/70">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2 text-[11px] font-extrabold text-slate-400">
-              <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700">${escapeHtml(sheetLabel)}</span>
-              <span>오더 ${escapeHtml(orderLabel)}</span>
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-[#f8f9fa]">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-7 h-7 rounded-lg bg-[#188038] text-white flex items-center justify-center text-xs font-black shrink-0">⊞</span>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-500">
+                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">${escapeHtml(sheetLabel)}</span>
+                <span>오더 ${escapeHtml(orderLabel)}</span>
+              </div>
+              <h3 class="text-sm font-black text-slate-900 truncate mt-0.5">${escapeHtml(titleLabel)}</h3>
             </div>
-            <h3 class="text-sm md:text-base font-black text-slate-900 truncate mt-1">${escapeHtml(titleLabel)}</h3>
           </div>
           <button type="button" id="wo-close-x" class="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-slate-900 font-bold shrink-0">✕</button>
         </div>
         <div class="p-10 text-center">
-          <div class="w-9 h-9 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mx-auto mb-3"></div>
-          <p class="text-sm font-bold text-slate-700">구글 시트 행 구조를 불러오는 중...</p>
-          <p class="text-xs text-slate-400 mt-1">엑셀과 동일한 열 배치를 가져오고 있습니다</p>
+          <div class="w-8 h-8 border-4 border-emerald-100 border-t-emerald-600 rounded-full animate-spin mx-auto mb-3"></div>
+          <p class="text-sm font-bold text-slate-700">구글 시트 행 데이터를 불러오는 중...</p>
         </div>`;
       modal.querySelector('#wo-close-x').addEventListener('click', closeEditor);
       return;
     }
 
-    // 2. 에러 또는 구버전 GAS 안내 화면
+    // 2. 에러 화면
     if (state.error) {
       const sheetUrl = state.options && state.options.spreadsheetUrl;
       modal.innerHTML = `
-        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/70">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-[#f8f9fa]">
           <h3 class="text-sm md:text-base font-black text-slate-900 truncate">${escapeHtml(titleLabel || '작업 행 입력')}</h3>
           <button type="button" id="wo-close-x" class="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-slate-900 font-bold shrink-0">✕</button>
         </div>
@@ -463,7 +739,7 @@
       return;
     }
 
-    // 3. 정상 엑셀 행 입력 화면 (수정 / 신규 등록 공용)
+    // 3. 구글 시트 동일 배치 입력 화면
     const isCreate = state.mode === 'create';
     const cols = (state.rowData && state.rowData.columns) || [];
     const emptyCount = cols.filter((c) => c.isEmpty && !c.hasFormula).length;
@@ -475,13 +751,14 @@
 
     let bodyHtml = '';
     if (effectiveMode === 'table') {
-      // PC/태블릿: 엑셀과 완전히 똑같은 1행 가로 표 배치
-      const thHtml = cols.map((c) => {
-        const isHighlightCol = isCreate ? (c.col === 8 || c.col === 6) : (c.isEmpty && !c.hasFormula);
+      const letterThs = cols.map((c) => `
+        <th data-letter-col="${c.col}" style="min-width:${getColumnMinWidth(c)};">${escapeHtml(c.colLetter)}</th>`).join('');
+
+      const nameThs = cols.map((c) => {
+        const isReq = isCreate && c.col === 8;
         return `
-        <th class="${isHighlightCol ? 'is-empty-col' : ''}" style="min-width:${getColumnMinWidth(c)};">
-          <span class="wo-col-letter">${escapeHtml(c.colLetter)}</span>
-          ${escapeHtml(c.header)}${isCreate && c.col === 8 ? ' *' : ''}
+        <th class="${isReq ? 'is-req-col' : ''}" style="min-width:${getColumnMinWidth(c)};">
+          ${escapeHtml(c.header)}${isReq ? ' <span style="color:#dc2626">*</span>' : ''}
         </th>`;
       }).join('');
 
@@ -490,31 +767,41 @@
         const orig = String(state.original[c.col] ?? '').trim();
         const dirty = isCreate ? cur !== '' : cur !== orig;
         const editable = isEditableCol(c);
-        const isYellow = isCreate ? (cur === '' && editable) : (c.isEmpty && editable);
+        const isYellow = isCreate ? (cur === '' && editable && c.col === 8) : (c.isEmpty && editable);
         const cls = !editable ? 'cell-readonly' : (dirty ? 'cell-dirty' : (isYellow ? 'cell-empty' : ''));
-        return `<td class="${cls}" style="min-width:${getColumnMinWidth(c)};">${buildInputHtml(c, 'tbl')}</td>`;
+        return `<td class="${cls}" data-td-col="${c.col}" style="min-width:${getColumnMinWidth(c)};">${buildInputHtml(c, 'tbl')}</td>`;
       }).join('');
 
       bodyHtml = `
-        <div class="px-3 py-2.5 md:px-4 md:py-3">
-          <div class="flex items-center justify-between gap-2 mb-1.5 text-[11px] font-bold">
-            <div class="flex items-center gap-3 text-slate-500">
-              ${isCreate
-                ? `<span class="inline-flex items-center gap-1 text-blue-700">신규 작업 등록 · <strong>오더제목(H열)</strong>은 필수 입력</span>`
-                : `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-500 inline-block"></span>비어있는 칸 (${emptyCount}개)</span>`}
-              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-100 border border-emerald-500 inline-block"></span>입력됨 (${changes.length}개)</span>
-              <span class="hidden sm:inline text-slate-400">· 가로 스크롤로 A~Q열 전체 확인</span>
-            </div>
-          </div>
-          <div class="wo-excel-scroll rounded-lg border border-slate-300">
-            <table class="wo-excel-table">
-              <thead><tr>${thHtml}</tr></thead>
-              <tbody><tr>${tdHtml}</tr></tbody>
-            </table>
-          </div>
+        <!-- 구글 시트 동일 fx 수식/입력줄 -->
+        <div class="wo-fx-bar">
+          <div id="wo-fx-addr" class="wo-fx-addr">F${rowNum || ''}</div>
+          <div class="wo-fx-label">fx</div>
+          <input type="text" id="wo-fx-input" class="wo-fx-input" placeholder="셀을 클릭하면 여기서도 긴 내용을 편하게 입력할 수 있습니다" />
+        </div>
+
+        <!-- 구글 시트 A~Q열 그리드 -->
+        <div class="wo-excel-scroll">
+          <table class="wo-excel-table">
+            <thead>
+              <tr class="wo-letter-row">
+                <th class="wo-row-gutter"></th>
+                ${letterThs}
+              </tr>
+              <tr class="wo-header-row">
+                <th class="wo-row-gutter">행</th>
+                ${nameThs}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="wo-row-gutter row-active">${rowNum || '신규'}</td>
+                ${tdHtml}
+              </tr>
+            </tbody>
+          </table>
         </div>`;
     } else {
-      // 모바일: 기존 정보 요약 + 엑셀 순서 그대로 입력
       const readonlyCols = cols.filter((c) => !isEditableCol(c));
       const editableCols = cols.filter((c) => isEditableCol(c));
 
@@ -527,9 +814,9 @@
       const editFields = editableCols.map((c) => {
         const isReq = isCreate && c.col === 8;
         return `
-        <div class="p-3 rounded-2xl border ${(isReq || c.isEmpty) ? 'bg-amber-50/50 border-amber-200' : 'bg-white border-slate-200'}">
+        <div class="p-3 rounded-2xl border ${(isReq || (!isCreate && c.isEmpty)) ? 'bg-amber-50/50 border-amber-200' : 'bg-white border-slate-200'}">
           <div class="flex items-center justify-between mb-1.5">
-            <label for="mob-col-${c.col}" class="text-xs font-extrabold ${(isReq || c.isEmpty) ? 'text-amber-800' : 'text-slate-700'}">
+            <label for="mob-col-${c.col}" class="text-xs font-extrabold ${(isReq || (!isCreate && c.isEmpty)) ? 'text-amber-800' : 'text-slate-700'}">
               <span class="text-[10px] font-mono text-slate-400 mr-1">${escapeHtml(c.colLetter)}열</span>${escapeHtml(c.header)}${isReq ? ' *' : ''}
             </label>
             ${isReq ? '<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">필수</span>' : (c.isEmpty && !isCreate ? '<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">빈 칸</span>' : '')}
@@ -539,12 +826,12 @@
       }).join('');
 
       bodyHtml = `
-        <div class="wo-card-view p-4 space-y-4 max-h-[64vh] overflow-y-auto">
+        <div class="wo-card-view p-4 space-y-3.5 max-h-[64vh] overflow-y-auto">
           ${refStrip ? `<div class="grid grid-cols-2 gap-2">${refStrip}</div>` : ''}
           <div class="space-y-2.5">
-            <div class="text-[11px] font-extrabold text-amber-700 flex items-center justify-between">
-              <span>${isCreate ? '신규 작업 내용 입력 (엑셀 열 순서)' : '비어있는 내용 입력 (엑셀 열 순서)'}</span>
-              <span>${isCreate ? '오더제목 필수' : `${emptyCount}칸 비어있음`}</span>
+            <div class="text-[11px] font-extrabold text-emerald-700 flex items-center justify-between">
+              <span>${isCreate ? '신규 작업 내용 입력 (시트 열 순서)' : '비어있는 내용 입력 (시트 열 순서)'}</span>
+              <span>${isCreate ? '오더제목(H열) 필수' : `${emptyCount}칸 비어있음`}</span>
             </div>
             ${editFields || '<p class="text-center text-xs text-slate-400 py-4">입력할 빈 칸이 없습니다. 위 [기존 칸도 수정]을 켜면 전체 수정이 가능합니다.</p>'}
           </div>
@@ -552,50 +839,63 @@
     }
 
     const sheetSelectHtml = isCreate
-      ? `<select id="wo-new-sheet-select" class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-extrabold cursor-pointer">
+      ? `<select id="wo-new-sheet-select" class="px-2 py-1 rounded-lg bg-[#188038] text-white text-xs font-extrabold cursor-pointer focus:outline-none">
            ${availableSheets.map((s) => `<option value="${escapeHtml(s)}" ${s === sheetLabel ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
          </select>`
-      : `<span class="px-2 py-0.5 rounded-md bg-slate-900 text-white">${escapeHtml(sheetLabel)}</span>`;
+      : `<span class="px-2 py-0.5 rounded-md bg-[#188038] text-white text-xs font-extrabold">${escapeHtml(sheetLabel)}</span>`;
+
+    const syncPillHtml = state.syncingTemplate
+      ? `<span id="wo-tpl-sync-pill" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>양식 동기화 중
+         </span>`
+      : '';
 
     modal.innerHTML = `
-      <!-- Header -->
-      <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-500">
-            ${sheetSelectHtml}
-            ${rowLabel ? `<span class="px-2 py-0.5 rounded-md ${isCreate ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'}">${escapeHtml(rowLabel)}${isCreate ? ' (자동 배정)' : ''}</span>` : ''}
-            ${isCreate ? `<span>${escapeHtml((state.options && state.options.deptLabel) || '')} 신규 작업 등록</span>` : `<span>오더 ${escapeHtml(orderLabel)}</span>`}
+      <!-- 구글 시트 상단 타이틀 바 -->
+      <div class="px-4 py-2.5 border-b border-[#dadce0] bg-[#f8f9fa] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <span class="w-8 h-8 rounded-lg bg-[#188038] text-white flex items-center justify-center text-sm font-black shadow-xs shrink-0" title="Google Sheets 연동">⊞</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-slate-700">
+              ${sheetSelectHtml}
+              ${rowLabel ? `<span id="wo-row-num-pill" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 text-[11px] font-bold">${escapeHtml(rowLabel)}</span>` : ''}
+              <span class="text-slate-900 font-black truncate">${isCreate ? `${escapeHtml((state.options && state.options.deptLabel) || '')} 신규 작업 등록` : `오더 ${escapeHtml(orderLabel)}`}</span>
+              ${syncPillHtml}
+            </div>
+            ${isCreate ? '' : `<p class="text-xs font-bold text-slate-500 truncate mt-0.5">${escapeHtml(titleLabel)}</p>`}
           </div>
-          ${isCreate ? '' : `<h3 class="text-sm md:text-base font-black text-slate-900 truncate mt-1">${escapeHtml(titleLabel)}</h3>`}
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" id="wo-toggle-view"
-            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-100">
-            ${effectiveMode === 'table' ? '카드 보기' : '엑셀 표 보기'}
+            class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-100">
+            ${effectiveMode === 'table' ? '카드 보기' : '시트 표 보기'}
           </button>
           ${isCreate ? '' : `<button type="button" id="wo-toggle-edit-all"
-            class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${state.allowEditFilled ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'}">
+            class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${state.allowEditFilled ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">
             ${state.allowEditFilled ? '전체 수정 중' : '기존 칸도 수정'}
           </button>`}
-          <button type="button" id="wo-close-x" class="w-8 h-8 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-slate-900 font-bold">✕</button>
+          <button type="button" id="wo-close-x" class="w-8 h-8 rounded-full bg-white border border-slate-300 text-slate-500 hover:text-slate-900 font-bold">✕</button>
         </div>
       </div>
 
-      <!-- Body -->
+      <!-- 시트 본문 -->
       ${bodyHtml}
 
-      <!-- Footer -->
-      <div class="px-4 py-2.5 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3">
-        <div class="text-xs font-bold text-slate-500" id="wo-change-summary">
-          ${isCreate
-            ? `<span class="text-blue-700">${changes.length}개 항목 입력됨 · 등록 준비</span>`
-            : (changes.length > 0 ? `<span class="text-emerald-700">${changes.length}개 항목 변경됨 · 저장 준비 완료</span>` : '비어있는 칸을 입력한 뒤 저장하세요')}
+      <!-- 하단 시트 상태 바 & 등록 버튼 -->
+      <div class="px-4 py-2.5 border-t border-[#dadce0] bg-[#f8f9fa] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
+          <span id="wo-change-summary">
+            ${isCreate
+              ? `<span class="text-emerald-700">${changes.length}개 셀 입력됨 · 등록 준비</span>`
+              : (changes.length > 0 ? `<span class="text-emerald-700">${changes.length}개 항목 변경됨 · 저장 준비 완료</span>` : '비어있는 칸을 입력한 뒤 저장하세요')}
+          </span>
+          <span class="hidden md:inline text-[11px] font-semibold text-slate-400">· Tab / Enter로 옆 칸 이동 · 오더제목(H열) 필수</span>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <button type="button" id="wo-cancel-btn" class="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs md:text-sm font-bold hover:bg-slate-100">취소</button>
+        <div class="flex items-center gap-2 shrink-0 ml-auto">
+          <button type="button" id="wo-cancel-btn" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs md:text-sm font-bold hover:bg-slate-100">취소</button>
           <button type="button" id="wo-save-btn" ${state.saving ? 'disabled' : ''}
-            class="px-5 py-2 rounded-xl ${isCreate ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20' : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20'} disabled:opacity-60 text-white text-xs md:text-sm font-black shadow-md flex items-center gap-2">
+            class="px-5 py-2 rounded-lg ${isCreate ? 'bg-[#188038] hover:bg-[#137333]' : 'bg-[#1a73e8] hover:bg-[#1557b0]'} disabled:opacity-60 text-white text-xs md:text-sm font-black shadow-sm flex items-center gap-2 transition-colors">
             ${state.saving
               ? '<span class="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin"></span><span>시트 저장 중...</span>'
               : (isCreate ? '신규 작업 등록' : '시트에 저장')}
@@ -604,7 +904,7 @@
       </div>
     `;
 
-    // Bind events
+    // 기본 버튼 이벤트
     modal.querySelector('#wo-close-x').addEventListener('click', closeEditor);
     modal.querySelector('#wo-cancel-btn').addEventListener('click', closeEditor);
     modal.querySelector('#wo-save-btn').addEventListener('click', saveRowChanges);
@@ -626,42 +926,61 @@
       renderModal();
     });
 
-    // Live draft updates without full re-render (preserves cursor focus!)
-    modal.querySelectorAll('[data-wo-col]').forEach((el) => {
+    // fx 수식줄 ↔ 셀 양방향 동기화
+    const fxInput = modal.querySelector('#wo-fx-input');
+    if (fxInput) {
+      fxInput.addEventListener('input', () => {
+        const col = state.activeCol;
+        const cellEl = modal.querySelector(`[data-wo-col="${col}"]`);
+        if (cellEl) {
+          cellEl.value = fxInput.value;
+          cellEl.dispatchEvent(new Event('input'));
+        }
+      });
+    }
+
+    // 셀 입력 + 포커스 + Enter 옆칸 이동
+    const editableInputs = Array.from(modal.querySelectorAll('[data-wo-col]'));
+    editableInputs.forEach((el, idx) => {
       const col = Number(el.getAttribute('data-wo-col'));
       const handler = () => {
         state.draft[col] = el.value;
+        state.userEditedCols.add(col);
         const orig = String(state.original[col] ?? '').trim();
         const cur = String(el.value ?? '').trim();
         const dirty = isCreate ? cur !== '' : cur !== orig;
         const colInfo = cols.find((c) => c.col === col);
         el.classList.toggle('is-dirty', dirty);
-        el.classList.toggle('is-empty', Boolean((isCreate ? cur === '' : (colInfo && colInfo.isEmpty && !dirty))));
+        el.classList.toggle('is-empty', Boolean((isCreate ? (cur === '' && col === 8) : (colInfo && colInfo.isEmpty && !dirty))));
         const td = el.closest('td');
         if (td) {
           td.classList.toggle('cell-dirty', dirty);
-          td.classList.toggle('cell-empty', Boolean((isCreate ? cur === '' : (colInfo && colInfo.isEmpty && !dirty))));
+          td.classList.toggle('cell-empty', Boolean((isCreate ? (cur === '' && col === 8) : (colInfo && colInfo.isEmpty && !dirty))));
         }
-        const summary = document.getElementById('wo-change-summary');
-        const cnt = getChangedUpdates().length;
-        if (summary) {
-          summary.innerHTML = isCreate
-            ? `<span class="text-blue-700">${cnt}개 항목 입력됨 · 등록 준비</span>`
-            : (cnt > 0
-              ? `<span class="text-emerald-700">${cnt}개 항목 변경됨 · 저장 준비 완료</span>`
-              : '비어있는 칸을 입력한 뒤 저장하세요');
+        if (fxInput && state.activeCol === col && document.activeElement !== fxInput) {
+          fxInput.value = el.value;
         }
+        refreshChangeSummaryUI();
       };
       el.addEventListener('input', handler);
       el.addEventListener('change', handler);
+      el.addEventListener('focus', () => updateFxBar(col));
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && el.tagName !== 'TEXTAREA') {
+          e.preventDefault();
+          const next = editableInputs[idx + 1];
+          if (next) next.focus();
+        }
+      });
     });
 
-    // '오늘' 날짜 원클릭 버튼
+    // '오늘' 원클릭 버튼
     modal.querySelectorAll('[data-wo-today]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const col = Number(btn.getAttribute('data-wo-today'));
         const today = getTodayISO();
         state.draft[col] = today;
+        state.userEditedCols.add(col);
         const inp = modal.querySelector(`[data-wo-col="${col}"]`);
         if (inp) {
           inp.value = today;
@@ -670,17 +989,67 @@
       });
     });
 
-    // 첫 번째 주요 입력 칸에 자동 포커스 (PC)
-    if (window.innerWidth >= 768) {
+    // PC에서 첫 번째 주요 입력 칸 자동 포커스 + fx 바 초기화
+    if (effectiveMode === 'table') {
       const focusTarget = isCreate
         ? (cols.find((c) => c.col === 6) || cols.find((c) => c.col === 8))
-        : cols.find((c) => c.isEmpty && !c.hasFormula);
+        : (cols.find((c) => c.isEmpty && !c.hasFormula) || cols[0]);
       if (focusTarget) {
-        const target = modal.querySelector(`[data-wo-col="${focusTarget.col}"]`);
-        if (target) {
-          setTimeout(() => target.focus(), 60);
+        updateFxBar(focusTarget.col);
+        if (window.innerWidth >= 768) {
+          const target = modal.querySelector(`[data-wo-col="${focusTarget.col}"]`);
+          if (target) setTimeout(() => target.focus(), 40);
         }
       }
+    }
+  }
+
+  // 백그라운드에서 최신 getNewRow가 도착했을 때 사용자가 입력 중인 내용은 보존하며 행번호·드롭다운만 조용히 보강
+  function mergeFreshNewRowTemplate(freshData) {
+    if (!state.open || state.mode !== 'create' || !freshData || !Array.isArray(freshData.columns)) return;
+    const prevWasFallback = Boolean(state.rowData && state.rowData._isFallback);
+    state.rowData = freshData;
+    state.syncingTemplate = false;
+
+    const modal = document.getElementById('wo-row-editor-modal');
+    const activeEl = document.activeElement;
+    const activeColBefore = (activeEl && activeEl.getAttribute && activeEl.getAttribute('data-wo-col'))
+      ? Number(activeEl.getAttribute('data-wo-col'))
+      : null;
+
+    freshData.columns.forEach((c) => {
+      if (!state.userEditedCols.has(c.col)) {
+        state.draft[c.col] = c.value || '';
+      }
+    });
+
+    // 사용자가 아직 아무 칸도 입력하지 않았거나, 폴백 템플릿에서 실제 시트 양식으로 업그레이드된 경우 안전 재렌더
+    if (prevWasFallback || state.userEditedCols.size === 0) {
+      renderModal();
+      if (activeColBefore && modal) {
+        const target = modal.querySelector(`[data-wo-col="${activeColBefore}"]`);
+        if (target) target.focus();
+      }
+      return;
+    }
+
+    // 이미 입력 중이라면 커서를 방해하지 않고 행 번호 · 동기화 배지 · 드롭다운 추천값만 제자리 갱신
+    if (modal) {
+      const pill = modal.querySelector('#wo-row-num-pill');
+      if (pill && freshData.rowNumber) pill.textContent = `${freshData.rowNumber}행`;
+      const syncPill = modal.querySelector('#wo-tpl-sync-pill');
+      if (syncPill) syncPill.remove();
+      const gutterTd = modal.querySelector('td.wo-row-gutter');
+      if (gutterTd && freshData.rowNumber) gutterTd.textContent = String(freshData.rowNumber);
+      freshData.columns.forEach((c) => {
+        if (!state.userEditedCols.has(c.col)) {
+          const inp = modal.querySelector(`[data-wo-col="${c.col}"]`);
+          if (inp && inp !== document.activeElement && c.value) {
+            inp.value = c.value;
+          }
+        }
+      });
+      refreshChangeSummaryUI();
     }
   }
 
@@ -739,6 +1108,13 @@
         throw new Error((result && result.error) || '저장에 실패했습니다.');
       }
 
+      // 방금 등록된 행 캐시 무효화 (다음 등록 때 새 순번/행번호 반영되도록)
+      if (isCreate && state.options && state.options.gasUrl) {
+        try { localStorage.removeItem(`${NEW_TPL_CACHE_PREFIX}${state.options.gasUrl}::${result.sheet}`); } catch {}
+      } else if (state.options && state.options.gasUrl && result.rowNumber) {
+        try { localStorage.removeItem(`${ROW_CACHE_PREFIX}${state.options.gasUrl}::${result.sheet}::${result.rowNumber}`); } catch {}
+      }
+
       const savedMsg = isCreate
         ? `[${result.sheet} · ${result.rowNumber}행] 신규 작업이 시트에 등록되었습니다!`
         : `[${result.sheet} · ${result.rowNumber}행] ${result.updatedCount}개 항목 시트 저장 완료!`;
@@ -759,6 +1135,7 @@
   function closeEditor() {
     state.open = false;
     state.loading = false;
+    state.syncingTemplate = false;
     state.saving = false;
     const backdrop = document.getElementById('wo-row-editor-backdrop');
     if (backdrop) backdrop.classList.remove('open');
@@ -766,21 +1143,37 @@
 
   async function openWorkOrderRowEditor(task, options) {
     ensureModalDOM();
+    const myToken = ++state.loadToken;
+    const opts = options || {};
+    const cachedRow = readCachedRow(opts.gasUrl, task.sheet, task.rowNumber);
+
     state = {
+      ...state,
       open: true,
       mode: 'edit',
-      loading: true,
+      loading: !cachedRow,
+      syncingTemplate: Boolean(cachedRow),
       saving: false,
       allowEditFilled: false,
       viewMode: 'auto',
+      activeCol: 8,
+      loadToken: myToken,
       task: task,
-      options: options || {},
-      rowData: null,
+      options: opts,
+      rowData: cachedRow,
       draft: {},
       original: {},
+      userEditedCols: new Set(),
       error: null,
       errorHint: null
     };
+
+    if (cachedRow) {
+      cachedRow.columns.forEach((c) => {
+        state.draft[c.col] = c.value || '';
+        state.original[c.col] = c.value || '';
+      });
+    }
 
     const backdrop = document.getElementById('wo-row-editor-backdrop');
     backdrop.classList.add('open');
@@ -796,7 +1189,7 @@
         _t: String(Date.now())
       });
 
-      const res = await fetch(`${options.gasUrl}?${params.toString()}`, {
+      const res = await fetch(`${opts.gasUrl}?${params.toString()}`, {
         method: 'GET',
         redirect: 'follow',
         cache: 'no-cache'
@@ -804,9 +1197,11 @@
 
       if (!res.ok) throw new Error(`HTTP 오류 (${res.status})`);
       const data = await res.json();
+      if (myToken !== state.loadToken || !state.open) return;
 
       if (data && Array.isArray(data.tasks) && !data.columns) {
         state.loading = false;
+        state.syncingTemplate = false;
         state.error = '이 부서 시트의 Apps Script 업데이트가 필요합니다.';
         state.errorHint = '시트의 확장 프로그램 → Apps Script에 work-orders/google_apps_script.js 코드를 반영한 뒤 [배포 관리 → 수정 → 새 버전]으로 배포하면 바로 입력창이 열립니다.';
         renderModal();
@@ -817,50 +1212,78 @@
         throw new Error((data && data.error) || '행 데이터를 불러오지 못했습니다.');
       }
 
+      writeCachedRow(opts.gasUrl, data.sheet || task.sheet, data.rowNumber || task.rowNumber, data);
+
       state.loading = false;
+      state.syncingTemplate = false;
       state.rowData = data;
+      const prevEdited = new Set(state.userEditedCols);
+      const prevDraft = { ...state.draft };
       state.draft = {};
       state.original = {};
       data.columns.forEach((c) => {
-        state.draft[c.col] = c.value || '';
         state.original[c.col] = c.value || '';
+        state.draft[c.col] = prevEdited.has(c.col) ? prevDraft[c.col] : (c.value || '');
       });
       renderModal();
     } catch (err) {
-      state.loading = false;
-      state.error = `행 데이터를 불러오지 못했습니다: ${err.message}`;
-      state.errorHint = '네트워크 상태 또는 구글 Apps Script 배포 설정을 확인해 주세요.';
-      renderModal();
+      if (myToken !== state.loadToken || !state.open) return;
+      state.syncingTemplate = false;
+      if (!cachedRow) {
+        state.loading = false;
+        state.error = `행 데이터를 불러오지 못했습니다: ${err.message}`;
+        state.errorHint = '네트워크 상태 또는 구글 Apps Script 배포 설정을 확인해 주세요.';
+        renderModal();
+      } else {
+        const syncPill = document.getElementById('wo-tpl-sync-pill');
+        if (syncPill) syncPill.remove();
+      }
     }
   }
 
   async function openWorkOrderNewRowEditor(options) {
     ensureModalDOM();
+    const myToken = ++state.loadToken;
     const opts = options || {};
     const defaultSheet = (opts.targetSheet && opts.targetSheet !== 'ALL')
       ? opts.targetSheet
       : `${new Date().getMonth() + 1}월`;
 
+    // 1. 캐시된 시트 양식 또는 기본 A~Q 표준 양식으로 0.01초 즉시 오픈 (긴 로딩 제거!)
+    const instantTemplate = readCachedNewTemplate(opts.gasUrl, defaultSheet)
+      || buildFallbackNewRowTemplate(defaultSheet, opts.deptLabel);
+
     state = {
+      ...state,
       open: true,
       mode: 'create',
-      loading: true,
+      loading: false,
+      syncingTemplate: true,
       saving: false,
       allowEditFilled: true,
       viewMode: 'auto',
+      activeCol: 6,
+      loadToken: myToken,
       task: { sheet: defaultSheet, orderNo: '신규', title: `${opts.deptLabel || ''} 신규 작업 등록` },
       options: opts,
-      rowData: null,
+      rowData: instantTemplate,
       draft: {},
       original: {},
+      userEditedCols: new Set(),
       error: null,
       errorHint: null
     };
+
+    instantTemplate.columns.forEach((c) => {
+      state.draft[c.col] = c.value || '';
+      state.original[c.col] = '';
+    });
 
     const backdrop = document.getElementById('wo-row-editor-backdrop');
     backdrop.classList.add('open');
     renderModal();
 
+    // 2. 백그라운드에서 실제 구글 시트 양식(행번호·드롭다운·추천값) 조용히 동기화
     try {
       const params = new URLSearchParams({
         action: 'getNewRow',
@@ -876,10 +1299,10 @@
 
       if (!res.ok) throw new Error(`HTTP 오류 (${res.status})`);
       const data = await res.json();
+      if (myToken !== state.loadToken || !state.open) return;
 
-      // 구버전 Apps Script(v1/v2) 감지
       if (data && Array.isArray(data.tasks) && !data.columns) {
-        state.loading = false;
+        state.syncingTemplate = false;
         state.error = '신규 작업 등록을 사용하려면 Apps Script v3 업데이트가 필요합니다.';
         state.errorHint = '시트의 확장 프로그램 → Apps Script에 최신 work-orders/google_apps_script.js 코드를 덮어쓰고 [배포 관리 → 수정 → 새 버전]으로 배포해 주세요.';
         renderModal();
@@ -890,23 +1313,18 @@
         throw new Error((data && data.error) || '신규 행 양식을 불러오지 못했습니다.');
       }
 
-      state.loading = false;
-      state.rowData = data;
-      state.draft = {};
-      state.original = {};
-      data.columns.forEach((c) => {
-        state.draft[c.col] = c.value || '';
-        state.original[c.col] = '';
-      });
-      renderModal();
+      writeCachedNewTemplate(opts.gasUrl, defaultSheet, data);
+      mergeFreshNewRowTemplate(data);
     } catch (err) {
-      state.loading = false;
-      state.error = `신규 양식을 불러오지 못했습니다: ${err.message}`;
-      state.errorHint = '네트워크 상태 또는 구글 Apps Script 배포 설정을 확인해 주세요.';
-      renderModal();
+      if (myToken !== state.loadToken || !state.open) return;
+      state.syncingTemplate = false;
+      const syncPill = document.getElementById('wo-tpl-sync-pill');
+      if (syncPill) syncPill.remove();
+      console.warn('신규 행 양식 백그라운드 동기화 실패:', err);
     }
   }
 
   global.openWorkOrderRowEditor = openWorkOrderRowEditor;
   global.openWorkOrderNewRowEditor = openWorkOrderNewRowEditor;
+  global.prefetchWorkOrderNewRowTemplate = prefetchWorkOrderNewRowTemplate;
 })(window);

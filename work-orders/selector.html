@@ -614,6 +614,13 @@
                     renderTaskList();
                     listCard.classList.remove('hidden');
                     if (forceRefresh) showToast(`[${part.fullName}] 최신 작업지시서를 불러왔습니다.`);
+                    // 신규 등록 버튼 클릭 시 로딩 없이 즉시 열리도록 양식 백그라운드 프리페치
+                    if (typeof window.prefetchWorkOrderNewRowTemplate === 'function') {
+                        window.prefetchWorkOrderNewRowTemplate({
+                            gasUrl: part.gasUrl,
+                            targetSheet: activeMonth !== 'ALL' ? activeMonth : `${new Date().getMonth() + 1}월`
+                        });
+                    }
                 } else {
                     renderPartButtons();
                 }
@@ -660,7 +667,7 @@
             loadCurrentPart(false);
         });
     </script>
-    <script src="./row-editor.js"></script>
+    <script src="./row-editor.js?v=2"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>
 

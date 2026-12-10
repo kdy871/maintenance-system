@@ -87,6 +87,52 @@
                 min-height: 38px;
             }
         }
+
+        /* 구글 시트 스타일 파란 점 채우기 & 다중 선택 (기존 UI 무변경 · 활성 시에만 표시) */
+        .sheet-cell-box {
+            position: relative;
+        }
+        .sheet-cell-range-selected {
+            background-color: rgba(219, 234, 254, 0.72) !important;
+            box-shadow: inset 2px 0 0 #1a73e8, inset -2px 0 0 #1a73e8;
+        }
+        .sheet-cell-range-top {
+            box-shadow: inset 2px 2px 0 #1a73e8, inset -2px 0 0 #1a73e8;
+        }
+        .sheet-cell-range-bottom {
+            box-shadow: inset 2px 0 0 #1a73e8, inset -2px -2px 0 #1a73e8;
+        }
+        .sheet-cell-range-top.sheet-cell-range-bottom {
+            box-shadow: inset 0 0 0 2px #1a73e8;
+        }
+        #pi-fill-handle {
+            position: fixed;
+            z-index: 45;
+            width: 11px;
+            height: 11px;
+            border-radius: 9999px;
+            background: #1a73e8;
+            border: 2px solid #ffffff;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+            cursor: crosshair;
+            touch-action: none;
+            transform: translate(-50%, -50%);
+            display: none;
+        }
+        #pi-fill-handle::after {
+            content: '';
+            position: absolute;
+            inset: -8px;
+        }
+        #pi-fill-handle.visible {
+            display: block;
+        }
+        @media (max-width: 767px) {
+            #pi-fill-handle {
+                width: 13px;
+                height: 13px;
+            }
+        }
     </style>
 </head>
 
@@ -2092,10 +2138,12 @@
 
                             <!-- 오른쪽: 데이터 기입 영역 (점검값(+) | 점검내용(*)) -->
                             <div class="col-span-7 md:col-span-6 grid grid-cols-2">
-                                <div class="p-1.5 md:p-2 border-r border-slate-200 flex items-center">
+                                <div class="sheet-cell-box p-1.5 md:p-2 border-r border-slate-200 flex items-center"
+                                    data-cell-field="val" data-cell-idx="${item._idx}" data-cell-block="${escapeAttr(block.id)}">
                                     ${valControl}
                                 </div>
-                                <div class="p-1.5 md:p-2 flex items-center">
+                                <div class="sheet-cell-box p-1.5 md:p-2 flex items-center"
+                                    data-cell-field="note" data-cell-idx="${item._idx}" data-cell-block="${escapeAttr(block.id)}">
                                     <input type="text" id="note-${item._idx}"
                                         inputmode="text"
                                         value="${escapeAttr(cur.note)}"
@@ -2186,6 +2234,7 @@
             container.innerHTML = blockHtmls.join('');
             lucide.createIcons();
             scheduleHideSavedBadges();
+            if (typeof resetSheetCellSelection === 'function') resetSheetCellSelection();
         }
 
         function updateValue(itemIdx, val, isSelect) {
@@ -2887,17 +2936,479 @@ ${sectionsHtml}
         }
 
         let toastTimer = null;
-        function showToast(msg) {
+        function showToast(msg, withUndo) {
             const toast = document.getElementById('toast');
-            toast.textContent = msg;
-            toast.classList.remove('opacity-0', 'pointer-events-none');
-            toast.classList.add('opacity-100');
+            if (withUndo) {
+                toast.innerHTML = `<span class="inline-flex items-center gap-2.5"><span>${escapeHtml(msg)}</span><button type="button" onclick="undoLastSheetBatch()" class="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-amber-200 text-[11px] font-black transition-colors">되돌리기</button></span>`;
+                toast.classList.remove('opacity-0', 'pointer-events-none');
+                toast.classList.add('opacity-100');
+            } else {
+                toast.textContent = msg;
+                toast.classList.remove('opacity-0', 'pointer-events-none');
+                toast.classList.add('opacity-100');
+            }
             clearTimeout(toastTimer);
             toastTimer = setTimeout(() => {
                 toast.classList.add('opacity-0', 'pointer-events-none');
                 toast.classList.remove('opacity-100');
-            }, 3000);
+            }, withUndo ? 4800 : 3000);
         }
+
+        // =========================================================================
+        // 구글 시트 스타일 셀 기능 (파란 점 드래그 채우기 · Shift+클릭 다중선택 · 붙여넣기 · Ctrl+D · Ctrl+Z)
+        // 기존 UI/레이아웃 무변경 · 셀 포커스/선택 시에만 동작
+        // =========================================================================
+        const sheetSel = {
+            blockId: '',
+            field: '', // 'val' | 'note'
+            anchorIdx: null,
+            endIdx: null,
+            orderedIdxs: [], // 현재 선택된 item._idx 목록 (화면 표시 순)
+            draggingFill: false,
+            fillSourceIdx: null,
+            fillTargetIdxs: []
+        };
+        const sheetUndoStack = [];
+
+        function getBlockColumnCells(blockId, field) {
+            if (!blockId || !field) return [];
+            return Array.from(document.querySelectorAll(`#sheet-container .sheet-cell-box[data-cell-block="${CSS.escape(blockId)}"][data-cell-field="${field}"]`));
+        }
+
+        function getCellControlEl(itemIdx, field) {
+            return document.getElementById(field === 'note' ? `note-${itemIdx}` : `val-${itemIdx}`);
+        }
+
+        function getCellCurrentValue(itemIdx, field) {
+            const item = sheetData.items[itemIdx];
+            if (!item) return '';
+            const cur = workingValues[item.key] || { value: '', note: '' };
+            return field === 'note' ? String(cur.note || '') : String(cur.value || '');
+        }
+
+        function applySingleCellValue(itemIdx, field, rawVal) {
+            const item = sheetData.items[itemIdx];
+            if (!item) return { applied: false, skippedDropdown: false };
+            const val = String(rawVal ?? '');
+
+            if (field === 'val') {
+                const isDropdown = Array.isArray(item.options) && item.options.length > 0;
+                if (isDropdown && val !== '' && !item.options.includes(val)) {
+                    // 드롭다운 허용 목록에 없는 값(예: 정지중 -> 양호/불량 칸)은 시트 유효성 보호를 위해 건너뜀
+                    return { applied: false, skippedDropdown: true };
+                }
+                const prev = getCellCurrentValue(itemIdx, 'val');
+                if (prev === val) return { applied: false, skippedDropdown: false };
+                const el = getCellControlEl(itemIdx, 'val');
+                if (el) el.value = val;
+                updateValue(itemIdx, val, isDropdown);
+                return { applied: true, skippedDropdown: false, prev, next: val };
+            } else {
+                const prev = getCellCurrentValue(itemIdx, 'note');
+                if (prev === val) return { applied: false, skippedDropdown: false };
+                const el = getCellControlEl(itemIdx, 'note');
+                if (el) el.value = val;
+                updateNote(itemIdx, val);
+                return { applied: true, skippedDropdown: false, prev, next: val };
+            }
+        }
+
+        function ensureFillHandleEl() {
+            let el = document.getElementById('pi-fill-handle');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'pi-fill-handle';
+                el.title = '드래그하여 위/아래 칸에 값 채우기 (구글 시트 동일)';
+                document.body.appendChild(el);
+                bindFillHandlePointerEvents(el);
+            }
+            return el;
+        }
+
+        function clearRangeClasses() {
+            document.querySelectorAll('#sheet-container .sheet-cell-range-selected').forEach((el) => {
+                el.classList.remove('sheet-cell-range-selected', 'sheet-cell-range-top', 'sheet-cell-range-bottom');
+            });
+        }
+
+        function positionFillHandle() {
+            const handle = ensureFillHandleEl();
+            const targetIdx = sheetSel.draggingFill
+                ? (sheetSel.fillTargetIdxs.length > 0 ? sheetSel.fillTargetIdxs[sheetSel.fillTargetIdxs.length - 1] : sheetSel.fillSourceIdx)
+                : (sheetSel.endIdx !== null ? sheetSel.endIdx : sheetSel.anchorIdx);
+
+            if (targetIdx === null || !sheetSel.field) {
+                handle.classList.remove('visible');
+                return;
+            }
+            const ctrl = getCellControlEl(targetIdx, sheetSel.field);
+            if (!ctrl) {
+                handle.classList.remove('visible');
+                return;
+            }
+            const rect = ctrl.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0 || rect.bottom < 56 || rect.top > window.innerHeight - 50) {
+                handle.classList.remove('visible');
+                return;
+            }
+            handle.style.left = `${Math.round(rect.right)}px`;
+            handle.style.top = `${Math.round(rect.bottom)}px`;
+            handle.classList.add('visible');
+        }
+
+        function renderSelectionVisuals(idxList) {
+            clearRangeClasses();
+            const list = Array.isArray(idxList) ? idxList : sheetSel.orderedIdxs;
+            if (list.length >= 2 || sheetSel.draggingFill) {
+                list.forEach((itemIdx, pos) => {
+                    const ctrl = getCellControlEl(itemIdx, sheetSel.field);
+                    const box = ctrl ? ctrl.closest('.sheet-cell-box') : null;
+                    if (!box) return;
+                    box.classList.add('sheet-cell-range-selected');
+                    if (pos === 0) box.classList.add('sheet-cell-range-top');
+                    if (pos === list.length - 1) box.classList.add('sheet-cell-range-bottom');
+                });
+            }
+            positionFillHandle();
+        }
+
+        function resetSheetCellSelection() {
+            sheetSel.blockId = '';
+            sheetSel.field = '';
+            sheetSel.anchorIdx = null;
+            sheetSel.endIdx = null;
+            sheetSel.orderedIdxs = [];
+            sheetSel.draggingFill = false;
+            sheetSel.fillSourceIdx = null;
+            sheetSel.fillTargetIdxs = [];
+            clearRangeClasses();
+            const handle = document.getElementById('pi-fill-handle');
+            if (handle) handle.classList.remove('visible');
+        }
+
+        function computeRangeIdxs(blockId, field, fromIdx, toIdx) {
+            const cells = getBlockColumnCells(blockId, field);
+            const idxs = cells.map((c) => Number(c.dataset.cellIdx));
+            const a = idxs.indexOf(fromIdx);
+            const b = idxs.indexOf(toIdx);
+            if (a === -1 || b === -1) return [];
+            const lo = Math.min(a, b);
+            const hi = Math.max(a, b);
+            return idxs.slice(lo, hi + 1);
+        }
+
+        function commitBatchChanges(changes, label, skippedDropdownCount) {
+            if (!changes || changes.length === 0) {
+                if (skippedDropdownCount > 0) {
+                    showToast(`선택 목록(드롭다운)에 없는 값이라 ${skippedDropdownCount}칸은 건너뛰었습니다.`);
+                }
+                return;
+            }
+            sheetUndoStack.push(changes);
+            if (sheetUndoStack.length > 30) sheetUndoStack.shift();
+            const skipNote = skippedDropdownCount > 0 ? ` (드롭다운 ${skippedDropdownCount}칸 제외)` : '';
+            showToast(`${label} ${changes.length}칸 적용 완료${skipNote}`, true);
+        }
+
+        function undoLastSheetBatch() {
+            const batch = sheetUndoStack.pop();
+            if (!batch || batch.length === 0) {
+                showToast('되돌릴 일괄 입력 내역이 없습니다.');
+                return;
+            }
+            for (let i = batch.length - 1; i >= 0; i--) {
+                const c = batch[i];
+                const item = sheetData.items[c.itemIdx];
+                if (!item) continue;
+                const el = getCellControlEl(c.itemIdx, c.field);
+                if (el) el.value = c.prev;
+                if (c.field === 'val') {
+                    const isDropdown = Array.isArray(item.options) && item.options.length > 0;
+                    updateValue(c.itemIdx, c.prev, isDropdown);
+                } else {
+                    updateNote(c.itemIdx, c.prev);
+                }
+            }
+            showToast(`${batch.length}칸 이전 값으로 되돌렸습니다.`);
+        }
+
+        function bindFillHandlePointerEvents(handle) {
+            let autoScrollRaf = null;
+            let lastClientY = 0;
+
+            const updateFillByPoint = (clientY) => {
+                const cells = getBlockColumnCells(sheetSel.blockId, sheetSel.field);
+                if (cells.length === 0) return;
+                let nearestIdx = sheetSel.fillSourceIdx;
+                let bestDist = Infinity;
+                cells.forEach((cell) => {
+                    const r = cell.getBoundingClientRect();
+                    if (clientY >= r.top && clientY <= r.bottom) {
+                        nearestIdx = Number(cell.dataset.cellIdx);
+                        bestDist = 0;
+                    } else if (bestDist > 0) {
+                        const mid = (r.top + r.bottom) / 2;
+                        const d = Math.abs(clientY - mid);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            nearestIdx = Number(cell.dataset.cellIdx);
+                        }
+                    }
+                });
+                sheetSel.fillTargetIdxs = computeRangeIdxs(sheetSel.blockId, sheetSel.field, sheetSel.fillSourceIdx, nearestIdx);
+                renderSelectionVisuals(sheetSel.fillTargetIdxs);
+            };
+
+            const autoScrollStep = () => {
+                if (!sheetSel.draggingFill) return;
+                const edge = 75;
+                if (lastClientY > window.innerHeight - edge) {
+                    window.scrollBy(0, 10);
+                    updateFillByPoint(lastClientY);
+                } else if (lastClientY < edge + 56) {
+                    window.scrollBy(0, -10);
+                    updateFillByPoint(lastClientY);
+                }
+                autoScrollRaf = requestAnimationFrame(autoScrollStep);
+            };
+
+            handle.addEventListener('pointerdown', (e) => {
+                if (sheetSel.anchorIdx === null || !sheetSel.field) return;
+                e.preventDefault();
+                e.stopPropagation();
+                sheetSel.draggingFill = true;
+                sheetSel.fillSourceIdx = sheetSel.anchorIdx;
+                sheetSel.fillTargetIdxs = [sheetSel.anchorIdx];
+                lastClientY = e.clientY;
+                try { handle.setPointerCapture(e.pointerId); } catch {}
+                renderSelectionVisuals(sheetSel.fillTargetIdxs);
+                autoScrollRaf = requestAnimationFrame(autoScrollStep);
+            });
+
+            handle.addEventListener('pointermove', (e) => {
+                if (!sheetSel.draggingFill) return;
+                e.preventDefault();
+                lastClientY = e.clientY;
+                updateFillByPoint(e.clientY);
+            });
+
+            const finishFill = (e) => {
+                if (!sheetSel.draggingFill) return;
+                sheetSel.draggingFill = false;
+                if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
+                try { handle.releasePointerCapture(e.pointerId); } catch {}
+
+                const srcVal = getCellCurrentValue(sheetSel.fillSourceIdx, sheetSel.field);
+                const targets = sheetSel.fillTargetIdxs.filter((idx) => idx !== sheetSel.fillSourceIdx);
+                const changes = [];
+                let skippedDropdown = 0;
+
+                targets.forEach((idx) => {
+                    const res = applySingleCellValue(idx, sheetSel.field, srcVal);
+                    if (res.applied) {
+                        changes.push({ itemIdx: idx, field: sheetSel.field, prev: res.prev, next: res.next });
+                    } else if (res.skippedDropdown) {
+                        skippedDropdown++;
+                    }
+                });
+
+                sheetSel.orderedIdxs = [...sheetSel.fillTargetIdxs];
+                sheetSel.endIdx = sheetSel.orderedIdxs.length > 0 ? sheetSel.orderedIdxs[sheetSel.orderedIdxs.length - 1] : sheetSel.anchorIdx;
+                renderSelectionVisuals();
+                commitBatchChanges(changes, '드래그 채우기', skippedDropdown);
+            };
+
+            handle.addEventListener('pointerup', finishFill);
+            handle.addEventListener('pointercancel', finishFill);
+        }
+
+        function initSheetCellFeatures() {
+            const container = document.getElementById('sheet-container');
+            if (!container) return;
+
+            // 셀 포커스 시 파란 점 표시
+            container.addEventListener('focusin', (e) => {
+                const box = e.target && e.target.closest ? e.target.closest('.sheet-cell-box') : null;
+                if (!box) return;
+                const blockId = box.dataset.cellBlock || '';
+                const field = box.dataset.cellField || '';
+                const idx = Number(box.dataset.cellIdx);
+
+                // 이미 선택된 다중 범위에 속한 셀이면 범위 유지, 아니면 단일 셀로 갱신
+                const inSameRange = sheetSel.blockId === blockId && sheetSel.field === field && sheetSel.orderedIdxs.includes(idx);
+                if (!inSameRange) {
+                    sheetSel.blockId = blockId;
+                    sheetSel.field = field;
+                    sheetSel.anchorIdx = idx;
+                    sheetSel.endIdx = idx;
+                    sheetSel.orderedIdxs = [idx];
+                }
+                renderSelectionVisuals();
+            });
+
+            // Shift+클릭으로 세로 구간 다중 선택
+            container.addEventListener('mousedown', (e) => {
+                const box = e.target && e.target.closest ? e.target.closest('.sheet-cell-box') : null;
+                if (!box) return;
+                const blockId = box.dataset.cellBlock || '';
+                const field = box.dataset.cellField || '';
+                const idx = Number(box.dataset.cellIdx);
+
+                if (e.shiftKey && sheetSel.blockId === blockId && sheetSel.field === field && sheetSel.anchorIdx !== null) {
+                    e.preventDefault();
+                    sheetSel.endIdx = idx;
+                    sheetSel.orderedIdxs = computeRangeIdxs(blockId, field, sheetSel.anchorIdx, idx);
+                    renderSelectionVisuals();
+                } else {
+                    sheetSel.blockId = blockId;
+                    sheetSel.field = field;
+                    sheetSel.anchorIdx = idx;
+                    sheetSel.endIdx = idx;
+                    sheetSel.orderedIdxs = [idx];
+                    renderSelectionVisuals();
+                }
+            });
+
+            // 시트 바깥 클릭 시 파란 점 및 다중 선택 해제
+            document.addEventListener('mousedown', (e) => {
+                if (sheetSel.draggingFill) return;
+                if (e.target && (e.target.id === 'pi-fill-handle' || (e.target.closest && (e.target.closest('.sheet-cell-box') || e.target.closest('#toast'))))) {
+                    return;
+                }
+                resetSheetCellSelection();
+            });
+
+            // 다중 붙여넣기 (Ctrl+V): 여러 줄 엑셀/시트 붙여넣기 + 단일 값 선택 영역 일괄 붙여넣기 (드롭다운 셀 포함)
+            document.addEventListener('paste', (e) => {
+                const targetBox = e.target && e.target.closest ? e.target.closest('.sheet-cell-box') : null;
+                const ae = document.activeElement;
+                const activeBox = ae && ae.closest ? ae.closest('.sheet-cell-box') : null;
+                const box = targetBox || activeBox;
+
+                // 검색창·모달 입력창 등 시트 바깥의 입력 요소에서는 절대 가로채지 않음
+                if (!box) {
+                    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+                    if (sheetSel.anchorIdx === null || !sheetSel.field || !sheetSel.blockId) return;
+                }
+
+                const text = (e.clipboardData || window.clipboardData)?.getData('text');
+                if (text === undefined || text === null) return;
+
+                const blockId = box ? (box.dataset.cellBlock || '') : sheetSel.blockId;
+                const field = box ? (box.dataset.cellField || '') : sheetSel.field;
+                const startIdx = box ? Number(box.dataset.cellIdx) : sheetSel.anchorIdx;
+                const cleanText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                const lines = cleanText.endsWith('\n') ? cleanText.slice(0, -1).split('\n') : cleanText.split('\n');
+                const hasMultiLines = lines.length > 1;
+                const hasTabs = lines.some((l) => l.includes('\t'));
+                const hasMultiSelected = sheetSel.blockId === blockId && sheetSel.field === field && sheetSel.orderedIdxs.length >= 2;
+                const isSelectTarget = Boolean(ae && ae.tagName === 'SELECT');
+
+                // 단일 값 + 단일 텍스트 입력칸 붙여넣기는 브라우저 기본 붙여넣기에 맡김
+                if (!hasMultiLines && !hasTabs && !hasMultiSelected && !isSelectTarget) return;
+
+                e.preventDefault();
+                const changes = [];
+                let skippedDropdown = 0;
+
+                if (!hasMultiLines && !hasTabs && (hasMultiSelected || isSelectTarget)) {
+                    const val = lines[0] || '';
+                    const targetList = hasMultiSelected ? sheetSel.orderedIdxs : [startIdx];
+                    targetList.forEach((idx) => {
+                        const res = applySingleCellValue(idx, field, val);
+                        if (res.applied) changes.push({ itemIdx: idx, field, prev: res.prev, next: res.next });
+                        else if (res.skippedDropdown) skippedDropdown++;
+                    });
+                } else {
+                    const cells = getBlockColumnCells(blockId, field);
+                    const idxs = cells.map((c) => Number(c.dataset.cellIdx));
+                    const pos = idxs.indexOf(startIdx);
+                    if (pos === -1) return;
+
+                    lines.forEach((line, offset) => {
+                        const targetIdx = idxs[pos + offset];
+                        if (targetIdx === undefined) return;
+                        const cols = line.split('\t');
+                        if (field === 'val' && cols.length >= 2) {
+                            const r1 = applySingleCellValue(targetIdx, 'val', cols[0].trim());
+                            if (r1.applied) changes.push({ itemIdx: targetIdx, field: 'val', prev: r1.prev, next: r1.next });
+                            else if (r1.skippedDropdown) skippedDropdown++;
+
+                            const r2 = applySingleCellValue(targetIdx, 'note', cols[1].trim());
+                            if (r2.applied) changes.push({ itemIdx: targetIdx, field: 'note', prev: r2.prev, next: r2.next });
+                        } else {
+                            const r = applySingleCellValue(targetIdx, field, cols[0].trim());
+                            if (r.applied) changes.push({ itemIdx: targetIdx, field, prev: r.prev, next: r.next });
+                            else if (r.skippedDropdown) skippedDropdown++;
+                        }
+                    });
+                }
+
+                commitBatchChanges(changes, '붙여넣기', skippedDropdown);
+            });
+
+            // 단축키: Ctrl+D (아래로 채우기), Ctrl+C (선택 영역 복사), Delete (다중 선택 비우기), Ctrl+Z (일괄 작업 되돌리기)
+            document.addEventListener('keydown', (e) => {
+                const isMod = e.ctrlKey || e.metaKey;
+
+                // Ctrl+Z: 최근 일괄 채우기/붙여넣기 되돌리기
+                if (isMod && !e.shiftKey && e.key.toLowerCase() === 'z' && sheetUndoStack.length > 0) {
+                    const ae = document.activeElement;
+                    const inSheet = ae && ae.closest && ae.closest('#sheet-container');
+                    const isInputEmptyOrMulti = !inSheet || sheetSel.orderedIdxs.length >= 2 || (ae && ae.tagName === 'SELECT');
+                    if (isInputEmptyOrMulti) {
+                        e.preventDefault();
+                        undoLastSheetBatch();
+                        return;
+                    }
+                }
+
+                if (sheetSel.orderedIdxs.length < 2 || !sheetSel.field) return;
+
+                // Ctrl+D: 선택 범위 첫 칸 값으로 아래 일괄 채우기
+                if (isMod && e.key.toLowerCase() === 'd') {
+                    e.preventDefault();
+                    const firstVal = getCellCurrentValue(sheetSel.orderedIdxs[0], sheetSel.field);
+                    const changes = [];
+                    let skippedDropdown = 0;
+                    sheetSel.orderedIdxs.slice(1).forEach((idx) => {
+                        const res = applySingleCellValue(idx, sheetSel.field, firstVal);
+                        if (res.applied) changes.push({ itemIdx: idx, field: sheetSel.field, prev: res.prev, next: res.next });
+                        else if (res.skippedDropdown) skippedDropdown++;
+                    });
+                    commitBatchChanges(changes, '아래 채우기', skippedDropdown);
+                    return;
+                }
+
+                // Ctrl+C: 다중 선택된 칸 텍스트 복사 (엑셀/시트 호환)
+                if (isMod && e.key.toLowerCase() === 'c') {
+                    const text = sheetSel.orderedIdxs.map((idx) => getCellCurrentValue(idx, sheetSel.field)).join('\n');
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        e.preventDefault();
+                        navigator.clipboard.writeText(text).then(() => {
+                            showToast(`${sheetSel.orderedIdxs.length}칸 복사됨`);
+                        }).catch(() => {});
+                    }
+                    return;
+                }
+
+                // Delete: 다중 선택된 칸 한 번에 비우기
+                if (e.key === 'Delete') {
+                    e.preventDefault();
+                    const changes = [];
+                    sheetSel.orderedIdxs.forEach((idx) => {
+                        const res = applySingleCellValue(idx, sheetSel.field, '');
+                        if (res.applied) changes.push({ itemIdx: idx, field: sheetSel.field, prev: res.prev, next: res.next });
+                    });
+                    commitBatchChanges(changes, '선택 칸 비우기', 0);
+                }
+            });
+
+            window.addEventListener('scroll', positionFillHandle, { passive: true });
+            window.addEventListener('resize', positionFillHandle, { passive: true });
+        }
+
+        document.addEventListener('DOMContentLoaded', initSheetCellFeatures);
 
         function escapeHtml(str) {
             return String(str ?? '')
