@@ -1,0 +1,1831 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0c2461">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <title>ONE PLANT - 예방점검 트렌드</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <link rel="stylesheet" href="../shared/pwa.css">
+    <style>
+        html {
+            scrollbar-gutter: stable;
+        }
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* 가로 시계열 비교표: 좌측(설비+직전대비) 50% 고정 : 우측(스크롤 데이터) 50% */
+        :root {
+            --sticky-item-w: calc(50% - 52px);
+            --sticky-delta-w: 52px;
+        }
+        @media (min-width: 640px) {
+            :root {
+                --sticky-item-w: calc(50% - 72px);
+                --sticky-delta-w: 72px;
+            }
+        }
+        .trend-table-wrap {
+            position: relative;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .trend-table {
+            border-collapse: separate;
+            border-spacing: 0;
+            width: max-content;
+            min-width: 100%;
+        }
+        .trend-sticky-item {
+            position: sticky;
+            left: 0;
+            width: var(--sticky-item-w);
+            min-width: var(--sticky-item-w);
+            max-width: var(--sticky-item-w);
+            box-sizing: border-box;
+        }
+        .trend-sticky-delta {
+            position: sticky;
+            left: var(--sticky-item-w);
+            width: var(--sticky-delta-w);
+            min-width: var(--sticky-delta-w);
+            max-width: var(--sticky-delta-w);
+            box-sizing: border-box;
+            box-shadow: 4px 0 10px -6px rgba(15, 23, 42, 0.22);
+        }
+        .trend-sticky-col {
+            z-index: 20;
+        }
+        .trend-sticky-head {
+            z-index: 30;
+        }
+        .trend-row-selected .trend-sticky-col {
+            background-color: #eef2ff !important;
+        }
+        .trend-row-selected td {
+            background-color: #f5f7ff;
+        }
+        .trend-row-focused .trend-sticky-col {
+            background-color: #e0f2fe !important;
+        }
+        .trend-row-focused td {
+            background-color: #f0f9ff !important;
+        }
+
+        /* 하단 고정 가로 스크롤 바 (위아래 스크롤과 함께 항상 화면 하단 메뉴 바로 위에 유지) */
+        #floating-hscroll-dock {
+            position: fixed;
+            z-index: 9400;
+            bottom: calc(var(--op-nav-height, 64px) + var(--op-safe-bottom, 0px) + 4px);
+            left: 8px;
+            right: 8px;
+            background: rgba(255, 255, 255, 0.94);
+            -webkit-backdrop-filter: blur(12px);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            border-radius: 14px;
+            box-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.25);
+            padding: 6px 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #floating-hscroll-dock.hidden {
+            display: none !important;
+        }
+        #floating-hscroll-track {
+            position: relative;
+            flex: 1;
+            height: 24px;
+            border-radius: 9999px;
+            background: #e2e8f0;
+            touch-action: none;
+            cursor: pointer;
+            overflow: hidden;
+        }
+        #floating-hscroll-thumb {
+            position: absolute;
+            top: 3px;
+            height: 18px;
+            min-width: 48px;
+            border-radius: 9999px;
+            background: #64748b;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+            touch-action: none;
+            cursor: grab;
+            transition: background-color 0.12s ease;
+        }
+        #floating-hscroll-thumb:hover {
+            background: #475569;
+        }
+        #floating-hscroll-thumb.dragging {
+            background: #4f46e5;
+            cursor: grabbing;
+        }
+        .hscroll-step-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 10px;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            color: #334155;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 900;
+            flex-shrink: 0;
+            cursor: pointer;
+            transition: all 0.12s ease;
+        }
+        .hscroll-step-btn:active {
+            transform: scale(0.92);
+            background: #e0e7ff;
+            color: #4338ca;
+            border-color: #a5b4fc;
+        }
+        @media (min-width: 1024px) {
+            #floating-hscroll-dock {
+                bottom: 10px;
+                padding: 5px 8px;
+                border-radius: 12px;
+            }
+            #floating-hscroll-track {
+                height: 16px;
+            }
+            #floating-hscroll-thumb {
+                top: 2px;
+                height: 12px;
+            }
+            .hscroll-step-btn {
+                width: 26px;
+                height: 26px;
+                border-radius: 8px;
+                font-size: 11px;
+            }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 헤더 (3단계: 깊은 바다 · 딥 오션 네이비 그라데이션) -->
+    <header class="bg-gradient-to-r from-blue-800 via-blue-950 to-slate-950 text-white border-b border-blue-900/80 sticky top-0 z-40 shadow-md">
+        <div class="max-w-7xl w-full mx-auto px-3 md:px-6 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a id="back-to-review-link" href="./review.html"
+                    class="w-9 h-9 rounded-xl bg-white/12 hover:bg-white/22 border border-white/15 text-white flex items-center justify-center shrink-0 transition-colors"
+                    title="종합 검토로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black text-white tracking-tight truncate">예방점검 트렌드</h1>
+                        <span id="header-part-badge"
+                            class="px-2 py-0.5 rounded-full bg-sky-400/20 border border-sky-300/35 text-sky-100 text-[10px] font-black shrink-0">-</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs text-sky-200/80 font-semibold truncate">설비별 시계열 추이 · 직전 대비 증감 · 다중 그래프 비교</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="executeTrendPrint()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-500/90 hover:bg-sky-400 text-white text-xs font-extrabold shadow-sm transition-colors active:scale-95"
+                    title="현재 블록 트렌드 비교표 A4 가로 인쇄">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span>인쇄</span>
+                </button>
+                <button type="button" onclick="loadSheetData(true)"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/12 hover:bg-white/22 border border-white/15 text-white text-xs font-bold transition-colors active:scale-95">
+                    <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">새로고침</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-32 lg:pb-20 space-y-3 flex-1">
+
+        <!-- 1. 상단 통합 컨트롤 바 (컴팩트 배치 · 주기 통합 테두리 · 회차+정렬 통합 테두리) -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-2 sm:p-2.5 shadow-sm space-y-1.5">
+            <!-- 1줄: 파트 + [주간|월간|분기] 통합바 + [4회|8회|12회|전체 | 과거→최신] 통합바 -->
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <div class="flex items-center gap-1 shrink-0">
+                        <span class="w-1 h-4 rounded-full bg-indigo-600 shrink-0"></span>
+                        <select id="trend-part-select" onchange="handlePartChange()" aria-label="파트 선택"
+                            class="op-compact-select px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-black text-slate-900 focus:outline-none focus:border-indigo-500 cursor-pointer">
+                        </select>
+                    </div>
+                    <div id="trend-cycle-tabs"
+                        class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold"></div>
+                </div>
+
+                <!-- 기간 선택 + 순서 토글: 하나의 테두리 안쪽에 통합 (특정 블록 진입 시 표시) -->
+                <div id="trend-range-controls" class="hidden inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold max-w-full">
+                    <button type="button" onclick="setRangeLimit(4)" data-range="4" class="range-btn px-2 py-1 rounded-md text-slate-600">4회</button>
+                    <button type="button" onclick="setRangeLimit(8)" data-range="8" class="range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">8회</button>
+                    <button type="button" onclick="setRangeLimit(12)" data-range="12" class="range-btn px-2 py-1 rounded-md text-slate-600">12회</button>
+                    <button type="button" onclick="setRangeLimit(0)" data-range="0" class="range-btn px-2 py-1 rounded-md text-slate-600">전체</button>
+                    <span class="w-px h-3.5 bg-slate-300 mx-0.5 shrink-0" aria-hidden="true"></span>
+                    <button type="button" id="order-toggle-btn" onclick="toggleDateOrder()" title="날짜 정렬 방향 전환"
+                        class="px-2 py-1 rounded-md bg-white hover:bg-indigo-50 text-indigo-700 font-extrabold shadow-sm shrink-0 whitespace-nowrap transition-colors">
+                        과거→최신
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2줄: 블록 선택 + 전체 복귀 + 검색 + 수치 항목만 토글 -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 pt-1.5 border-t border-slate-100">
+                <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                    <span class="text-[11px] sm:text-xs font-extrabold text-slate-600 flex items-center gap-1 shrink-0">
+                        <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        <span class="hidden sm:inline">블록</span>
+                    </span>
+                    <select id="trend-block-select" onchange="handleBlockChange(this.value)"
+                        class="op-compact-select flex-1 min-w-0 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[12px] font-extrabold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white">
+                        <option value="ALL">전체 블록 보기</option>
+                    </select>
+                    <button type="button" id="trend-block-reset-btn" onclick="handleBlockChange('ALL')"
+                        class="hidden px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[10px] sm:text-[11px] font-extrabold shrink-0 transition-colors">
+                        <span class="sm:hidden">← 전체</span>
+                        <span class="hidden sm:inline">← 전체 블록</span>
+                    </button>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <div class="relative flex-1 sm:w-44">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="trend-search-input" oninput="renderTrendView()"
+                            placeholder="블록·설비 검색..."
+                            class="w-full pl-8 pr-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white">
+                    </div>
+                    <label id="numeric-only-wrap" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-extrabold text-slate-700 cursor-pointer select-none shrink-0">
+                        <input type="checkbox" id="numeric-only-chk" onchange="renderTrendView()" class="w-3.5 h-3.5 rounded accent-indigo-600">
+                        <span>수치만</span>
+                    </label>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. 선택 항목 꺾은선 추세 그래프 패널 (PC: 좌측 정렬 카드 + 우측 그래프 / 클릭=단독확대 · 눈=개별숨김) -->
+        <section id="chart-panel" class="hidden bg-white rounded-2xl border border-indigo-200/90 p-2.5 md:p-3.5 shadow-sm space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black shrink-0">추세 그래프</span>
+                    <h2 id="chart-title" class="text-xs md:text-sm font-black text-slate-900 truncate">선택 항목 비교</h2>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[10px] font-bold text-slate-400 hidden xl:inline">항목 클릭: 단독 확대 · 눈 아이콘: 개별 표시</span>
+                    <button type="button" id="chart-reset-focus-btn" onclick="resetChartFocus()"
+                        class="hidden px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold">
+                        전체 보기
+                    </button>
+                    <button type="button" onclick="clearSelectedTrendItems()"
+                        class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-extrabold">
+                        선택 해제
+                    </button>
+                </div>
+            </div>
+
+            <!-- 좌측 항목 목록 + 우측 그래프 (겹침 없는 2단 분할) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+                <!-- 선택된 시리즈별 동일폭 카드 목록 -->
+                <div id="chart-legend-stats" class="lg:col-span-4 flex flex-col gap-1.5 justify-center"></div>
+
+                <!-- 순수 SVG 반응형 차트 -->
+                <div id="chart-svg-wrap" class="lg:col-span-8 min-w-0 w-full overflow-x-auto rounded-xl bg-slate-50/70 border border-slate-200/80 p-2 flex items-center"></div>
+            </div>
+        </section>
+
+        <!-- 로딩 / 에러 -->
+        <div id="loading-box" class="hidden bg-white rounded-2xl border border-slate-200 p-10 text-center shadow-sm">
+            <div class="w-9 h-9 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-sm font-bold text-slate-600">트렌드 데이터를 불러오는 중...</p>
+        </div>
+
+        <div id="error-box" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-5 text-center space-y-2">
+            <i data-lucide="alert-triangle" class="w-7 h-7 text-rose-500 mx-auto"></i>
+            <p class="text-xs md:text-sm font-bold text-rose-800" id="error-msg">데이터를 불러오지 못했습니다.</p>
+            <button type="button" onclick="loadSheetData(true)"
+                class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700">다시 시도</button>
+        </div>
+
+        <!-- 2-1. 전체 블록 한눈에 보기 (기본 접힌 카드 목록 · 클릭 시 해당 블록 트렌드로 즉시 이동) -->
+        <section id="trend-all-blocks-section" class="hidden space-y-1.5">
+            <!-- Dynamic Collapsed Block Cards -->
+        </section>
+
+        <!-- 3. 1페이지 블록 트렌드 비교표 (왼쪽 설비 고정 + 오른쪽 날짜별 값 쭉 나열) -->
+        <section id="trend-table-card" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-3.5 py-2.5 bg-slate-800 text-white flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="trending-up" class="w-4 h-4 text-indigo-300 shrink-0"></i>
+                    <h2 id="table-block-title" class="text-xs md:text-sm font-black truncate">-</h2>
+                </div>
+                <div class="flex items-center gap-2 text-[10px] md:text-[11px] font-bold text-slate-300 shrink-0">
+                    <span id="table-meta-info">-</span>
+                    <span class="hidden sm:inline text-indigo-200">· 체크박스 선택 시 그래프 비교 · 행 클릭 시 줄 강조</span>
+                </div>
+            </div>
+
+            <div id="trend-matrix-wrap" class="trend-table-wrap no-scrollbar">
+                <!-- Dynamic Matrix Table -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 플로팅 가로 스크롤 바 (하단 메뉴창 바로 위 · 위아래 스크롤 시 항상 함께 이동) -->
+    <div id="floating-hscroll-dock" class="hidden" aria-label="트렌드 표 가로 스크롤">
+        <button type="button" class="hscroll-step-btn" onclick="stepTrendHScroll(-1)" title="왼쪽으로 이동">◀</button>
+        <div id="floating-hscroll-track">
+            <div id="floating-hscroll-thumb"></div>
+        </div>
+        <button type="button" class="hscroll-step-btn" onclick="stepTrendHScroll(1)" title="오른쪽으로 이동">▶</button>
+    </div>
+
+    <!-- 토스트 (메모 팝업 겸용) -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
+    </div>
+
+    <script>
+        const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby5JI00cAiE2VLEvwDnlqBzoz6URpDkjvilPLRD7w7dvi2plk82cOav9GSAeGPEIN5taA/exec";
+        const SPREADSHEET_ID = "1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8";
+        const SHEET_CACHE_PREFIX = `prev_insp_sheet_cache_v1::${SPREADSHEET_ID}::`;
+        const LAST_SHEET_KEY = `prev_insp_last_sheet_v1::${SPREADSHEET_ID}`;
+
+        const PARTS = [
+            { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'] },
+            { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'] },
+            { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'] },
+            { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'] },
+            { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'] },
+            { id: 'etc', label: '기타', keywords: ['기타', '공용'] }
+        ];
+        const CYCLES = [
+            { id: 'weekly', label: '주간', keywords: ['주간'] },
+            { id: 'monthly', label: '월간', keywords: ['월간'] },
+            { id: 'quarterly', label: '분기', keywords: ['분기'] }
+        ];
+        const SERIES_COLORS = ['#4f46e5', '#e11d48', '#059669', '#d97706', '#0284c7', '#9333ea'];
+
+        let activePartId = 'turbine';
+        let sheetData = { sheetNames: [], activeSheet: '', blocks: [], dates: [], items: [] };
+        let selectedBlockTitle = 'ALL'; // 기본 'ALL'(전체 블록 접힌 목록) 또는 특정 블록명
+        let rangeLimit = 8; // 4 | 8 | 12 | 0(전체)
+        let chronologicalOrder = true; // true: 과거 → 최신(왼쪽→오른쪽), false: 최신 → 과거
+        let selectedItemKeys = []; // 최대 6개 항목 동시 그래프 비교
+        let soloSeriesKey = ''; // 그래프 왼쪽 카드 클릭 시 단독 확대할 항목 키
+        let hiddenSeriesKeys = new Set(); // 눈 아이콘으로 개별 숨김 처리한 항목 키
+        let renderedSeriesKeys = []; // 그래프 카드 안전 클릭용 인덱스 맵
+        let focusedItemKey = ''; // 행 클릭 시 연한 배경 강조용 (그래프 체크와 분리)
+        let lastRenderedBlock = null;
+        let lastRenderedBlockItems = [];
+        let lastRenderedDisplayCols = [];
+        let renderedAllBlockTitles = []; // 전체 블록 카드 안전 클릭용 인덱스 맵
+        let renderedTrendKeys = []; // 특수문자(') 포함 블록/항목 안전 클릭용 인덱스 맵
+        let renderedChartTips = [];
+        let renderedNoteTips = [];
+        let loadToken = 0;
+
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function normalizeName(name) {
+            return String(name || '').replace(/\s+/g, '').toLowerCase();
+        }
+
+        function findPartForSheetName(sheetName) {
+            const norm = normalizeName(sheetName);
+            return PARTS.find(p => p.keywords.some(k => norm.includes(normalizeName(k)))) || null;
+        }
+
+        function findCycleForSheetName(sheetName) {
+            const norm = normalizeName(sheetName);
+            return CYCLES.find(c => c.keywords.some(k => norm.includes(normalizeName(k)))) || null;
+        }
+
+        function findSheetForPartAndCycle(part, cycle) {
+            const names = sheetData.sheetNames || [];
+            return names.find(name => {
+                const norm = normalizeName(name);
+                return part.keywords.some(k => norm.includes(normalizeName(k))) &&
+                    cycle.keywords.some(k => norm.includes(normalizeName(k)));
+            }) || null;
+        }
+
+        function findAnySheetsForPart(part) {
+            const names = sheetData.sheetNames || [];
+            return names.filter(name => {
+                const norm = normalizeName(name);
+                return part.keywords.some(k => norm.includes(normalizeName(k)));
+            });
+        }
+
+        function isIssueValue(val) {
+            if (!val) return false;
+            const v = String(val).trim();
+            return ['주의', '이상', '불량', '교체', '조치', '청소', 'X', 'NG', '부적합', '점검'].some(kw => v.includes(kw));
+        }
+
+        function isNormalValue(val) {
+            if (!val) return false;
+            const v = String(val).trim();
+            return ['양호', '정상', 'OK', '적합'].some(kw => v.includes(kw)) || v === 'O';
+        }
+
+        function formatShortDateHeader(raw, fallbackIdx) {
+            const s = String(raw || '').trim();
+            if (!s || s === '미점검' || s.startsWith('__EMPTY_DATE_')) {
+                return fallbackIdx === 0 ? '현재(미점검)' : `#${fallbackIdx + 1}`;
+            }
+            const kr = s.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/);
+            if (kr) return `${String(kr[2]).padStart(2, '0')}/${String(kr[3]).padStart(2, '0')}`;
+            const en = s.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})\s+(\d{4})/i);
+            if (en) {
+                const mMap = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+                return `${mMap[en[1].toLowerCase()] || '01'}/${String(en[2]).padStart(2, '0')}`;
+            }
+            const iso = s.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+            if (iso) return `${String(iso[2]).padStart(2, '0')}/${String(iso[3]).padStart(2, '0')}`;
+            return s.length > 10 ? s.slice(0, 10) : s;
+        }
+
+        function parseTrendNumeric(raw) {
+            const s = String(raw || '').trim().replace(/^\((.*)\)$/, '$1').trim();
+            if (!s) return { primary: null, secondary: null, isDual: false };
+            // "72.3/61.2" 같은 최고/최저 또는 R/L 2값 형태
+            const dual = s.match(/^\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*$/);
+            if (dual) {
+                const a = parseFloat(dual[1]);
+                const b = parseFloat(dual[2]);
+                if (!isNaN(a) && !isNaN(b)) {
+                    return { primary: a, secondary: b, isDual: true };
+                }
+            }
+            // 순수 숫자 또는 단위가 붙은 단일 숫자
+            const single = s.match(/^\s*(-?\d+(?:\.\d+)?)\s*(?:℃|°C|V|kV|A|Hz|rpm|bar|LPM|ppm|%|mm\/s|µm|um)?\s*$/i);
+            if (single) {
+                const n = parseFloat(single[1]);
+                if (!isNaN(n)) return { primary: n, secondary: null, isDual: false };
+            }
+            return { primary: null, secondary: null, isDual: false };
+        }
+
+        function parseThresholdLimits(stdText) {
+            const s = String(stdText || '').trim();
+            if (!s) return { min: null, max: null };
+            const rangeMatch = s.match(/(-?\d+(?:\.\d+)?)\s*~\s*(-?\d+(?:\.\d+)?)/);
+            if (rangeMatch) {
+                return { min: parseFloat(rangeMatch[1]), max: parseFloat(rangeMatch[2]) };
+            }
+            const maxMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(?:℃|°C|V|kV|A|Hz|rpm|bar|LPM|ppm|%|µ℧|uS|mm\/s)?\s*(?:이하|미만|MAX)/i);
+            if (maxMatch) return { min: null, max: parseFloat(maxMatch[1]) };
+            const minMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(?:℃|°C|V|kV|A|Hz|rpm|bar|LPM|ppm|%|MΩ)?\s*(?:이상|초과|MIN)/i);
+            if (minMatch) return { min: parseFloat(minMatch[1]), max: null };
+            return { min: null, max: null };
+        }
+
+        function readSheetCache(sheetName) {
+            try {
+                const key = sheetName ? (SHEET_CACHE_PREFIX + sheetName) : '';
+                const raw = key ? localStorage.getItem(key) : null;
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                return parsed && Array.isArray(parsed.items) ? parsed : null;
+            } catch {
+                return null;
+            }
+        }
+
+        function writeSheetCache(sheetName, data) {
+            if (!sheetName || !data) return;
+            try {
+                localStorage.setItem(SHEET_CACHE_PREFIX + sheetName, JSON.stringify({ ...data, _cachedAt: Date.now() }));
+            } catch {}
+        }
+
+        function getInitialParams() {
+            const urlParams = new URLSearchParams(window.location.search);
+            let sheet = (urlParams.get('sheet') || '').trim();
+            const block = (urlParams.get('block') || '').trim();
+            if (!sheet) {
+                try { sheet = localStorage.getItem(LAST_SHEET_KEY) || ''; } catch {}
+            }
+            return { sheet, block };
+        }
+
+        function updateBackLink() {
+            const a = document.getElementById('back-to-review-link');
+            if (!a) return;
+            const s = sheetData.activeSheet ? `?sheet=${encodeURIComponent(sheetData.activeSheet)}` : '';
+            a.href = `./review.html${s}`;
+        }
+
+        async function loadSheetData(forceSpinner, requestedSheetName, requestedBlockTitle) {
+            const token = ++loadToken;
+            const loadingBox = document.getElementById('loading-box');
+            const errorBox = document.getElementById('error-box');
+            const allBlocksSec = document.getElementById('trend-all-blocks-section');
+            const tableCard = document.getElementById('trend-table-card');
+            const chartPanel = document.getElementById('chart-panel');
+            const refreshIcon = document.getElementById('refresh-icon');
+
+            errorBox.classList.add('hidden');
+            if (refreshIcon) refreshIcon.classList.add('animate-spin');
+
+            const targetSheet = requestedSheetName || sheetData.activeSheet || '';
+            let hasCache = false;
+            const cached = readSheetCache(targetSheet);
+            if (cached && (!targetSheet || cached.activeSheet === targetSheet)) {
+                loadingBox.classList.add('hidden');
+                applyLoadedData(cached, requestedBlockTitle);
+                hasCache = true;
+            } else if (forceSpinner || sheetData.items.length === 0) {
+                loadingBox.classList.remove('hidden');
+                if (allBlocksSec) allBlocksSec.classList.add('hidden');
+                if (tableCard) tableCard.classList.add('hidden');
+                if (chartPanel) chartPanel.classList.add('hidden');
+            }
+
+            try {
+                const params = new URLSearchParams();
+                if (targetSheet) params.set('sheet', targetSheet);
+                params.set('t', Date.now().toString());
+                const sep = GAS_WEB_APP_URL.includes('?') ? '&' : '?';
+                const res = await fetch(`${GAS_WEB_APP_URL}${sep}${params.toString()}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                if (!data || data.success === false || data.error) {
+                    throw new Error((data && data.error) || '시트 데이터를 불러올 수 없습니다.');
+                }
+                if (data.activeSheet) writeSheetCache(data.activeSheet, data);
+                if (token !== loadToken) return;
+
+                loadingBox.classList.add('hidden');
+                applyLoadedData(data, requestedBlockTitle);
+                if (forceSpinner) showToast(`[${data.activeSheet}] 최신 트렌드 데이터를 반영했습니다.`);
+            } catch (err) {
+                if (token !== loadToken) return;
+                if (!hasCache) {
+                    loadingBox.classList.add('hidden');
+                    errorBox.classList.remove('hidden');
+                    document.getElementById('error-msg').textContent = `연동 오류: ${err.message}`;
+                } else if (forceSpinner) {
+                    showToast('최신 동기화에 실패해 저장된 캐시를 표시합니다.');
+                }
+            } finally {
+                if (token === loadToken && refreshIcon) {
+                    refreshIcon.classList.remove('animate-spin');
+                }
+            }
+        }
+
+        function applyLoadedData(data, preferredBlockTitle) {
+            const isSheetChanged = sheetData.activeSheet !== (data.activeSheet || '');
+            sheetData = {
+                sheetNames: data.sheetNames || [],
+                activeSheet: data.activeSheet || '',
+                blocks: data.blocks || [],
+                dates: data.dates || [],
+                items: data.items || []
+            };
+
+            const matchedPart = findPartForSheetName(sheetData.activeSheet);
+            if (matchedPart) activePartId = matchedPart.id;
+
+            const blockTitles = sheetData.blocks.map(b => b.title);
+            if (preferredBlockTitle && blockTitles.includes(preferredBlockTitle)) {
+                selectedBlockTitle = preferredBlockTitle;
+            } else if (!selectedBlockTitle || (selectedBlockTitle !== 'ALL' && !blockTitles.includes(selectedBlockTitle))) {
+                selectedBlockTitle = 'ALL';
+            }
+
+            if (isSheetChanged) {
+                selectedItemKeys = [];
+            }
+
+            updateBackLink();
+            renderControls();
+            renderTrendView();
+        }
+
+        function renderControls() {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const badge = document.getElementById('header-part-badge');
+            if (badge) badge.textContent = activePart.label;
+
+            const partSel = document.getElementById('trend-part-select');
+            if (partSel) {
+                partSel.innerHTML = PARTS.map(p => {
+                    const has = findAnySheetsForPart(p).length > 0;
+                    return `<option value="${p.id}" ${p.id === activePartId ? 'selected' : ''}>${p.label}${has ? '' : ' (미연결)'}</option>`;
+                }).join('');
+            }
+
+            const cycleBar = document.getElementById('trend-cycle-tabs');
+            if (cycleBar) {
+                const matched = new Set();
+                let html = CYCLES.map(c => {
+                    const sn = findSheetForPartAndCycle(activePart, c);
+                    if (!sn) return '';
+                    matched.add(sn);
+                    const active = sn === sheetData.activeSheet;
+                    return `<button type="button" data-sheet="${escapeHtml(sn)}" onclick="switchSheet(this.dataset.sheet)"
+                        class="px-2.5 py-1 rounded-md transition-all whitespace-nowrap ${active
+                            ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'}">${c.label}</button>`;
+                }).join('');
+
+                findAnySheetsForPart(activePart).filter(n => !matched.has(n)).forEach(sn => {
+                    const active = sn === sheetData.activeSheet;
+                    const shortLbl = sn.replace(activePart.label, '').replace(/[()]/g, '').trim() || sn;
+                    html += `<button type="button" data-sheet="${escapeHtml(sn)}" onclick="switchSheet(this.dataset.sheet)"
+                        class="px-2.5 py-1 rounded-md transition-all whitespace-nowrap ${active
+                            ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'}">${escapeHtml(shortLbl)}</button>`;
+                });
+                cycleBar.innerHTML = html;
+                cycleBar.classList.toggle('hidden', !html);
+            }
+
+            const blockSel = document.getElementById('trend-block-select');
+            const blocks = sheetData.blocks || [];
+            if (blockSel) {
+                const allOpt = `<option value="ALL" ${selectedBlockTitle === 'ALL' ? 'selected' : ''}>전체 블록 보기 (${blocks.length}개 블록)</option>`;
+                const blockOpts = blocks.map((b, idx) => {
+                    const cnt = (sheetData.items || []).filter(it => it.blockId === b.id).length;
+                    return `<option value="${escapeHtml(b.title)}" ${b.title === selectedBlockTitle ? 'selected' : ''}>${idx + 1}. ${escapeHtml(b.title)} (${cnt}항목)</option>`;
+                }).join('');
+                blockSel.innerHTML = allOpt + blockOpts;
+            }
+
+            const isAllMode = !selectedBlockTitle || selectedBlockTitle === 'ALL';
+            const resetBtn = document.getElementById('trend-block-reset-btn');
+            if (resetBtn) resetBtn.classList.toggle('hidden', isAllMode);
+            const rangeCtrl = document.getElementById('trend-range-controls');
+            if (rangeCtrl) rangeCtrl.classList.toggle('hidden', isAllMode);
+            const numWrap = document.getElementById('numeric-only-wrap');
+            if (numWrap) numWrap.classList.toggle('hidden', isAllMode);
+            const searchInput = document.getElementById('trend-search-input');
+            if (searchInput) {
+                searchInput.placeholder = isAllMode ? '블록·설비 검색...' : '설비/항목 검색...';
+            }
+
+            document.querySelectorAll('.range-btn').forEach(btn => {
+                const r = Number(btn.dataset.range);
+                const active = r === rangeLimit;
+                btn.className = active
+                    ? 'range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm whitespace-nowrap'
+                    : 'range-btn px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap';
+            });
+
+            const orderBtn = document.getElementById('order-toggle-btn');
+            if (orderBtn) {
+                orderBtn.textContent = chronologicalOrder ? '과거→최신' : '최신→과거';
+            }
+        }
+
+        function handlePartChange() {
+            const sel = document.getElementById('trend-part-select');
+            if (!sel) return;
+            const part = PARTS.find(p => p.id === sel.value);
+            if (!part) return;
+            activePartId = part.id;
+            let target = null;
+            for (let i = 0; i < CYCLES.length; i++) {
+                target = findSheetForPartAndCycle(part, CYCLES[i]);
+                if (target) break;
+            }
+            if (!target) {
+                const any = findAnySheetsForPart(part);
+                if (any.length > 0) target = any[0];
+            }
+            if (!target) {
+                showToast(`[${part.label}] 연결된 시트가 없습니다.`);
+                renderControls();
+                return;
+            }
+            switchSheet(target);
+        }
+
+        function switchSheet(sheetName) {
+            if (!sheetName || sheetName === sheetData.activeSheet) return;
+            selectedBlockTitle = 'ALL';
+            selectedItemKeys = [];
+            soloSeriesKey = '';
+            hiddenSeriesKeys.clear();
+            focusedItemKey = '';
+            loadSheetData(false, sheetName, '');
+        }
+
+        function handleBlockChange(blockTitle) {
+            selectedBlockTitle = blockTitle || 'ALL';
+            selectedItemKeys = [];
+            soloSeriesKey = '';
+            hiddenSeriesKeys.clear();
+            focusedItemKey = '';
+            renderControls();
+            renderTrendView();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function openBlockByIdx(idx) {
+            const title = renderedAllBlockTitles[idx];
+            if (title) handleBlockChange(title);
+        }
+
+        function setRangeLimit(limit) {
+            rangeLimit = Number(limit || 0);
+            renderControls();
+            renderTrendView();
+        }
+
+        function toggleDateOrder() {
+            chronologicalOrder = !chronologicalOrder;
+            renderControls();
+            renderTrendView();
+        }
+
+        function highlightTrendRowByIdx(rowIdx) {
+            const key = renderedTrendKeys[rowIdx];
+            if (!key) return;
+            focusedItemKey = (focusedItemKey === key) ? '' : key;
+            syncTrendRowVisuals();
+        }
+
+        function toggleTrendItemByIdx(rowIdx) {
+            const key = renderedTrendKeys[rowIdx];
+            if (key) toggleTrendItemSelect(key, rowIdx);
+        }
+
+        function showIndexedToast(kind, idx, durationMs) {
+            const list = kind === 'chart' ? renderedChartTips : renderedNoteTips;
+            const msg = list && list[idx];
+            if (msg) showToast(msg, durationMs);
+        }
+
+        function syncTrendRowVisuals() {
+            const rows = document.querySelectorAll('#trend-matrix-wrap tr[data-trend-row]');
+            rows.forEach((tr) => {
+                const rowIdx = Number(tr.dataset.trendRow);
+                const key = renderedTrendKeys[rowIdx];
+                const selIdx = selectedItemKeys.indexOf(key);
+                const isSel = selIdx >= 0;
+                const isFocused = Boolean(focusedItemKey && focusedItemKey === key);
+                const baseBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50';
+
+                tr.classList.toggle('trend-row-selected', isSel);
+                tr.classList.toggle('trend-row-focused', isFocused);
+                tr.classList.toggle(baseBg, !isSel);
+
+                const box = tr.querySelector('.trend-chk-box');
+                if (box) {
+                    if (isSel) {
+                        const selColor = SERIES_COLORS[selIdx % SERIES_COLORS.length];
+                        box.style.background = selColor;
+                        box.classList.add('text-white', 'border-transparent');
+                        box.classList.remove('border-slate-300', 'bg-white', 'text-transparent');
+                    } else {
+                        box.style.background = '';
+                        box.classList.remove('text-white', 'border-transparent');
+                        box.classList.add('border-slate-300', 'bg-white', 'text-transparent');
+                    }
+                }
+            });
+        }
+
+        function toggleTrendItemSelect(itemKey, anchorRowIdx) {
+            const idx = selectedItemKeys.indexOf(itemKey);
+            if (idx >= 0) {
+                selectedItemKeys.splice(idx, 1);
+            } else {
+                if (selectedItemKeys.length >= 6) {
+                    showToast('추세 그래프는 최대 6개 항목까지 동시에 비교할 수 있습니다.');
+                    return;
+                }
+                selectedItemKeys.push(itemKey);
+            }
+
+            // 화면 점프 방지: 체크한 행의 현재 화면 위치(top)를 기억해 그래프가 열리거나 높이가 바뀌어도 그대로 고정
+            const rowEl = (anchorRowIdx !== undefined && anchorRowIdx !== null)
+                ? document.querySelector(`#trend-matrix-wrap tr[data-trend-row="${anchorRowIdx}"]`)
+                : null;
+            const beforeTop = rowEl ? rowEl.getBoundingClientRect().top : null;
+
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+                syncTrendRowVisuals();
+            } else {
+                renderTrendView();
+            }
+
+            if (rowEl && beforeTop !== null) {
+                const afterTop = rowEl.getBoundingClientRect().top;
+                const deltaY = afterTop - beforeTop;
+                if (Math.abs(deltaY) > 0.5) {
+                    window.scrollBy(0, deltaY);
+                }
+            }
+        }
+
+        function clearSelectedTrendItems() {
+            selectedItemKeys = [];
+            soloSeriesKey = '';
+            hiddenSeriesKeys.clear();
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+                syncTrendRowVisuals();
+            } else {
+                renderTrendView();
+            }
+        }
+
+        function toggleSoloSeriesByIdx(idx) {
+            const key = renderedSeriesKeys[idx];
+            if (!key) return;
+            if (soloSeriesKey === key) {
+                soloSeriesKey = '';
+            } else {
+                soloSeriesKey = key;
+                hiddenSeriesKeys.delete(key);
+            }
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
+        }
+
+        function toggleHiddenSeriesByIdx(idx) {
+            const key = renderedSeriesKeys[idx];
+            if (!key) return;
+            if (soloSeriesKey) {
+                // 단독 확대 상태에서 눈 아이콘을 누르면 일반 다중 모드로 전환 후 해당 항목 토글
+                soloSeriesKey = '';
+            }
+            if (hiddenSeriesKeys.has(key)) {
+                hiddenSeriesKeys.delete(key);
+            } else {
+                hiddenSeriesKeys.add(key);
+            }
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
+        }
+
+        function resetChartFocus() {
+            soloSeriesKey = '';
+            hiddenSeriesKeys.clear();
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
+        }
+
+        function getActiveBlockDateColumns(block, blockItems) {
+            const rawDates = Array.isArray(block && block.dates) ? block.dates : [];
+            const activeCols = [];
+
+            for (let colIdx = 0; colIdx < rawDates.length; colIdx++) {
+                const dObj = rawDates[colIdx];
+                if (!dObj) continue;
+                let hasAnyData = false;
+                for (let i = 0; i < blockItems.length; i++) {
+                    const rec = blockItems[i].valuesByDate && blockItems[i].valuesByDate[dObj.label];
+                    if (rec && ((rec.value && String(rec.value).trim()) || (rec.note && String(rec.note).trim()))) {
+                        hasAnyData = true;
+                        break;
+                    }
+                }
+                if (colIdx === 0 || hasAnyData || (dObj.hasRealLabel && dObj.label !== '미점검')) {
+                    activeCols.push({
+                        colIdx,
+                        label: dObj.label,
+                        shortLabel: formatShortDateHeader(dObj.label, colIdx),
+                        isCurrent: colIdx === 0
+                    });
+                }
+            }
+
+            // 최신순(colIdx=0이 최신)에서 기간 제한 적용
+            const limited = rangeLimit > 0 ? activeCols.slice(0, rangeLimit) : activeCols;
+            // 화면 표시 순서: 과거 → 최신 (기본) 또는 최신 → 과거
+            return chronologicalOrder ? limited.slice().reverse() : limited;
+        }
+
+        function buildSparklineSvg(chronoNums) {
+            const valid = chronoNums.filter(v => v !== null && !isNaN(v));
+            if (valid.length < 2) {
+                return `<span class="text-[10px] text-slate-300 font-bold">—</span>`;
+            }
+            const w = 64;
+            const h = 22;
+            const padX = 4;
+            const padY = 4;
+            let minV = Math.min(...valid);
+            let maxV = Math.max(...valid);
+            if (maxV === minV) {
+                minV -= 1;
+                maxV += 1;
+            }
+            const span = maxV - minV;
+            const pts = [];
+            const n = chronoNums.length;
+            chronoNums.forEach((v, idx) => {
+                if (v === null || isNaN(v)) return;
+                const x = n === 1 ? w / 2 : padX + (idx / (n - 1)) * (w - padX * 2);
+                const y = h - padY - ((v - minV) / span) * (h - padY * 2);
+                pts.push({ x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) });
+            });
+            if (pts.length < 2) return `<span class="text-[10px] text-slate-300 font-bold">—</span>`;
+
+            const first = valid[0];
+            const last = valid[valid.length - 1];
+            const diff = last - first;
+            const stroke = Math.abs(diff) < 0.001 ? '#64748b' : (diff > 0 ? '#e11d48' : '#2563eb');
+            const poly = pts.map(p => `${p.x},${p.y}`).join(' ');
+            const endPt = pts[pts.length - 1];
+
+            return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="inline-block overflow-visible">
+                <polyline fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
+                <circle cx="${endPt.x}" cy="${endPt.y}" r="2.4" fill="${stroke}" />
+            </svg>`;
+        }
+
+        function computeDeltaInfo(chronoNums) {
+            const valid = chronoNums.filter(v => v !== null && !isNaN(v));
+            if (valid.length < 2) return { html: '<span class="text-[10px] text-slate-300">-</span>', text: '-' };
+            const prev = valid[valid.length - 2];
+            const curr = valid[valid.length - 1];
+            const diff = Number((curr - prev).toFixed(2));
+            if (Math.abs(diff) < 0.001) {
+                return { html: '<span class="text-[10px] font-bold text-slate-400">0</span>', text: '0' };
+            }
+            if (diff > 0) {
+                return {
+                    html: `<span class="text-[10px] font-black text-rose-600 whitespace-nowrap">▲+${diff}</span>`,
+                    text: `+${diff}`
+                };
+            }
+            return {
+                html: `<span class="text-[10px] font-black text-blue-600 whitespace-nowrap">▼${diff}</span>`,
+                text: `${diff}`
+            };
+        }
+
+        function renderMultiSeriesChart(block, blockItems, displayCols) {
+            const panel = document.getElementById('chart-panel');
+            const titleEl = document.getElementById('chart-title');
+            const legendEl = document.getElementById('chart-legend-stats');
+            const svgWrap = document.getElementById('chart-svg-wrap');
+            const resetFocusBtn = document.getElementById('chart-reset-focus-btn');
+            if (!panel || !legendEl || !svgWrap) return;
+
+            // 차트는 항상 과거 → 최신(왼쪽 → 오른쪽) 시간 흐름으로 그려야 직관적
+            const chronoCols = chronologicalOrder ? displayCols : displayCols.slice().reverse();
+            const chosenItems = selectedItemKeys
+                .map(k => blockItems.find(it => it.key === k))
+                .filter(Boolean);
+
+            if (chosenItems.length === 0) {
+                soloSeriesKey = '';
+                hiddenSeriesKeys.clear();
+                panel.classList.add('hidden');
+                return;
+            }
+            panel.classList.remove('hidden');
+
+            // 체크 해제된 항목이 solo/hidden 상태에 남아있으면 정리
+            const chosenSet = new Set(chosenItems.map(it => it.key));
+            if (soloSeriesKey && !chosenSet.has(soloSeriesKey)) soloSeriesKey = '';
+            Array.from(hiddenSeriesKeys).forEach(k => { if (!chosenSet.has(k)) hiddenSeriesKeys.delete(k); });
+
+            const metaHeaders = block.metaHeaders || ['No', '기기명', '점검항목', '기준값'];
+            const normHeaders = metaHeaders.map(h => String(h || '').replace(/\s+/g, ''));
+            let equipIdx = normHeaders.findIndex(h => h.includes('기기명') || h.includes('설비명'));
+            let itemIdx = normHeaders.findIndex(h => h.includes('점검항목') || h.includes('항목'));
+            let stdIdx = normHeaders.findIndex(h => h.includes('기준'));
+            if (equipIdx === -1 && metaHeaders.length >= 4) { equipIdx = 1; itemIdx = 2; stdIdx = 3; }
+
+            const baseSeries = chosenItems.map((it, sIdx) => {
+                const metaArr = Array.isArray(it.meta) ? it.meta : [it.label];
+                const eq = equipIdx >= 0 ? (metaArr[equipIdx] || '') : it.label;
+                const sub = itemIdx >= 0 ? (metaArr[itemIdx] || '') : '';
+                const std = stdIdx >= 0 ? (metaArr[stdIdx] || '') : '';
+                const displayName = [eq, sub].filter(Boolean).join(' · ') || it.label;
+                const color = SERIES_COLORS[sIdx % SERIES_COLORS.length];
+
+                const parsedPts = chronoCols.map(c => {
+                    const rec = it.valuesByDate && it.valuesByDate[c.label];
+                    const rawVal = rec ? String(rec.value || '').trim() : '';
+                    const note = rec ? String(rec.note || '').trim() : '';
+                    const parsed = parseTrendNumeric(rawVal);
+                    return { col: c, rawVal, note, primary: parsed.primary, secondary: parsed.secondary, isDual: parsed.isDual };
+                });
+
+                const validPrim = parsedPts.map(p => p.primary).filter(v => v !== null);
+                const validSec = parsedPts.map(p => p.secondary).filter(v => v !== null);
+
+                return {
+                    key: it.key,
+                    name: displayName,
+                    std,
+                    color,
+                    dashed: false,
+                    parsedPts,
+                    validPrim,
+                    validSec,
+                    pts: parsedPts.map(p => ({ col: p.col, val: p.primary, rawVal: p.rawVal, note: p.note })),
+                    stats: validPrim.length > 0 ? {
+                        min: Math.min(...validPrim),
+                        max: Math.max(...validPrim),
+                        avg: Number((validPrim.reduce((a, b) => a + b, 0) / validPrim.length).toFixed(2)),
+                        last: validPrim[validPrim.length - 1],
+                        prev: validPrim.length >= 2 ? validPrim[validPrim.length - 2] : null
+                    } : null
+                };
+            });
+
+            // 현재 그래프에 표시할 시리즈 결정 (단독 확대 우선 → 아니면 숨김 제외)
+            const visibleBaseSeries = soloSeriesKey
+                ? baseSeries.filter(s => s.key === soloSeriesKey)
+                : baseSeries.filter(s => !hiddenSeriesKeys.has(s.key));
+
+            const plotSeries = [];
+            let allNumericValues = [];
+
+            visibleBaseSeries.forEach((s) => {
+                allNumericValues = allNumericValues.concat(s.validPrim);
+                plotSeries.push(s);
+
+                // 현재 단독 표시(1개)이고 최고/최저(2값) 형태이면 최저선도 점선으로 함께 표시
+                if (visibleBaseSeries.length === 1 && s.validSec.length > 0) {
+                    allNumericValues = allNumericValues.concat(s.validSec);
+                    plotSeries.push({
+                        key: `${s.key}__sec`,
+                        name: `${s.name} (최저)`,
+                        std: '',
+                        color: '#0284c7',
+                        dashed: true,
+                        pts: s.parsedPts.map(p => ({ col: p.col, val: p.secondary, rawVal: p.rawVal, note: p.note })),
+                        stats: null
+                    });
+                }
+            });
+
+            if (soloSeriesKey && visibleBaseSeries.length === 1) {
+                titleEl.textContent = `${visibleBaseSeries[0].name} (단독 확대)`;
+            } else if (visibleBaseSeries.length === 1) {
+                titleEl.textContent = visibleBaseSeries[0].name;
+            } else {
+                titleEl.textContent = `${visibleBaseSeries.length}/${baseSeries.length}개 항목 추세 비교`;
+            }
+
+            if (resetFocusBtn) {
+                resetFocusBtn.classList.toggle('hidden', !soloSeriesKey && hiddenSeriesKeys.size === 0);
+            }
+
+            // 기준선 (현재 표시 항목이 1개일 때 기준값 상한/하한 자동 표시)
+            const threshold = visibleBaseSeries.length === 1
+                ? parseThresholdLimits(visibleBaseSeries[0].std)
+                : { min: null, max: null };
+            if (threshold.max !== null) allNumericValues.push(threshold.max);
+            if (threshold.min !== null) allNumericValues.push(threshold.min);
+
+            // 좌측 동일폭 클릭 카드 목록 (클릭: 단독 확대 / 눈 아이콘: 개별 표시 ON·OFF)
+            renderedSeriesKeys = baseSeries.map(s => s.key);
+            legendEl.innerHTML = baseSeries.map((s, idx) => {
+                const st = s.stats;
+                const diffTxt = (st && st.prev !== null)
+                    ? (() => {
+                        const d = Number((st.last - st.prev).toFixed(2));
+                        return d > 0 ? `▲+${d}` : (d < 0 ? `▼${d}` : '0');
+                    })()
+                    : '-';
+                const diffCls = diffTxt.startsWith('▲') ? 'text-rose-600' : (diffTxt.startsWith('▼') ? 'text-blue-600' : 'text-slate-400');
+
+                const isSolo = soloSeriesKey === s.key;
+                const isHidden = hiddenSeriesKeys.has(s.key);
+                const isDimmed = Boolean((soloSeriesKey && !isSolo) || (!soloSeriesKey && isHidden));
+
+                const cardStyle = isSolo
+                    ? `border-color:${s.color}; background-color:#f8faff; box-shadow: 0 0 0 1px ${s.color}33;`
+                    : '';
+                const cardCls = isDimmed
+                    ? 'opacity-45 bg-slate-50 border-slate-200 hover:opacity-80'
+                    : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-slate-50/70';
+
+                return `
+                    <div role="button" tabindex="0" onclick="toggleSoloSeriesByIdx(${idx})"
+                        style="${cardStyle}"
+                        title="클릭: 이 항목만 단독 확대 보기 (다시 클릭 시 전체 보기)"
+                        class="w-full rounded-xl border px-2.5 py-2 cursor-pointer transition-all select-none ${cardCls}">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${s.color};"></span>
+                                <span class="text-[11px] font-black text-slate-800 truncate">${escapeHtml(s.name)}</span>
+                                ${isSolo ? `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-black shrink-0">집중</span>` : ''}
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <span class="text-[10px] font-black ${diffCls} whitespace-nowrap">${diffTxt}</span>
+                                <button type="button" onclick="event.stopPropagation(); toggleHiddenSeriesByIdx(${idx})"
+                                    title="${isHidden ? '그래프에 다시 표시' : '그래프에서 잠시 숨기기'}"
+                                    class="w-6 h-6 rounded-lg flex items-center justify-center ${isHidden ? 'bg-slate-200 text-slate-500' : 'hover:bg-slate-200/70 text-slate-500 hover:text-slate-800'} transition-colors">
+                                    <i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="mt-1 pl-4 text-[10px] font-semibold text-slate-500 truncate">
+                            ${st
+                                ? `최소 <b class="text-slate-700">${st.min}</b> · 평균 <b class="text-slate-700">${st.avg}</b> · 최대 <b class="text-slate-700">${st.max}</b>`
+                                : `수치 데이터 없음`}
+                        </div>
+                    </div>`;
+            }).join('');
+
+            if (visibleBaseSeries.length === 0) {
+                svgWrap.innerHTML = `<div class="w-full py-10 text-center text-xs font-bold text-slate-400">모든 항목이 숨김 상태입니다. 왼쪽 눈 아이콘 또는 [전체 보기]를 눌러주세요.</div>`;
+                lucide.createIcons();
+                return;
+            }
+
+            if (allNumericValues.length === 0) {
+                svgWrap.innerHTML = `<div class="w-full py-10 text-center text-xs font-bold text-slate-400">선택한 항목에 그래프로 그릴 수치 데이터가 없습니다.</div>`;
+                lucide.createIcons();
+                return;
+            }
+
+            const svgW = Math.max(520, chronoCols.length * 76 + 80);
+            const svgH = baseSeries.length >= 4 ? 250 : 215;
+            const padL = 48;
+            const padR = 24;
+            const padT = 20;
+            const padB = 34;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+
+            let minY = Math.min(...allNumericValues);
+            let maxY = Math.max(...allNumericValues);
+            if (maxY === minY) {
+                minY -= 2;
+                maxY += 2;
+            } else {
+                const margin = (maxY - minY) * 0.14;
+                minY -= margin;
+                maxY += margin;
+            }
+            const ySpan = maxY - minY;
+            const toX = (i) => chronoCols.length <= 1 ? padL + plotW / 2 : padL + (i / (chronoCols.length - 1)) * plotW;
+            const toY = (v) => padT + plotH - ((v - minY) / ySpan) * plotH;
+
+            // 가로 눈금선 4개
+            let gridHtml = '';
+            for (let g = 0; g <= 4; g++) {
+                const ratio = g / 4;
+                const yVal = minY + ySpan * (1 - ratio);
+                const yPos = (padT + plotH * ratio).toFixed(1);
+                const labelVal = Math.abs(yVal) >= 100 ? Math.round(yVal) : Number(yVal.toFixed(1));
+                gridHtml += `
+                    <line x1="${padL}" y1="${yPos}" x2="${svgW - padR}" y2="${yPos}" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="${padL - 6}" y="${Number(yPos) + 3.5}" text-anchor="end" font-size="10" font-weight="700" fill="#64748b">${labelVal}</text>`;
+            }
+
+            // 기준선 (상한/하한)
+            let limitHtml = '';
+            if (threshold.max !== null) {
+                const ly = toY(threshold.max).toFixed(1);
+                limitHtml += `
+                    <line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#e11d48" stroke-width="1.4" stroke-dasharray="5 4" />
+                    <text x="${svgW - padR}" y="${Number(ly) - 4}" text-anchor="end" font-size="10" font-weight="800" fill="#e11d48">기준 상한 ${threshold.max}</text>`;
+            }
+            if (threshold.min !== null) {
+                const ly = toY(threshold.min).toFixed(1);
+                limitHtml += `
+                    <line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="5 4" />
+                    <text x="${svgW - padR}" y="${Number(ly) - 4}" text-anchor="end" font-size="10" font-weight="800" fill="#0284c7">기준 하한 ${threshold.min}</text>`;
+            }
+
+            // X축 날짜 라벨
+            const xLabelsHtml = chronoCols.map((c, idx) => {
+                const x = toX(idx).toFixed(1);
+                return `<text x="${x}" y="${svgH - 10}" text-anchor="middle" font-size="10" font-weight="${c.isCurrent ? '800' : '700'}" fill="${c.isCurrent ? '#4338ca' : '#64748b'}">${escapeHtml(c.shortLabel)}</text>`;
+            }).join('');
+
+            // 시리즈별 꺾은선 + 데이터 포인트
+            renderedChartTips = [];
+            const linesHtml = plotSeries.map((s) => {
+                const validCoords = [];
+                s.pts.forEach((p, idx) => {
+                    if (p.val === null || isNaN(p.val)) return;
+                    validCoords.push({ x: Number(toX(idx).toFixed(1)), y: Number(toY(p.val).toFixed(1)), p });
+                });
+                if (validCoords.length === 0) return '';
+                const polyStr = validCoords.map(c => `${c.x},${c.y}`).join(' ');
+                const dots = validCoords.map((c, ci) => {
+                    const tip = `${s.name} (${c.p.col.shortLabel}): ${c.p.rawVal}${c.p.note ? ' · 메모: ' + c.p.note : ''}`;
+                    const tipIdx = renderedChartTips.push(tip) - 1;
+                    const showText = plotSeries.length <= 2 || ci === validCoords.length - 1;
+                    return `
+                        <g class="cursor-pointer" onclick="showIndexedToast('chart', ${tipIdx}, 4000)">
+                            <circle cx="${c.x}" cy="${c.y}" r="4.2" fill="#ffffff" stroke="${s.color}" stroke-width="2.2">
+                                <title>${escapeHtml(tip)}</title>
+                            </circle>
+                            ${showText ? `<text x="${c.x}" y="${c.y - 8}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${s.color}">${c.p.val}</text>` : ''}
+                        </g>`;
+                }).join('');
+                return `
+                    ${validCoords.length >= 2 ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" ${s.dashed ? 'stroke-dasharray="5 3"' : ''} stroke-linecap="round" stroke-linejoin="round" points="${polyStr}" />` : ''}
+                    ${dots}`;
+            }).join('');
+
+            svgWrap.innerHTML = `
+                <svg id="trend-main-svg" width="100%" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="min-width:${Math.min(svgW, 520)}px;">
+                    ${gridHtml}
+                    ${limitHtml}
+                    ${xLabelsHtml}
+                    ${linesHtml}
+                </svg>`;
+            lucide.createIcons();
+        }
+
+        function renderAllBlocksOverview() {
+            const sec = document.getElementById('trend-all-blocks-section');
+            const tableCard = document.getElementById('trend-table-card');
+            const chartPanel = document.getElementById('chart-panel');
+            if (tableCard) tableCard.classList.add('hidden');
+            if (chartPanel) chartPanel.classList.add('hidden');
+            updateFloatingHScroll();
+            if (!sec) return;
+            sec.classList.remove('hidden');
+
+            const blocks = sheetData.blocks || [];
+            const allItems = sheetData.items || [];
+            const q = (document.getElementById('trend-search-input').value || '').trim().toLowerCase();
+
+            if (blocks.length === 0) {
+                sec.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs font-bold text-slate-400">표시할 점검 블록이 없습니다.</div>`;
+                return;
+            }
+
+            const matchedBlocks = blocks.map((blk, origIdx) => {
+                const items = allItems.filter(it => it.blockId === blk.id);
+                const rawDates = Array.isArray(blk.dates) ? blk.dates : [];
+                let activeDateCount = 0;
+                for (let ci = 0; ci < rawDates.length; ci++) {
+                    const d = rawDates[ci];
+                    if (!d) continue;
+                    const hasData = items.some(it => {
+                        const rec = it.valuesByDate && it.valuesByDate[d.label];
+                        return rec && ((rec.value && String(rec.value).trim()) || (rec.note && String(rec.note).trim()));
+                    });
+                    if (ci === 0 || hasData || (d.hasRealLabel && d.label !== '미점검')) activeDateCount++;
+                }
+
+                let numericCount = 0;
+                let latestIssueCount = 0;
+                const latestLabel = rawDates[0] ? rawDates[0].label : '';
+                items.forEach(it => {
+                    const hasNum = rawDates.some(d => {
+                        const rec = d && it.valuesByDate && it.valuesByDate[d.label];
+                        return parseTrendNumeric(rec ? rec.value : '').primary !== null;
+                    });
+                    if (hasNum) numericCount++;
+                    if (latestLabel) {
+                        const rec0 = it.valuesByDate && it.valuesByDate[latestLabel];
+                        if (rec0 && isIssueValue(rec0.value)) latestIssueCount++;
+                    }
+                });
+
+                const latestShort = rawDates[0] ? formatShortDateHeader(rawDates[0].label, 0) : '-';
+                return { blk, origIdx, itemCount: items.length, numericCount, activeDateCount, latestIssueCount, latestShort, items };
+            }).filter(entry => {
+                if (!q) return true;
+                if (String(entry.blk.title || '').toLowerCase().includes(q)) return true;
+                return entry.items.some(it => {
+                    const hay = `${it.label || ''} ${Array.isArray(it.meta) ? it.meta.join(' ') : ''}`.toLowerCase();
+                    return hay.includes(q);
+                });
+            });
+
+            if (matchedBlocks.length === 0) {
+                sec.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs font-bold text-slate-400">검색어와 일치하는 블록이 없습니다.</div>`;
+                return;
+            }
+
+            renderedAllBlockTitles = matchedBlocks.map(e => e.blk.title);
+
+            sec.innerHTML = matchedBlocks.map((e, idx) => `
+                <button type="button" onclick="openBlockByIdx(${idx})"
+                    class="w-full text-left bg-white hover:bg-indigo-50/40 rounded-2xl border border-slate-200 hover:border-indigo-300 px-3.5 py-3 shadow-sm transition-all flex items-center justify-between gap-2.5 active:scale-[0.995] group">
+                    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span class="w-7 h-7 rounded-xl bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white text-xs font-black flex items-center justify-center shrink-0 transition-colors">
+                            ${e.origIdx + 1}
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <div class="text-xs sm:text-sm font-black text-slate-900 truncate group-hover:text-indigo-900">
+                                ${escapeHtml(e.blk.title)}
+                            </div>
+                            <div class="text-[11px] font-semibold text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span>총 ${e.itemCount}항목</span>
+                                <span class="text-indigo-600 font-bold">수치 ${e.numericCount}</span>
+                                <span>기록 ${e.activeDateCount}회 · 최신 ${escapeHtml(e.latestShort)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        ${e.latestIssueCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black">주의 ${e.latestIssueCount}</span>` : ''}
+                        <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 group-hover:bg-indigo-600 text-slate-600 group-hover:text-white text-[11px] font-extrabold transition-colors">
+                            <span>트렌드</span>
+                            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <i data-lucide="chevron-right" class="sm:hidden w-4 h-4 text-slate-400 group-hover:text-indigo-600"></i>
+                    </div>
+                </button>`).join('');
+
+            lucide.createIcons();
+        }
+
+        function renderTrendView() {
+            const allBlocksSec = document.getElementById('trend-all-blocks-section');
+            const tableCard = document.getElementById('trend-table-card');
+            if (!selectedBlockTitle || selectedBlockTitle === 'ALL') {
+                renderAllBlocksOverview();
+                return;
+            }
+            if (allBlocksSec) allBlocksSec.classList.add('hidden');
+            if (tableCard) tableCard.classList.remove('hidden');
+
+            const block = (sheetData.blocks || []).find(b => b.title === selectedBlockTitle);
+            const wrap = document.getElementById('trend-matrix-wrap');
+            const titleEl = document.getElementById('table-block-title');
+            const metaEl = document.getElementById('table-meta-info');
+            if (!wrap) return;
+
+            if (!block) {
+                selectedBlockTitle = 'ALL';
+                renderControls();
+                renderAllBlocksOverview();
+                return;
+            }
+
+            const allBlockItems = (sheetData.items || []).filter(it => it.blockId === block.id);
+            const displayCols = getActiveBlockDateColumns(block, allBlockItems);
+            const chronoCols = chronologicalOrder ? displayCols : displayCols.slice().reverse();
+
+            const q = (document.getElementById('trend-search-input').value || '').trim().toLowerCase();
+            const numericOnly = Boolean(document.getElementById('numeric-only-chk') && document.getElementById('numeric-only-chk').checked);
+
+            const metaHeaders = block.metaHeaders || ['No', '기기명', '점검항목', '기준값'];
+            const normHeaders = metaHeaders.map(h => String(h || '').replace(/\s+/g, ''));
+            let noIdx = normHeaders.findIndex(h => h.toLowerCase() === 'no' || h.includes('번호') || h.includes('순번'));
+            let equipIdx = normHeaders.findIndex(h => h.includes('기기명') || h.includes('설비명'));
+            let itemIdx = normHeaders.findIndex(h => h.includes('점검항목') || h.includes('항목'));
+            let stdIdx = normHeaders.findIndex(h => h.includes('기준'));
+            if (equipIdx === -1 && metaHeaders.length >= 4) { noIdx = 0; equipIdx = 1; itemIdx = 2; stdIdx = 3; }
+
+            const enrichedRows = allBlockItems.map((it, idx) => {
+                const metaArr = Array.isArray(it.meta) && it.meta.length > 0 ? it.meta : [it.label];
+                const noTxt = noIdx >= 0 ? (metaArr[noIdx] || '') : (idx + 1);
+                const eqTxt = equipIdx >= 0 ? (metaArr[equipIdx] || '') : it.label;
+                const itTxt = itemIdx >= 0 ? (metaArr[itemIdx] || '') : '';
+                const stTxt = stdIdx >= 0 ? (metaArr[stdIdx] || '') : '';
+
+                const chronoNums = chronoCols.map(c => {
+                    const rec = it.valuesByDate && it.valuesByDate[c.label];
+                    return parseTrendNumeric(rec ? rec.value : '').primary;
+                });
+                const hasNumeric = chronoNums.some(v => v !== null);
+                const isDropdownOnly = Array.isArray(it.options) && it.options.length > 0 && !hasNumeric;
+
+                return { item: it, noTxt, eqTxt, itTxt, stTxt, chronoNums, hasNumeric, isDropdownOnly };
+            });
+
+            const filteredRows = enrichedRows.filter(r => {
+                if (numericOnly && r.isDropdownOnly) return false;
+                if (q) {
+                    const hay = `${r.noTxt} ${r.eqTxt} ${r.itTxt} ${r.stTxt}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            lastRenderedBlock = block;
+            lastRenderedBlockItems = allBlockItems;
+            lastRenderedDisplayCols = displayCols;
+
+            if (titleEl) titleEl.textContent = block.title;
+            if (metaEl) metaEl.textContent = `${filteredRows.length}항목 · ${displayCols.length}개 날짜`;
+
+            renderMultiSeriesChart(block, allBlockItems, displayCols);
+
+            if (filteredRows.length === 0) {
+                wrap.innerHTML = `<div class="p-10 text-center text-xs font-bold text-slate-400">검색/필터 조건에 맞는 항목이 없습니다.</div>`;
+                return;
+            }
+
+            const dateHeadersHtml = displayCols.map(c => `
+                <th class="min-w-[78px] sm:min-w-[92px] px-2.5 py-2 text-center border-b border-l border-slate-200 whitespace-nowrap ${c.isCurrent ? 'bg-indigo-50 text-indigo-800' : 'bg-slate-100 text-slate-700'} text-[11px] font-black"
+                    title="${escapeHtml(c.label)}">
+                    ${escapeHtml(c.shortLabel)}${c.isCurrent ? '<span class="block text-[9px] font-bold text-indigo-500">최신</span>' : ''}
+                </th>`).join('');
+
+            renderedTrendKeys = filteredRows.map(r => r.item.key);
+            renderedNoteTips = [];
+
+            const bodyHtml = filteredRows.map((r, rowIdx) => {
+                const selIdx = selectedItemKeys.indexOf(r.item.key);
+                const isSel = selIdx >= 0;
+                const isFocused = Boolean(focusedItemKey && focusedItemKey === r.item.key);
+                const selColor = isSel ? SERIES_COLORS[selIdx % SERIES_COLORS.length] : '';
+                const rowBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50';
+                const stickyCellBg = rowIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                const delta = r.hasNumeric ? computeDeltaInfo(r.chronoNums) : { html: '<span class="text-[10px] text-slate-300">-</span>' };
+
+                const valCellsHtml = displayCols.map(c => {
+                    const rec = r.item.valuesByDate && r.item.valuesByDate[c.label];
+                    const val = rec ? String(rec.value || '').trim() : '';
+                    const note = rec ? String(rec.note || '').trim() : '';
+                    const hasNote = note !== '';
+                    const issue = isIssueValue(val);
+                    const normal = isNormalValue(val);
+
+                    let valHtml = `<span class="text-[11px] text-slate-300">-</span>`;
+                    if (val) {
+                        if (issue) {
+                            valHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-black">${escapeHtml(val)}</span>`;
+                        } else if (normal) {
+                            valHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-extrabold">${escapeHtml(val)}</span>`;
+                        } else {
+                            valHtml = `<span class="text-xs font-extrabold ${c.isCurrent ? 'text-indigo-900' : 'text-slate-800'}">${escapeHtml(val)}</span>`;
+                        }
+                    }
+
+                    const noteDot = hasNote
+                        ? `<span title="메모: ${escapeHtml(note)}" class="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white"></span>`
+                        : '';
+                    let noteClick = '';
+                    if (hasNote) {
+                        const noteIdx = renderedNoteTips.push(`[${c.shortLabel} 메모] ${note}`) - 1;
+                        noteClick = `onclick="event.stopPropagation(); showIndexedToast('note', ${noteIdx}, 4500)"`;
+                    }
+
+                    return `
+                        <td ${noteClick} class="relative px-2 py-1.5 text-center border-b border-l border-slate-100 whitespace-nowrap ${c.isCurrent ? 'bg-indigo-50/30' : ''} ${hasNote ? 'cursor-pointer hover:bg-amber-50/60' : ''}">
+                            ${valHtml}${noteDot}
+                        </td>`;
+                }).join('');
+
+                return `
+                    <tr data-trend-row="${rowIdx}" onclick="highlightTrendRowByIdx(${rowIdx})" class="cursor-pointer transition-colors ${isSel ? 'trend-row-selected' : rowBg} ${isFocused ? 'trend-row-focused' : ''}">
+                        <td class="trend-sticky-col trend-sticky-item ${stickyCellBg} px-1.5 sm:px-2 py-1.5 border-b border-r border-slate-200">
+                            <div class="flex items-start gap-1.5">
+                                <button type="button" onclick="event.stopPropagation(); toggleTrendItemByIdx(${rowIdx})"
+                                    aria-label="추세 그래프 비교 선택" title="체크 시 상단 추세 그래프에 표시"
+                                    class="p-1 -m-1 mt-0 shrink-0 rounded-md hover:bg-indigo-100/70 transition-colors focus:outline-none">
+                                    <span class="trend-chk-box w-4 h-4 rounded border flex items-center justify-center text-[10px] font-black ${isSel ? 'text-white border-transparent' : 'border-slate-300 bg-white text-transparent'}"
+                                        style="${isSel ? `background:${selColor};` : ''}">✓</span>
+                                </button>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-baseline gap-0.5">
+                                        <span class="text-[9.5px] font-bold text-slate-400 shrink-0">${escapeHtml(r.noTxt)}.</span>
+                                        <span class="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate" title="${escapeHtml(r.eqTxt)}">${escapeHtml(r.eqTxt)}</span>
+                                    </div>
+                                    <div class="text-[9.5px] sm:text-[10px] font-medium text-slate-500 truncate mt-0.5" title="${escapeHtml(r.itTxt)}${r.stTxt ? ' · ' + escapeHtml(r.stTxt) : ''}">
+                                        ${escapeHtml(r.itTxt)}${r.stTxt ? ` · <span class="text-slate-400">${escapeHtml(r.stTxt)}</span>` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="trend-sticky-col trend-sticky-delta ${stickyCellBg} px-1 py-1.5 text-center border-b border-r border-slate-200 whitespace-nowrap">${delta.html}</td>
+                        ${valCellsHtml}
+                    </tr>`;
+            }).join('');
+
+            wrap.innerHTML = `
+                <table class="trend-table">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-700">
+                            <th class="trend-sticky-head trend-sticky-item bg-slate-100 px-2 py-2 text-left border-b border-r border-slate-200 text-[10.5px] sm:text-[11px] font-black">
+                                설비 / 항목
+                            </th>
+                            <th class="trend-sticky-head trend-sticky-delta bg-slate-100 px-1 py-2 text-center border-b border-r border-slate-200 text-[10px] sm:text-[11px] font-black whitespace-nowrap">
+                                직전대비
+                            </th>
+                            ${dateHeadersHtml}
+                        </tr>
+                    </thead>
+                    <tbody>${bodyHtml}</tbody>
+                </table>`;
+
+            lucide.createIcons();
+            updateStickyColumnWidths();
+            requestAnimationFrame(() => {
+                updateStickyColumnWidths();
+                updateFloatingHScroll();
+            });
+        }
+
+        // 좌측 고정(설비 + 직전대비) 정확히 50% : 우측 데이터 스크롤 영역 50% 실시간 계산
+        function updateStickyColumnWidths() {
+            const wrap = document.getElementById('trend-matrix-wrap');
+            if (!wrap) return;
+            const wrapW = wrap.clientWidth;
+            if (!wrapW || wrapW < 100) return;
+            const isMobile = window.innerWidth < 640;
+            const deltaW = isMobile ? 52 : Math.min(76, Math.max(64, Math.round(wrapW * 0.065)));
+            const halfW = Math.floor(wrapW * 0.5);
+            const itemW = Math.max(100, halfW - deltaW);
+            wrap.style.setProperty('--sticky-item-w', `${itemW}px`);
+            wrap.style.setProperty('--sticky-delta-w', `${deltaW}px`);
+        }
+
+        // 플로팅 가로 스크롤 바 (하단 메뉴 바로 위 고정 · 모바일 터치/PC 드래그 양방향 동기화)
+        let hScrollDragging = false;
+        let hScrollDragStartX = 0;
+        let hScrollDragStartLeft = 0;
+
+        function stepTrendHScroll(dir) {
+            const wrap = document.getElementById('trend-matrix-wrap');
+            if (!wrap) return;
+            const step = Math.max(160, Math.round(wrap.clientWidth * 0.45));
+            wrap.scrollBy({ left: dir * step, behavior: 'smooth' });
+        }
+
+        function updateFloatingHScroll() {
+            const dock = document.getElementById('floating-hscroll-dock');
+            const track = document.getElementById('floating-hscroll-track');
+            const thumb = document.getElementById('floating-hscroll-thumb');
+            const tableCard = document.getElementById('trend-table-card');
+            const wrap = document.getElementById('trend-matrix-wrap');
+            if (!dock || !track || !thumb || !tableCard || !wrap) return;
+
+            const isTableVisible = !tableCard.classList.contains('hidden') && selectedBlockTitle && selectedBlockTitle !== 'ALL';
+            const maxScroll = wrap.scrollWidth - wrap.clientWidth;
+            if (!isTableVisible || maxScroll <= 2) {
+                dock.classList.add('hidden');
+                return;
+            }
+
+            dock.classList.remove('hidden');
+
+            // 모바일 하단 메뉴(#op-bottom-nav) 바로 위 / PC는 표 카드 좌우 폭에 맞춰 하단 고정
+            const isDesktop = window.innerWidth >= 1024;
+            if (isDesktop) {
+                const rect = tableCard.getBoundingClientRect();
+                const leftPx = Math.max(12, Math.round(rect.left));
+                const widthPx = Math.min(window.innerWidth - 24, Math.round(rect.width));
+                dock.style.left = `${leftPx}px`;
+                dock.style.right = 'auto';
+                dock.style.width = `${widthPx}px`;
+                dock.style.bottom = '10px';
+            } else {
+                const nav = document.getElementById('op-bottom-nav');
+                const navH = nav ? Math.round(nav.getBoundingClientRect().height) : 0;
+                dock.style.left = '8px';
+                dock.style.right = '8px';
+                dock.style.width = 'auto';
+                dock.style.bottom = navH > 0
+                    ? `${navH + 5}px`
+                    : 'calc(var(--op-nav-height, 64px) + var(--op-safe-bottom, 0px) + 5px)';
+            }
+
+            const trackW = track.clientWidth;
+            if (trackW <= 0) return;
+            const visibleRatio = wrap.clientWidth / wrap.scrollWidth;
+            const thumbW = Math.max(48, Math.min(trackW, Math.round(trackW * visibleRatio)));
+            const maxThumbX = Math.max(0, trackW - thumbW);
+            const scrollRatio = maxScroll > 0 ? (wrap.scrollLeft / maxScroll) : 0;
+            const thumbX = Math.round(maxThumbX * Math.max(0, Math.min(1, scrollRatio)));
+
+            thumb.style.width = `${thumbW}px`;
+            thumb.style.transform = `translateX(${thumbX}px)`;
+        }
+
+        function initFloatingHScroll() {
+            const wrap = document.getElementById('trend-matrix-wrap');
+            const track = document.getElementById('floating-hscroll-track');
+            const thumb = document.getElementById('floating-hscroll-thumb');
+            if (!wrap || !track || !thumb) return;
+
+            wrap.addEventListener('scroll', () => {
+                if (!hScrollDragging) updateFloatingHScroll();
+            }, { passive: true });
+
+            thumb.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                hScrollDragging = true;
+                hScrollDragStartX = e.clientX;
+                hScrollDragStartLeft = wrap.scrollLeft;
+                thumb.classList.add('dragging');
+                try { thumb.setPointerCapture(e.pointerId); } catch {}
+            });
+
+            thumb.addEventListener('pointermove', (e) => {
+                if (!hScrollDragging) return;
+                const maxScroll = wrap.scrollWidth - wrap.clientWidth;
+                const trackW = track.clientWidth;
+                const thumbW = thumb.offsetWidth;
+                const maxThumbX = Math.max(1, trackW - thumbW);
+                const dx = e.clientX - hScrollDragStartX;
+                const nextScroll = hScrollDragStartLeft + (dx / maxThumbX) * maxScroll;
+                wrap.scrollLeft = Math.max(0, Math.min(maxScroll, nextScroll));
+                updateFloatingHScroll();
+            });
+
+            const endDrag = (e) => {
+                if (!hScrollDragging) return;
+                hScrollDragging = false;
+                thumb.classList.remove('dragging');
+                try { thumb.releasePointerCapture(e.pointerId); } catch {}
+            };
+            thumb.addEventListener('pointerup', endDrag);
+            thumb.addEventListener('pointercancel', endDrag);
+
+            // 트랙 빈 공간 탭/클릭 시 해당 위치로 바로 이동
+            track.addEventListener('pointerdown', (e) => {
+                if (e.target === thumb) return;
+                const rect = track.getBoundingClientRect();
+                const thumbW = thumb.offsetWidth;
+                const maxThumbX = Math.max(1, rect.width - thumbW);
+                const targetX = Math.max(0, Math.min(maxThumbX, e.clientX - rect.left - thumbW / 2));
+                const maxScroll = wrap.scrollWidth - wrap.clientWidth;
+                wrap.scrollLeft = (targetX / maxThumbX) * maxScroll;
+                updateFloatingHScroll();
+            });
+
+            window.addEventListener('resize', () => {
+                updateStickyColumnWidths();
+                updateFloatingHScroll();
+            }, { passive: true });
+            setTimeout(() => { updateStickyColumnWidths(); updateFloatingHScroll(); }, 180);
+            setTimeout(() => { updateStickyColumnWidths(); updateFloatingHScroll(); }, 600);
+        }
+
+        function executeTrendPrint() {
+            if (!selectedBlockTitle || selectedBlockTitle === 'ALL') {
+                showToast('인쇄할 블록을 먼저 선택해 주세요.');
+                return;
+            }
+            const block = (sheetData.blocks || []).find(b => b.title === selectedBlockTitle);
+            if (!block) {
+                showToast('인쇄할 트렌드 데이터가 없습니다.');
+                return;
+            }
+            const allBlockItems = (sheetData.items || []).filter(it => it.blockId === block.id);
+            const displayCols = getActiveBlockDateColumns(block, allBlockItems);
+            const chronoCols = chronologicalOrder ? displayCols : displayCols.slice().reverse();
+            const numericOnly = Boolean(document.getElementById('numeric-only-chk') && document.getElementById('numeric-only-chk').checked);
+            const q = (document.getElementById('trend-search-input').value || '').trim().toLowerCase();
+
+            const metaHeaders = block.metaHeaders || ['No', '기기명', '점검항목', '기준값'];
+            const normHeaders = metaHeaders.map(h => String(h || '').replace(/\s+/g, ''));
+            let noIdx = normHeaders.findIndex(h => h.toLowerCase() === 'no' || h.includes('번호') || h.includes('순번'));
+            let equipIdx = normHeaders.findIndex(h => h.includes('기기명') || h.includes('설비명'));
+            let itemIdx = normHeaders.findIndex(h => h.includes('점검항목') || h.includes('항목'));
+            let stdIdx = normHeaders.findIndex(h => h.includes('기준'));
+            if (equipIdx === -1 && metaHeaders.length >= 4) { noIdx = 0; equipIdx = 1; itemIdx = 2; stdIdx = 3; }
+
+            const rows = allBlockItems.map((it, idx) => {
+                const metaArr = Array.isArray(it.meta) && it.meta.length > 0 ? it.meta : [it.label];
+                const noTxt = noIdx >= 0 ? (metaArr[noIdx] || '') : (idx + 1);
+                const eqTxt = equipIdx >= 0 ? (metaArr[equipIdx] || '') : it.label;
+                const itTxt = itemIdx >= 0 ? (metaArr[itemIdx] || '') : '';
+                const stTxt = stdIdx >= 0 ? (metaArr[stdIdx] || '') : '';
+                const chronoNums = chronoCols.map(c => parseTrendNumeric((it.valuesByDate && it.valuesByDate[c.label]) ? it.valuesByDate[c.label].value : '').primary);
+                const hasNumeric = chronoNums.some(v => v !== null);
+                const isDropdownOnly = Array.isArray(it.options) && it.options.length > 0 && !hasNumeric;
+                return { item: it, noTxt, eqTxt, itTxt, stTxt, chronoNums, hasNumeric, isDropdownOnly };
+            }).filter(r => {
+                if (numericOnly && r.isDropdownOnly) return false;
+                if (q && !`${r.noTxt} ${r.eqTxt} ${r.itTxt} ${r.stTxt}`.toLowerCase().includes(q)) return false;
+                return true;
+            });
+
+            const chartSvg = document.getElementById('trend-main-svg');
+            const chartBlockHtml = (selectedItemKeys.length > 0 && chartSvg)
+                ? `<div class="chart-box"><div class="chart-cap">${escapeHtml(document.getElementById('chart-title').textContent || '추세 그래프')}</div>${chartSvg.outerHTML}</div>`
+                : '';
+
+            const thDates = displayCols.map(c => `<th>${escapeHtml(c.shortLabel)}</th>`).join('');
+            const trs = rows.map(r => {
+                const delta = r.hasNumeric ? computeDeltaInfo(r.chronoNums).text : '-';
+                const tds = displayCols.map(c => {
+                    const rec = r.item.valuesByDate && r.item.valuesByDate[c.label];
+                    const v = rec ? String(rec.value || '').trim() : '';
+                    return `<td class="c-val ${isIssueValue(v) ? 'issue' : ''}">${escapeHtml(v || '-')}</td>`;
+                }).join('');
+                return `<tr>
+                    <td class="c-no">${escapeHtml(r.noTxt)}</td>
+                    <td class="c-eq">${escapeHtml(r.eqTxt)}</td>
+                    <td class="c-it">${escapeHtml(r.itTxt)}</td>
+                    <td class="c-st">${escapeHtml(r.stTxt)}</td>
+                    <td class="c-d">${escapeHtml(delta)}</td>
+                    ${tds}
+                </tr>`;
+            }).join('');
+
+            const now = new Date();
+            const printedAt = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            const html = `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(block.title)} - 트렌드 비교표</title>
+<style>
+  @page { size: A4 landscape; margin: 9mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Malgun Gothic', 'Pretendard', sans-serif; color: #111827; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111827; padding-bottom: 5px; margin-bottom: 8px; }
+  .hdr h1 { margin: 0; font-size: 13pt; font-weight: 800; }
+  .hdr .sub { font-size: 8.5pt; color: #4b5563; font-weight: 700; }
+  .chart-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; page-break-inside: avoid; }
+  .chart-cap { font-size: 8.5pt; font-weight: 800; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.8pt; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; break-inside: avoid; }
+  th, td { border: 1px solid #4b5563; padding: 3px 4px; }
+  th { background: #e5e7eb; font-weight: 800; text-align: center; }
+  tbody tr:nth-child(even) td { background: #fafafa; }
+  .c-no { text-align: center; width: 28px; }
+  .c-eq { font-weight: 700; }
+  .c-st, .c-d, .c-val { text-align: center; }
+  .issue { background: #ffe4e6 !important; color: #be123c; font-weight: 800; }
+</style></head><body>
+  <div class="hdr">
+    <div>
+      <div class="sub">${escapeHtml(sheetData.activeSheet || '-')} · 시계열 트렌드 비교 (${displayCols.length}회)</div>
+      <h1>${escapeHtml(block.title)}</h1>
+    </div>
+    <div class="sub">출력일시: ${escapeHtml(printedAt)}</div>
+  </div>
+  ${chartBlockHtml}
+  <table>
+    <thead><tr><th>No</th><th>기기명</th><th>점검항목</th><th>기준값</th><th>증감</th>${thDates}</tr></thead>
+    <tbody>${trs}</tbody>
+  </table>
+</body></html>`;
+
+            const oldFrame = document.getElementById('pi-trend-print-iframe');
+            if (oldFrame && oldFrame.parentNode) oldFrame.remove();
+            const iframe = document.createElement('iframe');
+            iframe.id = 'pi-trend-print-iframe';
+            iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+            document.body.appendChild(iframe);
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(html);
+            doc.close();
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                } catch {}
+            }, 180);
+        }
+
+        let toastTimer = null;
+        function showToast(msg, durationMs) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'pointer-events-none');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'pointer-events-none');
+                el.classList.remove('opacity-100');
+            }, durationMs || 3200);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initFloatingHScroll();
+            const init = getInitialParams();
+            loadSheetData(false, init.sheet, init.block);
+        });
+    </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="preventive"></script>
+</body>
+
+</html>

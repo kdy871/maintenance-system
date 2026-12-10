@@ -4,7 +4,7 @@
  * - 동일 출처 정적 파일(HTML/JS/CSS/아이콘)은 Network-First 전략으로 최신화 유지 + 오프라인 캐시 폴백
  */
 
-const CACHE_NAME = 'oneplant-shell-v47';
+const CACHE_NAME = 'oneplant-shell-v67';
 
 const APP_SHELL_URLS = [
   './',
@@ -28,6 +28,7 @@ const APP_SHELL_URLS = [
   './work-orders/history_analysis.html',
   './preventive-inspection/index.html',
   './preventive-inspection/review.html',
+  './preventive-inspection/trend.html',
   './preventive-inspection/manual.html',
   './preventive-inspection/photo-ocr.js',
   './brush-status/inspector.html',

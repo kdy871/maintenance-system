@@ -11,13 +11,13 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 아이폰 사파리 입력창 터치 시 자동 확대 방지 (모바일) */
+/* 아이폰 사파리 입력창 터치 시 자동 확대 방지 (모바일) — 컴팩트 필터 드롭다운(.op-compact-select)은 제외 */
 @media screen and (max-width: 768px) {
   input[type="text"],
   input[type="search"],
   input[type="number"],
   textarea,
-  select {
+  select:not(.op-compact-select) {
     font-size: 16px !important;
   }
 }
