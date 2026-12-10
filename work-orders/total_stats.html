@@ -57,6 +57,11 @@
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
                     <span id="sync-badge-text">최신</span>
                 </span>
+                <button type="button" onclick="openStatsPrintModal()" title="통합 통계 보고서 인쇄 (가로/세로 선택)"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/20 hover:bg-white/30 border border-white/25 text-white text-xs font-extrabold transition-colors active:scale-95">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">보고서 인쇄</span>
+                </button>
                 <button type="button" onclick="fetchAllData(true)" title="구글 시트 최신 데이터 새로고침"
                     class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold transition-colors active:scale-95">
                     <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
@@ -325,6 +330,80 @@
         </div>
     </div>
 
+    <!-- 통합 통계 보고서 인쇄 옵션 모달 (가로 1장 / 세로 2장 선택) -->
+    <div id="stats-print-modal" onclick="if (event.target === this) closeStatsPrintModal()"
+        class="hidden fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div class="px-4 py-3.5 bg-gradient-to-r from-sky-700 to-indigo-800 text-white flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <i data-lucide="printer" class="w-4 h-4 text-sky-200 shrink-0"></i>
+                        <h3 class="text-sm font-black tracking-tight">통합 통계 보고서 인쇄</h3>
+                    </div>
+                    <p id="print-modal-scope" class="text-[11px] text-sky-100/85 font-semibold truncate mt-0.5">-</p>
+                </div>
+                <button type="button" onclick="closeStatsPrintModal()"
+                    class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">✕</button>
+            </div>
+
+            <div class="p-4 space-y-3.5">
+                <div>
+                    <p class="text-[11px] font-extrabold text-slate-500 mb-2">인쇄 용지 방향 · 구성 선택</p>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <!-- 가로 1장 선택 -->
+                        <button type="button" id="print-opt-landscape" onclick="selectPrintOrientation('landscape')"
+                            class="text-left p-3 rounded-xl border-2 border-blue-600 bg-blue-50/50 transition-all">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="inline-flex items-center justify-center w-11 h-8 rounded-md border-2 border-blue-600 bg-white shadow-sm">
+                                    <span class="w-7 h-4 flex flex-col justify-between">
+                                        <span class="block h-1 rounded bg-blue-500"></span>
+                                        <span class="grid grid-cols-3 gap-0.5 flex-1 mt-0.5">
+                                            <span class="bg-sky-200 rounded-sm"></span>
+                                            <span class="bg-indigo-200 rounded-sm"></span>
+                                            <span class="bg-slate-200 rounded-sm"></span>
+                                        </span>
+                                    </span>
+                                </span>
+                                <span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[9.5px] font-black">추천</span>
+                            </div>
+                            <p class="text-xs font-black text-slate-900">가로 1장 (한눈에)</p>
+                            <p class="text-[10.5px] font-semibold text-slate-500 mt-0.5 leading-snug">A4 가로 1장에 KPI·차트·유형·TOP5 전체 압축</p>
+                        </button>
+
+                        <!-- 세로 2장 선택 -->
+                        <button type="button" id="print-opt-portrait" onclick="selectPrintOrientation('portrait')"
+                            class="text-left p-3 rounded-xl border-2 border-slate-200 bg-white hover:border-slate-300 transition-all">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="inline-flex items-center justify-center w-8 h-10 rounded-md border-2 border-slate-400 bg-white shadow-sm">
+                                    <span class="w-5 h-7 flex flex-col justify-between">
+                                        <span class="block h-1 rounded bg-slate-500"></span>
+                                        <span class="block h-2.5 rounded-sm bg-slate-200"></span>
+                                        <span class="block h-2 rounded-sm bg-slate-200"></span>
+                                    </span>
+                                </span>
+                                <span class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[9.5px] font-extrabold">2쪽</span>
+                            </div>
+                            <p class="text-xs font-black text-slate-900">세로 2장 (상세)</p>
+                            <p class="text-[10.5px] font-semibold text-slate-500 mt-0.5 leading-snug">1쪽 총괄분석 + 2쪽 집중관리·검토의견란</p>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeStatsPrintModal()"
+                        class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold transition-colors">
+                        취소
+                    </button>
+                    <button type="button" onclick="executeStatsPrint()"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition-colors active:scale-95">
+                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                        <span>인쇄 미리보기 열기</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 토스트 -->
     <div id="toast"
         class="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
@@ -399,6 +478,8 @@
 
         let drilldownPayload = { title: '', sub: '', tasks: [] };
         let renderedDrilldownMap = []; // 인덱스 기반 안전 드릴다운 저장소
+        let lastStatsSnapshot = null; // 보고서 인쇄용 최신 집계 스냅샷
+        let selectedPrintOrientation = 'landscape'; // 'landscape' | 'portrait'
 
         function escapeHtml(str) {
             return String(str == null ? '' : str)
@@ -1044,24 +1125,28 @@
 
             // 5. 부서별 실적 요약
             const visibleDepts = getVisibleDepts();
-            const deptWrap = document.getElementById('dept-summary-wrap');
-            deptWrap.innerHTML = visibleDepts.map(d => {
+            const deptSummaryRows = visibleDepts.map(d => {
                 const raw = (tasksByDept[d.id] || []).filter(t => includeInactiveDepts || !isTestTask(t));
                 const list = activeMonth === 'ALL' ? raw : raw.filter(t => `${parseMonthNum(t.sheet)}월` === activeMonth);
                 const comp = list.filter(isCompletedTask).length;
                 const mh = Number(list.reduce((s, t) => s + (parseFloat(t.manHour) || 0), 0).toFixed(1));
                 const r = list.length > 0 ? Math.round((comp / list.length) * 100) : 0;
                 const avg = list.length > 0 ? (mh / list.length).toFixed(1) : '0';
+                return { dept: d, count: list.length, comp, mh, rate: r, avg };
+            });
+            const deptWrap = document.getElementById('dept-summary-wrap');
+            deptWrap.innerHTML = deptSummaryRows.map(row => {
+                const d = row.dept;
                 return `
                     <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full shrink-0" style="background:${d.color};"></span>
                                 <span class="text-xs font-black text-slate-900 truncate">${escapeHtml(d.name)}</span>
-                                <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">${r}%</span>
+                                <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">${row.rate}%</span>
                             </div>
                             <div class="text-[10.5px] font-semibold text-slate-500 mt-0.5">
-                                ${list.length}건 · <b class="text-slate-800">${mh} M/H</b> · 평균 ${avg} M/H
+                                ${row.count}건 · <b class="text-slate-800">${row.mh} M/H</b> · 평균 ${row.avg} M/H
                             </div>
                         </div>
                         <a href="./history_analysis.html?dept=${encodeURIComponent(d.name)}"
@@ -1200,8 +1285,958 @@
                 }).join('');
             }
 
+            // 보고서 인쇄용 최신 스냅샷 저장
+            const monthlySeries = [];
+            for (let m = 1; m <= 12; m++) {
+                const key = `${m}월`;
+                const sub = deptTasks.filter(t => t.monthNum === m);
+                const mh = Number(sub.reduce((s, t) => s + t.mhNum, 0).toFixed(1));
+                monthlySeries.push({ m, key, count: sub.length, mh });
+            }
+            const sortedPendingAll = [...pendingTasks].sort((a, b) => {
+                const da = (a.daysLeft === null || a.daysLeft === undefined) ? 9999 : Number(a.daysLeft);
+                const db = (b.daysLeft === null || b.daysLeft === undefined) ? 9999 : Number(b.daysLeft);
+                return da - db;
+            });
+            const scopeLabel = activeDeptId === 'ACTIVE_ALL'
+                ? (includeInactiveDepts
+                    ? `전체 ${visibleDepts.length}개 부서`
+                    : `참여부서 전체 (${visibleDepts.map(d => d.shortName).join(' · ')})`)
+                : (DEPARTMENTS.find(d => d.id === activeDeptId)?.name || '선택 부서');
+
+            lastStatsSnapshot = {
+                scopeLabel,
+                periodLabel: activeMonth === 'ALL' ? '연간 전체' : activeMonth,
+                activeMonth,
+                categorySortMode,
+                totalCount,
+                totalMh,
+                avgMh,
+                completedCount,
+                pendingTasks: sortedPendingAll,
+                rate,
+                faultCount,
+                faultPct,
+                repeatGroups,
+                repeatTotalOccur,
+                countDeltaText: countDeltaEl ? countDeltaEl.textContent : '',
+                mhDeltaText: mhDeltaEl ? mhDeltaEl.textContent : '',
+                countSubText: countSubEl ? countSubEl.textContent : '',
+                peakBadgeText: document.getElementById('monthly-peak-badge')?.textContent || '',
+                monthlySeries,
+                catRows,
+                unitRows,
+                unitColors,
+                deptSummaryRows,
+                topMhTasks,
+                topDesigners
+            };
+
             lucide.createIcons();
         }
+
+        function openStatsPrintModal() {
+            if (!lastStatsSnapshot || lastStatsSnapshot.totalCount === 0) {
+                showToast('인쇄할 통계 데이터가 없습니다.');
+                return;
+            }
+            const scopeEl = document.getElementById('print-modal-scope');
+            if (scopeEl) {
+                scopeEl.textContent = `${lastStatsSnapshot.scopeLabel} · ${lastStatsSnapshot.periodLabel} (${lastStatsSnapshot.totalCount.toLocaleString()}건 / ${lastStatsSnapshot.totalMh.toLocaleString()} M/H)`;
+            }
+            selectPrintOrientation(selectedPrintOrientation);
+            document.getElementById('stats-print-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeStatsPrintModal() {
+            const m = document.getElementById('stats-print-modal');
+            if (m) m.classList.add('hidden');
+        }
+
+        function selectPrintOrientation(mode) {
+            selectedPrintOrientation = mode === 'portrait' ? 'portrait' : 'landscape';
+            const lBtn = document.getElementById('print-opt-landscape');
+            const pBtn = document.getElementById('print-opt-portrait');
+            if (lBtn && pBtn) {
+                if (selectedPrintOrientation === 'landscape') {
+                    lBtn.className = 'text-left p-3 rounded-xl border-2 border-blue-600 bg-blue-50/50 transition-all';
+                    pBtn.className = 'text-left p-3 rounded-xl border-2 border-slate-200 bg-white hover:border-slate-300 transition-all';
+                } else {
+                    lBtn.className = 'text-left p-3 rounded-xl border-2 border-slate-200 bg-white hover:border-slate-300 transition-all';
+                    pBtn.className = 'text-left p-3 rounded-xl border-2 border-blue-600 bg-blue-50/50 transition-all';
+                }
+            }
+        }
+
+        function buildPrintMonthlySvg(months, activeMonthKey, svgW, svgH) {
+            const maxCount = Math.max(1, ...months.map(x => x.count));
+            const maxMh = Math.max(1, ...months.map(x => x.mh));
+            const peakByCount = [...months].sort((a, b) => b.count - a.count)[0];
+            const peakByMh = [...months].sort((a, b) => b.mh - a.mh)[0];
+
+            const padL = 30;
+            const padR = 34;
+            const padT = 19;
+            const padB = 22;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+            const slotW = plotW / 12;
+            const barW = Math.min(22, slotW * 0.48);
+
+            let gridHtml = '';
+            for (let g = 0; g <= 4; g++) {
+                const ratio = g / 4;
+                const y = (padT + plotH * ratio).toFixed(1);
+                const leftVal = Math.round(maxCount * (1 - ratio));
+                const rightVal = Math.round(maxMh * (1 - ratio));
+                gridHtml += `
+                    <line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="0.9" />
+                    <text x="${padL - 5}" y="${Number(y) + 3}" text-anchor="end" font-size="8.5" font-weight="700" fill="#64748b">${leftVal}</text>
+                    <text x="${svgW - padR + 5}" y="${Number(y) + 3}" text-anchor="start" font-size="8.5" font-weight="700" fill="#4f46e5">${rightVal}</text>`;
+            }
+
+            const lineCoords = [];
+            let barsHtml = '';
+            months.forEach((mo, idx) => {
+                const cx = padL + slotW * idx + slotW / 2;
+                const barH = (mo.count / maxCount) * plotH;
+                const barX = (cx - barW / 2).toFixed(1);
+                const barY = (padT + plotH - barH).toFixed(1);
+                const isSelected = activeMonthKey === mo.key;
+                const isPeak = peakByCount && mo.key === peakByCount.key && mo.count > 0;
+                const fill = isSelected ? '#2563eb' : (isPeak ? '#0284c7' : '#38bdf8');
+                const barOpacity = activeMonthKey !== 'ALL' && !isSelected ? '0.35' : '0.92';
+
+                barsHtml += `
+                    <rect x="${barX}" y="${barY}" width="${barW.toFixed(1)}" height="${Math.max(1, barH).toFixed(1)}" rx="3.5" fill="${fill}" opacity="${barOpacity}" />
+                    ${mo.count > 0 ? `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 8, Number(barY) - 3).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="800" fill="${isSelected ? '#1d4ed8' : '#0369a1'}">${mo.count}</text>` : ''}
+                    <text x="${cx.toFixed(1)}" y="${svgH - 6}" text-anchor="middle" font-size="8.8" font-weight="${isSelected ? '900' : '700'}" fill="${isSelected ? '#1d4ed8' : '#475569'}">${mo.key}</text>`;
+
+                const ly = padT + plotH - (mo.mh / maxMh) * plotH;
+                lineCoords.push({ x: Number(cx.toFixed(1)), y: Number(ly.toFixed(1)), mo });
+            });
+
+            const polyPts = lineCoords.map(c => `${c.x},${c.y}`).join(' ');
+            const dotsHtml = lineCoords.map(c => {
+                const isPeakMh = peakByMh && c.mo.key === peakByMh.key && c.mo.mh > 0;
+                const isSelected = activeMonthKey === c.mo.key;
+                return `
+                    <circle cx="${c.x}" cy="${c.y}" r="${isSelected || isPeakMh ? '3.6' : '2.7'}" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8" />
+                    ${(isPeakMh || isSelected) && c.mo.mh > 0 ? `<text x="${c.x}" y="${Math.max(10, c.y - 6)}" text-anchor="middle" font-size="8" font-weight="900" fill="#4338ca">${c.mo.mh}MH</text>` : ''}`;
+            }).join('');
+
+            return `<svg width="100%" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="display:block;">
+                ${gridHtml}
+                ${barsHtml}
+                <polyline fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}" />
+                ${dotsHtml}
+            </svg>`;
+        }
+
+        function formatPendingDday(t) {
+            if (t.daysLeft !== null && t.daysLeft !== undefined) {
+                const n = Number(t.daysLeft);
+                return n < 0 ? `D+${Math.abs(n)}` : (n === 0 ? 'D-Day' : `D-${n}`);
+            }
+            return t.deadline || '-';
+        }
+
+        function buildLandscapeStatsReportHtml(snap, printedAt) {
+            const chartSvg = buildPrintMonthlySvg(snap.monthlySeries, snap.activeMonth, 480, 142);
+
+            const maxCatMetric = Math.max(1, ...snap.catRows.map(r => snap.categorySortMode === 'mh' ? r.mh : r.count));
+            const catHtml = snap.catRows.slice(0, 7).map(r => {
+                const metric = snap.categorySortMode === 'mh' ? r.mh : r.count;
+                const pct = Math.max(5, Math.round((metric / maxCatMetric) * 100));
+                const share = snap.totalCount > 0 ? Math.round((r.count / snap.totalCount) * 100) : 0;
+                return `
+                    <div class="bar-item">
+                        <div class="bar-top">
+                            <span class="bar-name"><i class="dot" style="background:${r.cat.color};"></i>${escapeHtml(r.cat.name)}</span>
+                            <span class="bar-val"><b>${r.count}건</b>(${share}%) · ${r.mh}MH</span>
+                        </div>
+                        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${r.cat.color};"></div></div>
+                    </div>`;
+            }).join('') || '<div class="empty-txt">데이터 없음</div>';
+
+            const maxUnitCnt = Math.max(1, ...snap.unitRows.map(u => u.count));
+            const unitHtml = snap.unitRows.slice(0, 5).map(u => {
+                const share = snap.totalCount > 0 ? Math.round((u.count / snap.totalCount) * 100) : 0;
+                const pct = Math.max(6, Math.round((u.count / maxUnitCnt) * 100));
+                return `
+                    <div class="bar-item sm">
+                        <div class="bar-top">
+                            <span class="bar-name"><b>${escapeHtml(u.unit)}</b></span>
+                            <span class="bar-val"><b>${u.count}건</b>(${share}%) · ${u.mh}MH</span>
+                        </div>
+                        <div class="bar-track thin"><div class="bar-fill" style="width:${pct}%;background:${snap.unitColors[u.unit] || '#64748b'};"></div></div>
+                    </div>`;
+            }).join('') || '<div class="empty-txt">데이터 없음</div>';
+
+            const deptTableRows = snap.deptSummaryRows.map(row => `
+                <tr>
+                    <td class="l"><i class="dot" style="background:${row.dept.color};"></i>${escapeHtml(row.dept.shortName)}</td>
+                    <td class="r">${row.count}</td>
+                    <td class="r">${row.mh}</td>
+                    <td class="r"><b>${row.rate}%</b></td>
+                </tr>`).join('');
+
+            const pendItems = snap.pendingTasks.slice(0, 5).map(t => {
+                const dTxt = formatPendingDday(t);
+                const urgent = t.daysLeft !== null && t.daysLeft !== undefined && Number(t.daysLeft) <= 5;
+                return `
+                    <div class="list-row">
+                        <div class="list-main">
+                            <span class="tag">${escapeHtml(t.deptShort)}</span>
+                            <span class="sub">${escapeHtml(t.sheet)} · ${escapeHtml(t.designer || '미지정')}</span>
+                            <div class="list-title">${escapeHtml(t.title)}</div>
+                        </div>
+                        <span class="pill ${urgent ? 'pill-rose' : 'pill-amber'}">${escapeHtml(dTxt)}</span>
+                    </div>`;
+            }).join('') || '<div class="empty-txt ok">현재 미완료 작업 없음 ✓</div>';
+            const pendMore = snap.pendingTasks.length > 5
+                ? `<div class="more-note">외 ${snap.pendingTasks.length - 5}건 미완료 (총 ${snap.pendingTasks.length}건)</div>`
+                : '';
+
+            const topMhHtml = snap.topMhTasks.slice(0, 5).map((t, i) => `
+                <div class="list-row">
+                    <div class="list-main">
+                        <span class="rank indigo">${i + 1}</span>
+                        <span class="tag">${escapeHtml(t.deptShort)}</span>
+                        <span class="sub">${escapeHtml(t.sheet)} · ${escapeHtml(t.designer || '미지정')}</span>
+                        <div class="list-title">${escapeHtml(t.title)}</div>
+                    </div>
+                    <span class="pill pill-indigo">${t.mhNum} MH</span>
+                </div>`).join('') || '<div class="empty-txt">공량 데이터 없음</div>';
+
+            const repHtml = snap.repeatGroups.slice(0, 5).map((g, i) => `
+                <div class="list-row">
+                    <div class="list-main">
+                        <span class="rank rose">${i + 1}</span>
+                        <span class="tag">${escapeHtml(g.deptShort)}</span>
+                        <span class="sub">누적 ${g.totalMh} M/H</span>
+                        <div class="list-title">${escapeHtml(g.label)}</div>
+                    </div>
+                    <span class="pill pill-rose">${g.count}회</span>
+                </div>`).join('') || '<div class="empty-txt">반복 발생 설비 없음</div>';
+
+            const designerHtml = snap.topDesigners.slice(0, 6).map((d, i) => `
+                <div class="des-pill">
+                    <span class="des-name">${i + 1}. ${escapeHtml(d.name)}</span>
+                    <span class="des-stat"><b>${d.mh}</b>MH <span class="muted">(${d.count}건)</span></span>
+                </div>`).join('') || '<div class="empty-txt">데이터 없음</div>';
+
+            return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>작업지시서 통합 통계 보고서 (가로 1장)</title>
+<style>
+    @page { size: A4 landscape; margin: 6.5mm 7.5mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Pretendard', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: #0f172a;
+        background: #ffffff;
+        font-size: 7.8pt;
+        line-height: 1.28;
+    }
+    .sheet-page {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+    .doc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 10px;
+        padding-bottom: 5px;
+        border-bottom: 2px solid #0f172a;
+    }
+    .eyebrow { font-size: 6.8pt; font-weight: 800; color: #0284c7; letter-spacing: 0.04em; }
+    .doc-title { margin: 1px 0 0; font-size: 13.5pt; font-weight: 900; letter-spacing: -0.02em; }
+    .doc-meta { margin-top: 2px; font-size: 7.3pt; font-weight: 600; color: #475569; }
+    .doc-meta b { color: #0f172a; }
+    .doc-stamp { flex-shrink: 0; text-align: right; font-size: 7pt; font-weight: 700; color: #475569; line-height: 1.35; }
+    .doc-stamp b { color: #0f172a; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .kpi-card {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 5px 8px;
+        background: #f8fafc;
+    }
+    .kpi-lbl { font-size: 7pt; font-weight: 800; color: #64748b; display: flex; justify-content: space-between; }
+    .kpi-main { margin-top: 1.5px; display: flex; align-items: baseline; gap: 4px; }
+    .kpi-num { font-size: 13.5pt; font-weight: 900; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .kpi-num.green { color: #047857; }
+    .kpi-num.rose { color: #be123c; }
+    .kpi-num.indigo { color: #3730a3; }
+    .kpi-unit { font-size: 7.5pt; font-weight: 700; color: #64748b; }
+    .kpi-extra { margin-left: auto; font-size: 7.2pt; font-weight: 900; color: #334155; }
+    .kpi-sub { margin-top: 1px; font-size: 6.8pt; font-weight: 600; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mini-bar { height: 4px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 3px; }
+    .mini-bar > div { height: 100%; background: #10b981; border-radius: 99px; }
+
+    .mid-grid { display: grid; grid-template-columns: 44% 31% 1fr; gap: 6px; }
+    .bot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .card {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 6px 8px;
+        background: #ffffff;
+    }
+    .card-hd {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding-bottom: 3.5px;
+        margin-bottom: 4.5px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .card-title { font-size: 8pt; font-weight: 900; color: #0f172a; display: flex; align-items: center; gap: 4px; }
+    .accent { width: 3px; height: 10px; border-radius: 2px; display: inline-block; }
+    .card-sub { font-size: 6.6pt; font-weight: 700; color: #64748b; }
+
+    .legend { display: flex; gap: 8px; font-size: 6.6pt; font-weight: 700; color: #64748b; }
+    .legend i { display: inline-block; vertical-align: middle; margin-right: 3px; }
+    .chart-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px; padding: 3px 4px; }
+
+    .bar-item { margin-bottom: 4px; }
+    .bar-item:last-child { margin-bottom: 0; }
+    .bar-item.sm { margin-bottom: 3px; }
+    .bar-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 6.9pt; margin-bottom: 1.5px; }
+    .bar-name { font-weight: 800; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar-val { font-weight: 700; color: #475569; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .bar-track { height: 5.5px; border-radius: 99px; background: #f1f5f9; overflow: hidden; }
+    .bar-track.thin { height: 4.5px; }
+    .bar-fill { height: 100%; border-radius: 99px; }
+    .dot { width: 6px; height: 6px; border-radius: 99px; display: inline-block; margin-right: 4px; vertical-align: middle; }
+
+    .right-stack { display: flex; flex-direction: column; gap: 6px; }
+    table.mini-tbl { width: 100%; border-collapse: collapse; font-size: 6.9pt; }
+    table.mini-tbl th { background: #f1f5f9; color: #475569; font-weight: 800; padding: 2.5px 4px; border-bottom: 1px solid #cbd5e1; text-align: right; }
+    table.mini-tbl th.l, table.mini-tbl td.l { text-align: left; }
+    table.mini-tbl td { padding: 2.5px 4px; border-bottom: 1px solid #f1f5f9; text-align: right; font-variant-numeric: tabular-nums; }
+
+    .list-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 5px;
+        padding: 3px 0;
+        border-bottom: 1px dashed #e2e8f0;
+    }
+    .list-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .list-main { min-width: 0; flex: 1; }
+    .rank {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 12px; height: 12px; border-radius: 3px; color: #fff;
+        font-size: 6.5pt; font-weight: 900; margin-right: 3px; vertical-align: middle;
+    }
+    .rank.indigo { background: #4f46e5; }
+    .rank.rose { background: #e11d48; }
+    .tag {
+        display: inline-block; padding: 0.5px 4px; border-radius: 3px;
+        background: #f1f5f9; border: 1px solid #cbd5e1; font-size: 6.2pt; font-weight: 800; color: #334155; margin-right: 3px;
+    }
+    .sub { font-size: 6.3pt; font-weight: 700; color: #64748b; }
+    .list-title {
+        margin-top: 1px; font-size: 7pt; font-weight: 800; color: #0f172a;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .pill {
+        padding: 1.5px 5px; border-radius: 4px; font-size: 6.6pt; font-weight: 900;
+        white-space: nowrap; flex-shrink: 0; border: 1px solid transparent;
+    }
+    .pill-rose { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+    .pill-amber { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .pill-indigo { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+    .more-note { margin-top: 3px; font-size: 6.6pt; font-weight: 800; color: #64748b; text-align: right; }
+    .empty-txt { padding: 10px 0; text-align: center; font-size: 7pt; font-weight: 700; color: #94a3b8; }
+    .empty-txt.ok { color: #047857; }
+
+    .des-bar {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 4.5px 8px;
+        background: #f8fafc;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .des-label { font-size: 7.2pt; font-weight: 900; color: #334155; white-space: nowrap; }
+    .des-grid { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+    .des-pill {
+        background: #ffffff; border: 1px solid #e2e8f0; border-radius: 4px;
+        padding: 2.5px 5px; display: flex; justify-content: space-between; align-items: center; gap: 3px;
+        font-size: 6.7pt;
+    }
+    .des-name { font-weight: 800; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .des-stat { font-weight: 800; color: #3730a3; white-space: nowrap; }
+    .des-stat .muted { color: #64748b; font-weight: 700; }
+
+    .doc-footer {
+        display: flex; justify-content: space-between; font-size: 6.6pt; font-weight: 700; color: #64748b;
+        padding-top: 1px;
+    }
+</style>
+</head>
+<body>
+<div class="sheet-page">
+    <div class="doc-header">
+        <div>
+            <div class="eyebrow">ONE PLANT · 작업지시서 통합 통계 요약 보고서 (1-PAGE EXECUTIVE SUMMARY)</div>
+            <h1 class="doc-title">작업지시서 통합 통계 보고서</h1>
+            <div class="doc-meta">
+                대상 부서: <b>${escapeHtml(snap.scopeLabel)}</b> &nbsp;|&nbsp;
+                조회 기간: <b>${escapeHtml(snap.periodLabel)}</b>
+            </div>
+        </div>
+        <div class="doc-stamp">
+            <div>출력일시</div>
+            <div><b>${printedAt}</b></div>
+        </div>
+    </div>
+
+    <div class="kpi-grid">
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>총 작업 건수</span><span>${escapeHtml(snap.countDeltaText)}</span></div>
+            <div class="kpi-main"><span class="kpi-num">${snap.totalCount.toLocaleString()}</span><span class="kpi-unit">건</span></div>
+            <div class="kpi-sub">${escapeHtml(snap.countSubText)}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>총 투입 공량 (M/H)</span><span>${escapeHtml(snap.mhDeltaText)}</span></div>
+            <div class="kpi-main"><span class="kpi-num indigo">${snap.totalMh.toLocaleString()}</span><span class="kpi-unit">M/H</span></div>
+            <div class="kpi-sub">건당 평균 ${snap.avgMh} M/H · 고장성 ${snap.faultCount}건</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>완료율 · 미완료</span><span style="color:#b45309;">미완료 ${snap.pendingTasks.length}건</span></div>
+            <div class="kpi-main"><span class="kpi-num green">${snap.rate}%</span><span class="kpi-extra">완료 ${snap.completedCount.toLocaleString()}건</span></div>
+            <div class="mini-bar"><div style="width:${snap.rate}%;"></div></div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>반복 발생 · 고장성</span><span style="color:#be123c;">고장성 ${snap.faultPct}%</span></div>
+            <div class="kpi-main"><span class="kpi-num rose">${snap.repeatGroups.length.toLocaleString()}</span><span class="kpi-unit">그룹</span><span class="kpi-extra">반복 ${snap.repeatTotalOccur}건</span></div>
+            <div class="kpi-sub">동일 설비 2회 이상 작업 그룹 기준</div>
+        </div>
+    </div>
+
+    <div class="mid-grid">
+        <div class="card">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#2563eb;"></i>월별 작업 건수 · 공량(M/H) 추이</span>
+                <span class="legend">
+                    <span><i style="width:7px;height:7px;background:#38bdf8;border-radius:1px;"></i>건수</span>
+                    <span><i style="width:9px;height:2px;background:#4f46e5;"></i>M/H</span>
+                </span>
+            </div>
+            <div class="chart-box">${chartSvg}</div>
+            ${snap.peakBadgeText ? `<div class="card-sub" style="margin-top:3px;color:#0369a1;">${escapeHtml(snap.peakBadgeText)}</div>` : ''}
+        </div>
+
+        <div class="card">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#4f46e5;"></i>설비 유형별 작업 분석</span>
+                <span class="card-sub">${snap.categorySortMode === 'mh' ? '공량순' : '건수순'}</span>
+            </div>
+            ${catHtml}
+        </div>
+
+        <div class="right-stack">
+            <div class="card">
+                <div class="card-hd">
+                    <span class="card-title"><i class="accent" style="background:#0284c7;"></i>호기별 작업 집중도</span>
+                </div>
+                ${unitHtml}
+            </div>
+            <div class="card" style="flex:1;">
+                <div class="card-hd">
+                    <span class="card-title"><i class="accent" style="background:#059669;"></i>부서별 실적 요약</span>
+                </div>
+                <table class="mini-tbl">
+                    <thead><tr><th class="l">부서</th><th>건수</th><th>M/H</th><th>완료율</th></tr></thead>
+                    <tbody>${deptTableRows}</tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="bot-grid">
+        <div class="card">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#d97706;"></i>미완료 작업 현황</span>
+                <span class="pill pill-amber">${snap.pendingTasks.length}건</span>
+            </div>
+            ${pendItems}${pendMore}
+        </div>
+        <div class="card">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#4f46e5;"></i>고공량 대형 작업 TOP 5</span>
+                <span class="card-sub">M/H 기준</span>
+            </div>
+            ${topMhHtml}
+        </div>
+        <div class="card">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#e11d48;"></i>만성 반복 설비 TOP 5</span>
+                <span class="card-sub">반복 횟수순</span>
+            </div>
+            ${repHtml}
+        </div>
+    </div>
+
+    <div class="des-bar">
+        <span class="des-label">설계자 TOP 6</span>
+        <div class="des-grid">${designerHtml}</div>
+    </div>
+
+    <div class="doc-footer">
+        <span>ONE PLANT 통합 설비관리시스템 · 작업지시서 통합 통계</span>
+        <span>${escapeHtml(snap.scopeLabel)} · ${escapeHtml(snap.periodLabel)} · ${printedAt} 출력</span>
+    </div>
+</div>
+</body>
+</html>`;
+        }
+
+        function buildPortraitStatsReportHtml(snap, printedAt) {
+            const chartSvg = buildPrintMonthlySvg(snap.monthlySeries, snap.activeMonth, 700, 185);
+
+            const maxCatMetric = Math.max(1, ...snap.catRows.map(r => snap.categorySortMode === 'mh' ? r.mh : r.count));
+            const catHtml = snap.catRows.map(r => {
+                const metric = snap.categorySortMode === 'mh' ? r.mh : r.count;
+                const pct = Math.max(5, Math.round((metric / maxCatMetric) * 100));
+                const share = snap.totalCount > 0 ? Math.round((r.count / snap.totalCount) * 100) : 0;
+                return `
+                    <div class="bar-item">
+                        <div class="bar-top">
+                            <span class="bar-name"><i class="dot" style="background:${r.cat.color};"></i>${escapeHtml(r.cat.name)}</span>
+                            <span class="bar-val"><b>${r.count}건</b> (${share}%) · <b style="color:#3730a3;">${r.mh} M/H</b></span>
+                        </div>
+                        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${r.cat.color};"></div></div>
+                    </div>`;
+            }).join('') || '<div class="empty-txt">데이터 없음</div>';
+
+            const maxUnitCnt = Math.max(1, ...snap.unitRows.map(u => u.count));
+            const unitHtml = snap.unitRows.map(u => {
+                const share = snap.totalCount > 0 ? Math.round((u.count / snap.totalCount) * 100) : 0;
+                const pct = Math.max(6, Math.round((u.count / maxUnitCnt) * 100));
+                return `
+                    <div class="bar-item">
+                        <div class="bar-top">
+                            <span class="bar-name"><b>${escapeHtml(u.unit)}</b></span>
+                            <span class="bar-val"><b>${u.count}건</b> (${share}%) · ${u.mh} M/H</span>
+                        </div>
+                        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${snap.unitColors[u.unit] || '#64748b'};"></div></div>
+                    </div>`;
+            }).join('') || '<div class="empty-txt">데이터 없음</div>';
+
+            const deptTableRows = snap.deptSummaryRows.map(row => `
+                <tr>
+                    <td class="l"><i class="dot" style="background:${row.dept.color};"></i><b>${escapeHtml(row.dept.name)}</b></td>
+                    <td class="r">${row.count.toLocaleString()}건</td>
+                    <td class="r">${row.mh.toLocaleString()}</td>
+                    <td class="r">${row.avg}</td>
+                    <td class="r"><b style="color:#047857;">${row.rate}%</b></td>
+                </tr>`).join('');
+
+            const pendTableRows = snap.pendingTasks.slice(0, 10).map((t, i) => {
+                const dTxt = formatPendingDday(t);
+                const urgent = t.daysLeft !== null && t.daysLeft !== undefined && Number(t.daysLeft) <= 5;
+                return `
+                    <tr>
+                        <td class="c">${i + 1}</td>
+                        <td class="c">${escapeHtml(t.deptShort)}</td>
+                        <td class="c">${escapeHtml(t.sheet || '-')}</td>
+                        <td class="l"><b>${escapeHtml(t.title)}</b></td>
+                        <td class="c">${escapeHtml(t.designer || '미지정')}</td>
+                        <td class="c">${escapeHtml(t.deadline || '-')}</td>
+                        <td class="c"><span class="pill ${urgent ? 'pill-rose' : 'pill-amber'}">${escapeHtml(dTxt)}</span></td>
+                    </tr>`;
+            }).join('');
+
+            const pendSectionBody = snap.pendingTasks.length === 0
+                ? '<div class="empty-txt ok">현재 미완료 작업이 없습니다 ✓</div>'
+                : `<table class="data-tbl">
+                    <colgroup><col style="width:5%"><col style="width:12%"><col style="width:7%"><col style="width:45%"><col style="width:10%"><col style="width:12%"><col style="width:9%"></colgroup>
+                    <thead><tr><th>No</th><th>부서</th><th>월</th><th class="l">작업명 (설비)</th><th>설계자</th><th>마감일</th><th>잔여</th></tr></thead>
+                    <tbody>${pendTableRows}</tbody>
+                   </table>
+                   ${snap.pendingTasks.length > 10 ? `<div class="more-note">상위 마감 임박 10건 표시 (전체 미완료 ${snap.pendingTasks.length}건)</div>` : ''}`;
+
+            const topMhHtml = snap.topMhTasks.slice(0, 5).map((t, i) => `
+                <div class="list-row">
+                    <div class="list-main">
+                        <div class="list-meta"><span class="rank indigo">${i + 1}</span><span class="tag">${escapeHtml(t.deptShort)}</span><span class="sub">${escapeHtml(t.sheet)} · ${escapeHtml(t.designer || '미지정')}</span></div>
+                        <div class="list-title">${escapeHtml(t.title)}</div>
+                    </div>
+                    <span class="pill pill-indigo">${t.mhNum} M/H</span>
+                </div>`).join('') || '<div class="empty-txt">공량 데이터 없음</div>';
+
+            const repHtml = snap.repeatGroups.slice(0, 5).map((g, i) => `
+                <div class="list-row">
+                    <div class="list-main">
+                        <div class="list-meta"><span class="rank rose">${i + 1}</span><span class="tag">${escapeHtml(g.deptShort)}</span><span class="sub">누적 ${g.totalMh} M/H</span></div>
+                        <div class="list-title">${escapeHtml(g.label)}</div>
+                    </div>
+                    <span class="pill pill-rose">${g.count}회</span>
+                </div>`).join('') || '<div class="empty-txt">반복 발생 설비 없음</div>';
+
+            const designerCards = snap.topDesigners.slice(0, 6).map((d, i) => {
+                const avg = d.count > 0 ? (d.mh / d.count).toFixed(1) : '0';
+                return `
+                    <div class="des-card">
+                        <div class="des-top"><span>${i + 1}. ${escapeHtml(d.name)}</span><span class="des-cnt">${d.count}건</span></div>
+                        <div class="des-mh">${d.mh.toLocaleString()} <span>M/H</span></div>
+                        <div class="des-avg">건당 평균 ${avg} M/H</div>
+                    </div>`;
+            }).join('') || '<div class="empty-txt">데이터 없음</div>';
+
+            return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>작업지시서 통합 통계 상세 보고서 (세로 2장)</title>
+<style>
+    @page { size: A4 portrait; margin: 10mm 10mm 11mm 10mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Pretendard', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: #0f172a;
+        background: #ffffff;
+        font-size: 8.6pt;
+        line-height: 1.38;
+    }
+    .page-break { page-break-before: always; break-before: page; }
+    .doc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 12px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #0f172a;
+        margin-bottom: 10px;
+    }
+    .doc-header.sub-page { padding-bottom: 6px; margin-bottom: 10px; border-bottom-width: 1.5px; }
+    .eyebrow { font-size: 7.4pt; font-weight: 800; color: #0284c7; letter-spacing: 0.04em; }
+    .doc-title { margin: 2px 0 0; font-size: 16pt; font-weight: 900; letter-spacing: -0.02em; }
+    .doc-title.sm { font-size: 13pt; }
+    .doc-meta { margin-top: 3px; font-size: 8pt; font-weight: 600; color: #475569; }
+    .doc-meta b { color: #0f172a; }
+    .doc-stamp { flex-shrink: 0; text-align: right; font-size: 7.6pt; font-weight: 700; color: #475569; line-height: 1.4; }
+    .doc-stamp b { color: #0f172a; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+    .kpi-card { border: 1px solid #cbd5e1; border-radius: 7px; padding: 8px 10px; background: #f8fafc; }
+    .kpi-lbl { font-size: 7.5pt; font-weight: 800; color: #64748b; display: flex; justify-content: space-between; }
+    .kpi-main { margin-top: 3px; display: flex; align-items: baseline; gap: 4px; }
+    .kpi-num { font-size: 16pt; font-weight: 900; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .kpi-num.green { color: #047857; }
+    .kpi-num.rose { color: #be123c; }
+    .kpi-num.indigo { color: #3730a3; }
+    .kpi-unit { font-size: 8pt; font-weight: 700; color: #64748b; }
+    .kpi-sub { margin-top: 3px; font-size: 7.2pt; font-weight: 600; color: #64748b; }
+    .mini-bar { height: 5px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 5px; }
+    .mini-bar > div { height: 100%; background: #10b981; border-radius: 99px; }
+
+    .card {
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        padding: 9px 11px;
+        background: #ffffff;
+        margin-bottom: 10px;
+    }
+    .card-hd {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding-bottom: 5px; margin-bottom: 7px; border-bottom: 1px solid #e2e8f0;
+    }
+    .card-title { font-size: 9.2pt; font-weight: 900; color: #0f172a; display: flex; align-items: center; gap: 5px; }
+    .accent { width: 3.5px; height: 12px; border-radius: 2px; display: inline-block; }
+    .card-sub { font-size: 7.4pt; font-weight: 700; color: #64748b; }
+    .chart-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px; }
+
+    .two-col { display: grid; grid-template-columns: 54% 1fr; gap: 10px; }
+    .two-col-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .bar-item { margin-bottom: 6.5px; }
+    .bar-item:last-child { margin-bottom: 0; }
+    .bar-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 7.8pt; margin-bottom: 2.5px; }
+    .bar-name { font-weight: 800; color: #1e293b; }
+    .bar-val { font-weight: 700; color: #475569; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bar-track { height: 7px; border-radius: 99px; background: #f1f5f9; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; }
+    .dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; margin-right: 5px; vertical-align: middle; }
+
+    table.data-tbl { width: 100%; border-collapse: collapse; font-size: 7.8pt; table-layout: fixed; }
+    table.data-tbl th { background: #0f172a; color: #fff; font-weight: 800; padding: 4.5px 5px; border: 1px solid #0f172a; text-align: center; }
+    table.data-tbl th.l, table.data-tbl td.l { text-align: left; }
+    table.data-tbl td { padding: 4px 5px; border: 1px solid #cbd5e1; vertical-align: middle; word-break: keep-all; overflow-wrap: anywhere; }
+    table.data-tbl tbody tr:nth-child(even) td { background: #f8fafc; }
+    .c { text-align: center; }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .list-row {
+        display: flex; align-items: flex-start; justify-content: space-between; gap: 6px;
+        padding: 5px 0; border-bottom: 1px dashed #e2e8f0;
+    }
+    .list-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .list-main { min-width: 0; flex: 1; }
+    .list-meta { margin-bottom: 2px; }
+    .rank {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 14px; height: 14px; border-radius: 3px; color: #fff;
+        font-size: 7pt; font-weight: 900; margin-right: 4px; vertical-align: middle;
+    }
+    .rank.indigo { background: #4f46e5; }
+    .rank.rose { background: #e11d48; }
+    .tag {
+        display: inline-block; padding: 1px 5px; border-radius: 3px;
+        background: #f1f5f9; border: 1px solid #cbd5e1; font-size: 6.8pt; font-weight: 800; color: #334155; margin-right: 4px;
+    }
+    .sub { font-size: 7pt; font-weight: 700; color: #64748b; }
+    .list-title { font-size: 7.9pt; font-weight: 800; color: #0f172a; line-height: 1.32; }
+    .pill {
+        padding: 2px 6px; border-radius: 4px; font-size: 7.2pt; font-weight: 900;
+        white-space: nowrap; flex-shrink: 0; border: 1px solid transparent;
+    }
+    .pill-rose { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
+    .pill-amber { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .pill-indigo { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+    .more-note { margin-top: 4px; font-size: 7.2pt; font-weight: 700; color: #64748b; text-align: right; }
+    .empty-txt { padding: 12px 0; text-align: center; font-size: 8pt; font-weight: 700; color: #94a3b8; }
+    .empty-txt.ok { color: #047857; }
+
+    .des-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .des-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 7px; background: #f8fafc; }
+    .des-top { display: flex; justify-content: space-between; font-size: 7.6pt; font-weight: 900; color: #0f172a; }
+    .des-cnt { color: #64748b; font-weight: 800; }
+    .des-mh { margin-top: 3px; font-size: 10.5pt; font-weight: 900; color: #3730a3; }
+    .des-mh span { font-size: 7pt; font-weight: 700; color: #64748b; }
+    .des-avg { margin-top: 1px; font-size: 6.8pt; font-weight: 600; color: #64748b; }
+
+    .memo-box {
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        padding: 8px 11px;
+        background: #ffffff;
+    }
+    .memo-lines { margin-top: 6px; }
+    .memo-line { height: 22px; border-bottom: 1px dashed #cbd5e1; }
+    .memo-line:last-child { border-bottom: none; }
+
+    .page-footer {
+        margin-top: 8px;
+        padding-top: 5px;
+        border-top: 1px solid #cbd5e1;
+        display: flex;
+        justify-content: space-between;
+        font-size: 7.2pt;
+        font-weight: 700;
+        color: #64748b;
+    }
+</style>
+</head>
+<body>
+    <!-- 1페이지: 총괄 요약 및 추이 분석 -->
+    <div class="doc-header">
+        <div>
+            <div class="eyebrow">ONE PLANT · 작업지시서 통합 통계 상세 보고서</div>
+            <h1 class="doc-title">작업지시서 통합 통계 보고서</h1>
+            <div class="doc-meta">
+                대상 부서: <b>${escapeHtml(snap.scopeLabel)}</b> &nbsp;|&nbsp;
+                조회 기간: <b>${escapeHtml(snap.periodLabel)}</b>
+            </div>
+        </div>
+        <div class="doc-stamp">
+            <div>출력일시</div>
+            <div><b>${printedAt}</b></div>
+        </div>
+    </div>
+
+    <div class="kpi-grid">
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>총 작업 건수</span><span>${escapeHtml(snap.countDeltaText)}</span></div>
+            <div class="kpi-main"><span class="kpi-num">${snap.totalCount.toLocaleString()}</span><span class="kpi-unit">건</span></div>
+            <div class="kpi-sub">${escapeHtml(snap.countSubText)}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>총 투입 공량 (M/H)</span><span>${escapeHtml(snap.mhDeltaText)}</span></div>
+            <div class="kpi-main"><span class="kpi-num indigo">${snap.totalMh.toLocaleString()}</span><span class="kpi-unit">M/H</span></div>
+            <div class="kpi-sub">건당 평균 ${snap.avgMh} M/H</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>완료율 · 미완료</span><span style="color:#b45309;">미완료 ${snap.pendingTasks.length}건</span></div>
+            <div class="kpi-main"><span class="kpi-num green">${snap.rate}%</span><span class="kpi-unit">(${snap.completedCount.toLocaleString()}건)</span></div>
+            <div class="mini-bar"><div style="width:${snap.rate}%;"></div></div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-lbl"><span>반복 설비 · 고장성</span><span style="color:#be123c;">고장성 ${snap.faultPct}%</span></div>
+            <div class="kpi-main"><span class="kpi-num rose">${snap.repeatGroups.length.toLocaleString()}</span><span class="kpi-unit">그룹</span></div>
+            <div class="kpi-sub">누적 반복 ${snap.repeatTotalOccur}건 · 고장 ${snap.faultCount}건</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-hd">
+            <span class="card-title"><i class="accent" style="background:#2563eb;"></i>월별 작업 건수 · 투입 공량(M/H) 추이</span>
+            <span class="card-sub">${escapeHtml(snap.peakBadgeText || '막대: 건수 / 선: M/H')}</span>
+        </div>
+        <div class="chart-box">${chartSvg}</div>
+    </div>
+
+    <div class="two-col">
+        <div class="card" style="margin-bottom:0;">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#4f46e5;"></i>설비 유형별 작업 분석</span>
+                <span class="card-sub">${snap.categorySortMode === 'mh' ? '공량(M/H)순' : '건수순'}</span>
+            </div>
+            ${catHtml}
+        </div>
+        <div>
+            <div class="card">
+                <div class="card-hd">
+                    <span class="card-title"><i class="accent" style="background:#0284c7;"></i>호기별 작업 집중도</span>
+                </div>
+                ${unitHtml}
+            </div>
+            <div class="card" style="margin-bottom:0;">
+                <div class="card-hd">
+                    <span class="card-title"><i class="accent" style="background:#059669;"></i>부서별 실적 비교</span>
+                </div>
+                <table class="data-tbl">
+                    <thead><tr><th class="l">부서명</th><th>건수</th><th>공량(MH)</th><th>평균</th><th>완료율</th></tr></thead>
+                    <tbody>${deptTableRows}</tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="page-footer">
+        <span>ONE PLANT 통합 설비관리시스템 · 작업지시서 통합 통계 보고서</span>
+        <span>Page 1 / 2</span>
+    </div>
+
+    <!-- 2페이지: 집중 관리 대상 및 담당자 현황 -->
+    <div class="page-break"></div>
+    <div class="doc-header sub-page">
+        <div>
+            <div class="eyebrow">ONE PLANT · 집중 관리 대상 및 담당자 실적</div>
+            <h2 class="doc-title sm">작업지시서 통합 통계 — 집중 관리 상세</h2>
+        </div>
+        <div class="doc-meta">대상: <b>${escapeHtml(snap.scopeLabel)}</b> · 기간: <b>${escapeHtml(snap.periodLabel)}</b></div>
+    </div>
+
+    <div class="card">
+        <div class="card-hd">
+            <span class="card-title"><i class="accent" style="background:#d97706;"></i>미완료 작업 현황 (마감 임박순)</span>
+            <span class="pill pill-amber">총 ${snap.pendingTasks.length}건</span>
+        </div>
+        ${pendSectionBody}
+    </div>
+
+    <div class="two-col-eq" style="margin-bottom:10px;">
+        <div class="card" style="margin-bottom:0;">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#4f46e5;"></i>고공량 대형 작업 TOP 5</span>
+                <span class="card-sub">M/H 기준</span>
+            </div>
+            ${topMhHtml}
+        </div>
+        <div class="card" style="margin-bottom:0;">
+            <div class="card-hd">
+                <span class="card-title"><i class="accent" style="background:#e11d48;"></i>만성 반복 설비 TOP 5</span>
+                <span class="card-sub">반복 횟수순</span>
+            </div>
+            ${repHtml}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-hd">
+            <span class="card-title"><i class="accent" style="background:#334155;"></i>설계자별 작업 · 공량 현황 (TOP 6)</span>
+            <span class="card-sub">투입 공량(M/H) 기준</span>
+        </div>
+        <div class="des-grid">${designerCards}</div>
+    </div>
+
+    <div class="memo-box">
+        <div class="card-hd" style="margin-bottom:2px;">
+            <span class="card-title"><i class="accent" style="background:#0f172a;"></i>검토 의견 및 특이사항</span>
+            <span class="card-sub">회의 · 결재 시 수기 기록란</span>
+        </div>
+        <div class="memo-lines">
+            <div class="memo-line"></div>
+            <div class="memo-line"></div>
+            <div class="memo-line"></div>
+        </div>
+    </div>
+
+    <div class="page-footer">
+        <span>ONE PLANT 통합 설비관리시스템 · ${printedAt} 출력</span>
+        <span>Page 2 / 2</span>
+    </div>
+</body>
+</html>`;
+        }
+
+        function executeStatsPrint() {
+            if (!lastStatsSnapshot) {
+                showToast('인쇄할 통계 데이터가 없습니다.');
+                return;
+            }
+            const now = new Date();
+            const pad2 = (n) => String(n).padStart(2, '0');
+            const printedAt = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+            const docHtml = selectedPrintOrientation === 'portrait'
+                ? buildPortraitStatsReportHtml(lastStatsSnapshot, printedAt)
+                : buildLandscapeStatsReportHtml(lastStatsSnapshot, printedAt);
+
+            closeStatsPrintModal();
+
+            const oldFrame = document.getElementById('wo-stats-print-frame');
+            if (oldFrame) oldFrame.remove();
+
+            const iframe = document.createElement('iframe');
+            iframe.id = 'wo-stats-print-frame';
+            iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+            document.body.appendChild(iframe);
+
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(docHtml);
+            doc.close();
+
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                } catch (err) {
+                    console.error('Stats print failed:', err);
+                    showToast('인쇄 창을 열지 못했습니다. 브라우저 인쇄 설정을 확인해 주세요.');
+                }
+                setTimeout(() => {
+                    if (iframe && iframe.parentNode) iframe.remove();
+                }, 60000);
+            }, 240);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeStatsPrintModal();
+                closeDrilldownModal();
+            }
+        });
 
         let toastTimer = null;
         function showToast(msg, durationMs) {

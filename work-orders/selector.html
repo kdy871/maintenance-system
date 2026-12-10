@@ -57,6 +57,11 @@
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="printWorkOrdersReport()" id="print-report-btn" title="현재 작업지시서 목록 A4 보고서 인쇄"
+                    class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors active:scale-95">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">보고서 인쇄</span>
+                </button>
                 <button type="button" onclick="loadCurrentPart(true)" id="refresh-btn" title="시트 최신 항목 불러오기"
                     class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors active:scale-95">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refresh-icon"></i>
@@ -276,6 +281,7 @@
         let activeMonth = 'ALL';
         let statusFilter = 'all'; // 기본: 전체 보기
         let tasksByPart = {}; // { [partId]: Task[] }
+        let lastRenderedTasks = []; // 현재 화면 필터가 적용된 목록 (보고서 인쇄용)
 
         function escapeHtml(str) {
             return String(str ?? '')
@@ -483,6 +489,7 @@
                         .some((v) => String(v ?? '').toLowerCase().includes(query))
                 );
             }
+            lastRenderedTasks = filtered;
 
             const filterLabelMap = {
                 pending: '미완료 리스트',
@@ -637,6 +644,310 @@
                 }
                 refreshIcon.classList.remove('animate-spin');
             }
+        }
+
+        function printWorkOrdersReport() {
+            const part = getActivePart();
+            const list = Array.isArray(lastRenderedTasks) ? lastRenderedTasks : [];
+            if (list.length === 0) {
+                showToast('인쇄할 작업지시서 항목이 없습니다.');
+                return;
+            }
+
+            const filterLabelMap = {
+                all: '전체 보기',
+                pending: '미완료만',
+                urgent: '긴급 마감',
+                completed: '완료만'
+            };
+            const monthLabel = activeMonth === 'ALL' ? '연간 전체' : activeMonth;
+            const filterLabel = filterLabelMap[statusFilter] || '전체 보기';
+            const queryRaw = (document.getElementById('search-input')?.value || '').trim();
+
+            const totalCnt = list.length;
+            const compCnt = list.filter(isCompletedTask).length;
+            const pendCnt = list.filter(isPendingTask).length;
+            const urgCnt = list.filter((t) => isPendingTask(t) && t.isUrgent).length;
+            const rate = totalCnt > 0 ? Math.round((compCnt / totalCnt) * 100) : 0;
+            const totalMh = Number(list.reduce((s, t) => s + (parseFloat(t.manHour) || 0), 0).toFixed(1));
+
+            const now = new Date();
+            const pad2 = (n) => String(n).padStart(2, '0');
+            const printedAt = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+            const rowsHtml = list.map((t, idx) => {
+                const isComp = isCompletedTask(t);
+                const isPend = isPendingTask(t);
+                const isUrg = isPend && Boolean(t.isUrgent);
+                const mhVal = parseFloat(t.manHour) || 0;
+                const dDayTxt = isUrg
+                    ? (Number(t.daysLeft) < 0 ? `D+${Math.abs(t.daysLeft)}` : (Number(t.daysLeft) === 0 ? 'D-Day' : `D-${t.daysLeft}`))
+                    : '';
+                const statusCls = isComp ? 'st-done' : (isUrg ? 'st-urgent' : 'st-pend');
+                const rowCls = isUrg ? 'row-urgent' : (idx % 2 === 1 ? 'row-alt' : '');
+                return `
+                    <tr class="${rowCls}">
+                        <td class="c num">${idx + 1}</td>
+                        <td class="c">${escapeHtml(t.sheet || '-')}</td>
+                        <td class="c mono">${escapeHtml(t.orderNo || '-')}</td>
+                        <td class="title-cell">${escapeHtml(t.title || '-')}</td>
+                        <td class="c"><span class="st-pill ${statusCls}">${escapeHtml(t.status || '미지정')}</span></td>
+                        <td class="c">${escapeHtml(t.designer || '미지정')}</td>
+                        <td class="c">
+                            <div>${escapeHtml(t.deadline || '기한없음')}</div>
+                            ${dDayTxt ? `<div class="dday">${escapeHtml(dDayTxt)}</div>` : ''}
+                        </td>
+                        <td class="r num">${mhVal > 0 ? mhVal.toFixed(1) : '-'}</td>
+                    </tr>`;
+            }).join('');
+
+            const docHtml = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>${escapeHtml(part.fullName)} 작업지시서 현황 보고서</title>
+<style>
+    @page { size: A4 portrait; margin: 11mm 10mm 12mm 10mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Pretendard', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: #0f172a;
+        font-size: 9pt;
+        line-height: 1.38;
+        background: #ffffff;
+    }
+    .doc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 12px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #0f172a;
+        margin-bottom: 9px;
+    }
+    .doc-eyebrow {
+        font-size: 7.5pt;
+        font-weight: 800;
+        color: #2563eb;
+        letter-spacing: 0.04em;
+        margin-bottom: 2px;
+    }
+    .doc-title {
+        margin: 0;
+        font-size: 15.5pt;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        color: #0f172a;
+    }
+    .doc-meta {
+        margin-top: 4px;
+        font-size: 8pt;
+        font-weight: 600;
+        color: #475569;
+    }
+    .doc-meta b { color: #0f172a; }
+    .doc-stamp {
+        flex-shrink: 0;
+        text-align: right;
+        font-size: 7.5pt;
+        font-weight: 700;
+        color: #475569;
+        line-height: 1.4;
+    }
+    .doc-stamp b { color: #0f172a; }
+    .kpi-strip {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 7px;
+        margin-bottom: 10px;
+    }
+    .kpi-box {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 6px 9px;
+        background: #f8fafc;
+    }
+    .kpi-label {
+        font-size: 7.5pt;
+        font-weight: 800;
+        color: #64748b;
+    }
+    .kpi-val {
+        margin-top: 2px;
+        font-size: 12.5pt;
+        font-weight: 900;
+        color: #0f172a;
+    }
+    .kpi-sub {
+        font-size: 7.5pt;
+        font-weight: 700;
+        color: #475569;
+        margin-left: 4px;
+    }
+    .kpi-val.green { color: #047857; }
+    .kpi-val.amber { color: #b45309; }
+    .kpi-val.indigo { color: #3730a3; }
+    table.report-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        font-size: 8.2pt;
+    }
+    table.report-table thead {
+        display: table-header-group;
+    }
+    table.report-table th {
+        background: #0f172a;
+        color: #ffffff;
+        font-weight: 800;
+        padding: 5.5px 4px;
+        border: 1px solid #0f172a;
+        text-align: center;
+        font-size: 8pt;
+    }
+    table.report-table td {
+        border: 1px solid #cbd5e1;
+        padding: 4.8px 5px;
+        vertical-align: middle;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+    }
+    table.report-table tbody tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+    tr.row-alt td { background: #f8fafc; }
+    tr.row-urgent td { background: #fff1f2; }
+    .c { text-align: center; }
+    .r { text-align: right; }
+    .num { font-variant-numeric: tabular-nums; font-weight: 700; }
+    .mono { font-variant-numeric: tabular-nums; font-size: 7.8pt; color: #334155; }
+    .title-cell { font-weight: 700; color: #0f172a; line-height: 1.35; }
+    .st-pill {
+        display: inline-block;
+        padding: 1.5px 5px;
+        border-radius: 4px;
+        font-size: 7.4pt;
+        font-weight: 800;
+        border: 1px solid transparent;
+        white-space: nowrap;
+    }
+    .st-done { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .st-pend { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .st-urgent { background: #ffe4e6; color: #be123c; border-color: #fda4af; }
+    .dday {
+        margin-top: 1px;
+        font-size: 7pt;
+        font-weight: 900;
+        color: #be123c;
+    }
+    .doc-footer {
+        margin-top: 10px;
+        padding-top: 6px;
+        border-top: 1px solid #cbd5e1;
+        display: flex;
+        justify-content: space-between;
+        font-size: 7.5pt;
+        font-weight: 700;
+        color: #64748b;
+    }
+</style>
+</head>
+<body>
+    <div class="doc-header">
+        <div>
+            <div class="doc-eyebrow">ONE PLANT · 설비 작업지시서 현황 보고서</div>
+            <h1 class="doc-title">${escapeHtml(part.fullName)} 작업지시서 목록</h1>
+            <div class="doc-meta">
+                조회 기간: <b>${escapeHtml(monthLabel)}</b> &nbsp;|&nbsp;
+                필터: <b>${escapeHtml(filterLabel)}</b>${queryRaw ? ` &nbsp;|&nbsp; 검색어: <b>${escapeHtml(queryRaw)}</b>` : ''}
+            </div>
+        </div>
+        <div class="doc-stamp">
+            <div>출력일시</div>
+            <div><b>${printedAt}</b></div>
+        </div>
+    </div>
+
+    <div class="kpi-strip">
+        <div class="kpi-box">
+            <div class="kpi-label">보고 대상 건수</div>
+            <div class="kpi-val">${totalCnt.toLocaleString()}<span class="kpi-sub">건</span></div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-label">완료 / 완료율</div>
+            <div class="kpi-val green">${compCnt.toLocaleString()}건<span class="kpi-sub">(${rate}%)</span></div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-label">미완료 / 긴급마감</div>
+            <div class="kpi-val amber">${pendCnt.toLocaleString()}건<span class="kpi-sub">(긴급 ${urgCnt}건)</span></div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-label">누적 투입 공량</div>
+            <div class="kpi-val indigo">${totalMh.toLocaleString()}<span class="kpi-sub">M/H</span></div>
+        </div>
+    </div>
+
+    <table class="report-table">
+        <colgroup>
+            <col style="width:5%">
+            <col style="width:6.5%">
+            <col style="width:11.5%">
+            <col style="width:39%">
+            <col style="width:9.5%">
+            <col style="width:8.5%">
+            <col style="width:12%">
+            <col style="width:8%">
+        </colgroup>
+        <thead>
+            <tr>
+                <th>No.</th>
+                <th>월</th>
+                <th>오더번호</th>
+                <th>작업명 (설비 및 정비내용)</th>
+                <th>상태</th>
+                <th>설계자</th>
+                <th>준공예정일</th>
+                <th>공량(M/H)</th>
+            </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+    </table>
+
+    <div class="doc-footer">
+        <span>ONE PLANT 통합 설비관리시스템 · ${escapeHtml(part.fullName)}</span>
+        <span>총 ${totalCnt.toLocaleString()}건 · 완료 ${compCnt.toLocaleString()}건 (${rate}%) · 누적 ${totalMh.toLocaleString()} M/H</span>
+    </div>
+</body>
+</html>`;
+
+            const oldFrame = document.getElementById('wo-list-print-frame');
+            if (oldFrame) oldFrame.remove();
+
+            const iframe = document.createElement('iframe');
+            iframe.id = 'wo-list-print-frame';
+            iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+            document.body.appendChild(iframe);
+
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(docHtml);
+            doc.close();
+
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                } catch (err) {
+                    console.error('Work order print failed:', err);
+                    showToast('인쇄 창을 열지 못했습니다. 브라우저 팝업/인쇄 설정을 확인해 주세요.');
+                }
+                setTimeout(() => {
+                    if (iframe && iframe.parentNode) iframe.remove();
+                }, 60000);
+            }, 220);
         }
 
         let toastTimer = null;
