@@ -4,634 +4,1223 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0369a1">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="ONE PLANT">
-    <meta name="theme-color" content="#f8fafc">
     <link rel="manifest" href="../manifest.json">
     <link rel="apple-touch-icon" href="../icons/icon-180.png">
     <link rel="stylesheet" href="../shared/pwa.css">
-    <title>통합 작업지시서 통계 현황</title>
+    <title>ONE PLANT - 작업지시서 통합 통계</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
+        html {
+            scrollbar-gutter: stable;
+        }
         body {
-            font-family: 'Inter', sans-serif;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
             -webkit-tap-highlight-color: transparent;
         }
-
-        .glass {
-            background: rgba(255, 255, 255, 0.7);
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-        }
-
-        @media (max-width: 768px) {
-            .chart-tab-active {
-                border-bottom: 3px solid #3b82f6;
-                color: #1e40af;
-            }
-        }
-
-        .details-panel {
-            max-height: 0;
-            overflow: hidden;
-            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-            opacity: 0;
-        }
-
-        .details-panel.open {
-            max-height: 500px;
-            opacity: 1;
-            margin-bottom: 2rem;
-            margin-top: -1rem;
-        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
 </head>
 
-<body class="bg-slate-50 text-slate-900 min-h-screen pb-12">
-    <div id="app" class="p-4 md:p-8 max-w-7xl mx-auto">
-        <!-- Header -->
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 md:mb-8">
-            <div class="flex items-center gap-3 md:gap-4">
-                <a href="selector.html"
-                    class="p-2 md:p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all shadow-sm">
-                    <i data-lucide="arrow-left" class="w-5 h-5 md:w-6 md:h-6 text-slate-600"></i>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 고정 헤더 (예방점검과 동일 max-w-7xl · 오션 블루 그라데이션) -->
+    <header class="bg-gradient-to-r from-sky-600 via-blue-700 to-indigo-800 text-white border-b border-blue-800/70 sticky top-0 z-40 shadow-sm">
+        <div class="max-w-7xl w-full mx-auto px-3 md:px-6 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="./selector.html"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
+                    title="작업지시서로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
                 </a>
-                <div>
-                    <h1 class="text-2xl md:text-3xl font-black tracking-tight text-slate-900">통합 통계 <span
-                            class="text-blue-600">현황</span></h1>
-                    <p class="text-slate-500 font-bold text-[10px] md:text-sm tracking-wide uppercase mt-0.5 md:mt-1">
-                        Plant Integrated Work System</p>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black text-white tracking-tight truncate">작업지시서 통합 통계</h1>
+                        <span id="header-scope-badge"
+                            class="px-2 py-0.5 rounded-full bg-white/20 border border-white/30 text-white text-[10px] font-black shrink-0">참여부서</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs text-sky-100/85 font-semibold truncate">월별 실적 추이 · 호기/설비별 집중도 · 반복/대형 정비 분석</p>
                 </div>
             </div>
-            <div class="flex items-center">
-                <button onclick="fetchAllData()"
-                    class="w-full md:w-auto flex items-center justify-center gap-2 bg-blue-600 text-white px-4 md:px-5 py-2.5 rounded-2xl font-bold hover:bg-blue-700 transition-all shadow-lg shadow-blue-100 text-sm md:text-base">
-                    <i data-lucide="refresh-cw" class="w-4 h-4"></i> 데이터 새로고침
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <span id="sync-badge" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-extrabold text-sky-100">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
+                    <span id="sync-badge-text">최신</span>
+                </span>
+                <button type="button" onclick="fetchAllData(true)" title="구글 시트 최신 데이터 새로고침"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold transition-colors active:scale-95">
+                    <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">새로고침</span>
                 </button>
             </div>
         </div>
+    </header>
 
-        <!-- Detailed Stats Panel (Hidden by default, dynamic content) -->
-        <div id="stats-detail-panel" class="details-panel">
-            <div id="detail-panel-bg"
-                class="bg-slate-900/5 border border-slate-200/50 rounded-[2rem] p-4 md:p-6 transition-colors duration-500">
-                <div class="flex items-center justify-between mb-4 px-2">
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-24 lg:pb-12 space-y-3 flex-1">
+
+        <!-- 1. 상단 필터 컨트롤 (부서 선택 + 기간 선택) -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-2.5 md:p-3 shadow-sm space-y-2">
+            <!-- 1줄: 부서 세그먼트 + 미참여 부서 포함 토글 -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0 max-w-full">
+                    <span class="w-1 h-4 rounded-full bg-blue-600 shrink-0"></span>
+                    <div id="dept-filter-bar"
+                        class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/90 overflow-x-auto no-scrollbar max-w-full text-xs font-bold">
+                        <!-- Dynamic Dept Tabs -->
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 ml-auto">
+                    <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600 cursor-pointer select-none">
+                        <input type="checkbox" id="include-inactive-chk" onchange="toggleIncludeInactive()" class="w-3.5 h-3.5 rounded accent-blue-600">
+                        <span>미참여 부서 포함</span>
+                    </label>
+                    <span id="last-update-label" class="hidden md:inline text-[10px] font-semibold text-slate-400"></span>
+                </div>
+            </div>
+
+            <!-- 2줄: 기간(연간 전체 / 1월~12월) 선택 -->
+            <div class="flex items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar">
+                <span class="text-[11px] font-extrabold text-slate-500 flex items-center gap-1 shrink-0 mr-0.5">
+                    <i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-600"></i>
+                    <span>기간</span>
+                </span>
+                <div id="month-filter-bar" class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/90 text-[11px] font-bold shrink-0">
+                    <!-- Dynamic Month Buttons -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 초기 로딩 상태 (캐시가 전혀 없을 때만 표시) -->
+        <div id="empty-loading-box" class="hidden bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-sm">
+            <div class="w-9 h-9 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-sm font-extrabold text-slate-700">작업지시서 데이터를 불러오는 중...</p>
+            <p class="text-xs font-semibold text-slate-400 mt-1">터빈전기과 · 보일러전기과 시트를 분석하고 있습니다.</p>
+        </div>
+
+        <!-- 대시보드 본문 -->
+        <div id="dashboard-body" class="space-y-3">
+
+            <!-- 2. 핵심 KPI 4카드 -->
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <!-- 총 작업 건수 -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">총 작업 건수</span>
+                        <span class="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i>
+                        </span>
+                    </div>
+                    <div class="mt-1.5 flex items-baseline gap-1.5">
+                        <span id="kpi-total-count" class="text-2xl md:text-3xl font-black text-slate-900">0</span>
+                        <span class="text-xs font-bold text-slate-400">건</span>
+                        <span id="kpi-count-delta" class="text-[11px] font-black ml-auto"></span>
+                    </div>
+                    <p id="kpi-count-sub" class="mt-1 text-[10.5px] font-semibold text-slate-400 truncate">-</p>
+                </div>
+
+                <!-- 총 투입 공량 & 건당 평균 -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">투입 공량 (M/H)</span>
+                        <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="gauge" class="w-3.5 h-3.5"></i>
+                        </span>
+                    </div>
+                    <div class="mt-1.5 flex items-baseline gap-1.5">
+                        <span id="kpi-total-mh" class="text-2xl md:text-3xl font-black text-slate-900">0</span>
+                        <span class="text-xs font-bold text-slate-400">M/H</span>
+                        <span id="kpi-mh-delta" class="text-[11px] font-black ml-auto"></span>
+                    </div>
+                    <p id="kpi-mh-sub" class="mt-1 text-[10.5px] font-semibold text-indigo-600 truncate">건당 평균 0 M/H</p>
+                </div>
+
+                <!-- 완료율 & 미완료 건수 -->
+                <button type="button" onclick="scrollToPendingSection()"
+                    class="text-left bg-white hover:bg-emerald-50/30 rounded-2xl border border-slate-200 hover:border-emerald-300 p-3 md:p-4 shadow-sm transition-colors">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">완료율 · 미완료</span>
+                        <span class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                        </span>
+                    </div>
+                    <div class="mt-1.5 flex items-baseline gap-1.5">
+                        <span id="kpi-rate" class="text-2xl md:text-3xl font-black text-emerald-600">0%</span>
+                        <span id="kpi-pending-pill" class="ml-auto px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-black">미완료 0건</span>
+                    </div>
+                    <div class="mt-1.5 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div id="kpi-rate-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width:0%"></div>
+                    </div>
+                </button>
+
+                <!-- 반복 발생 설비 & 고장 비율 -->
+                <button type="button" onclick="scrollToRepeatSection()"
+                    class="text-left bg-white hover:bg-rose-50/30 rounded-2xl border border-slate-200 hover:border-rose-300 p-3 md:p-4 shadow-sm transition-colors">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">반복 발생 · 고장성</span>
+                        <span class="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+                        </span>
+                    </div>
+                    <div class="mt-1.5 flex items-baseline gap-1.5">
+                        <span id="kpi-repeat-groups" class="text-2xl md:text-3xl font-black text-rose-600">0</span>
+                        <span class="text-xs font-bold text-slate-400">그룹</span>
+                        <span id="kpi-fault-ratio" class="ml-auto text-[10.5px] font-extrabold text-rose-600">고장 0%</span>
+                    </div>
+                    <p id="kpi-repeat-sub" class="mt-1 text-[10.5px] font-semibold text-slate-400 truncate">동일 설비 2회 이상 작업</p>
+                </button>
+            </section>
+
+            <!-- 3. 월별 작업 건수 & 투입 공량 추이 (1~12월 순수 SVG 콤보 차트) -->
+            <section class="bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-1.5 h-4 rounded-full bg-blue-600 shrink-0"></span>
+                        <h2 class="text-xs md:text-sm font-black text-slate-900">월별 작업 건수 · 투입 공량(M/H) 추이</h2>
+                        <span id="monthly-peak-badge" class="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-extrabold"></span>
+                    </div>
+                    <div class="flex items-center gap-3 text-[10.5px] font-bold text-slate-500 shrink-0">
+                        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block"></span>작업 건수</span>
+                        <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-indigo-600 inline-block"></span>공량(M/H)</span>
+                        <span class="hidden md:inline text-slate-400">· 월 막대 클릭 시 해당 월 필터</span>
+                    </div>
+                </div>
+                <div id="monthly-svg-wrap" class="w-full overflow-x-auto rounded-xl bg-slate-50/70 border border-slate-200/70 p-2"></div>
+            </section>
+
+            <!-- 4. 핵심 2단 분석: 좌측 설비 유형별 순위 | 우측 호기별 집중도 & 부서/담당자 -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                <!-- 좌측: 설비 유형별 작업·공량 분석 -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="w-1.5 h-4 rounded-full bg-indigo-600 shrink-0"></span>
+                            <h2 class="text-xs md:text-sm font-black text-slate-900">설비 유형별 작업 분석</h2>
+                            <span class="text-[10px] font-semibold text-slate-400 hidden sm:inline">항목 클릭 시 상세 목록</span>
+                        </div>
+                        <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10.5px] font-bold">
+                            <button type="button" id="cat-mode-count" onclick="setCategorySortMode('count')"
+                                class="px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">건수순</button>
+                            <button type="button" id="cat-mode-mh" onclick="setCategorySortMode('mh')"
+                                class="px-2 py-1 rounded-md text-slate-600 hover:text-slate-900">공량(M/H)순</button>
+                        </div>
+                    </div>
+                    <div id="category-bars-wrap" class="space-y-2"></div>
+                </div>
+
+                <!-- 우측: 호기별 집중도 + 부서별 비교 -->
+                <div class="lg:col-span-5 space-y-3">
+                    <!-- 호기별 집중도 -->
+                    <div class="bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-1.5 h-4 rounded-full bg-sky-600 shrink-0"></span>
+                                <h2 class="text-xs md:text-sm font-black text-slate-900">호기별 작업 집중도</h2>
+                            </div>
+                            <span class="text-[10px] font-semibold text-slate-400">클릭 시 작업 확인</span>
+                        </div>
+                        <div id="unit-breakdown-wrap" class="space-y-2"></div>
+                    </div>
+
+                    <!-- 부서별 비교 요약 -->
+                    <div class="bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-1.5 h-4 rounded-full bg-emerald-600 shrink-0"></span>
+                                <h2 class="text-xs md:text-sm font-black text-slate-900">부서별 실적 요약</h2>
+                            </div>
+                            <span class="text-[10px] font-semibold text-slate-400">중복 분석 바로가기</span>
+                        </div>
+                        <div id="dept-summary-wrap" class="space-y-2"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. 실무 바로 확인 3종 섹션: 미완료 목록 | 대형 작업 TOP 5 | 만성 반복 설비 TOP 5 -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                <!-- 현재 미완료 / 마감 관리 -->
+                <div id="pending-section" class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm flex flex-col">
+                    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div class="flex items-center gap-1.5">
+                            <i data-lucide="clock" class="w-4 h-4 text-amber-600"></i>
+                            <h2 class="text-xs md:text-sm font-black text-slate-900">미완료 작업 현황</h2>
+                        </div>
+                        <span id="pending-list-badge" class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-black">0건</span>
+                    </div>
+                    <div id="pending-list-wrap" class="mt-2.5 space-y-1.5 flex-1"></div>
+                </div>
+
+                <!-- 고공량 대형 작업 TOP 5 -->
+                <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm flex flex-col">
+                    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div class="flex items-center gap-1.5">
+                            <i data-lucide="flame" class="w-4 h-4 text-indigo-600"></i>
+                            <h2 class="text-xs md:text-sm font-black text-slate-900">고공량 대형 작업 TOP 5</h2>
+                        </div>
+                        <span class="text-[10px] font-bold text-slate-400">M/H 기준</span>
+                    </div>
+                    <div id="top-mh-wrap" class="mt-2.5 space-y-1.5 flex-1"></div>
+                </div>
+
+                <!-- 만성 반복 발생 설비 TOP 5 -->
+                <div id="repeat-section" class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm flex flex-col">
+                    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <div class="flex items-center gap-1.5">
+                            <i data-lucide="repeat" class="w-4 h-4 text-rose-600"></i>
+                            <h2 class="text-xs md:text-sm font-black text-slate-900">만성 반복 설비 TOP 5</h2>
+                        </div>
+                        <a id="full-history-link" href="./history_analysis.html?dept=%EB%B3%B4%EC%9D%BC%EB%9F%AC%EC%A0%84%EA%B8%B0%EA%B3%BC"
+                            class="text-[10.5px] font-extrabold text-indigo-600 hover:underline">전체 분석 →</a>
+                    </div>
+                    <div id="repeat-list-wrap" class="mt-2.5 space-y-1.5 flex-1"></div>
+                </div>
+            </section>
+
+            <!-- 6. 담당자(설계자)별 실적 TOP 6 (컴팩트 가로 카드) -->
+            <section class="bg-white rounded-2xl border border-slate-200 p-3.5 md:p-4 shadow-sm space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
-                        <div id="detail-indicator" class="w-1.5 h-4 bg-blue-600 rounded-full"></div>
-                        <h4 id="detail-title" class="text-sm font-black text-slate-700 uppercase tracking-wider">세부
-                            현황</h4>
+                        <span class="w-1.5 h-4 rounded-full bg-slate-700 shrink-0"></span>
+                        <h2 class="text-xs md:text-sm font-black text-slate-900">설계자별 작업 · 공량 현황 (TOP 6)</h2>
                     </div>
-                    <button onclick="closeDetail()" class="p-1 hover:bg-slate-200 rounded-full transition-colors">
-                        <i data-lucide="x" class="w-4 h-4 text-slate-400"></i>
-                    </button>
+                    <span class="text-[10px] font-semibold text-slate-400">클릭 시 담당 오더 목록</span>
                 </div>
-                <div id="stats-detail-grid" class="grid grid-cols-2 md:grid-cols-5 gap-3">
-                    <!-- Dynamic rendering -->
-                </div>
-            </div>
+                <div id="designer-grid-wrap" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2"></div>
+            </section>
+
         </div>
+    </main>
 
-        <!-- summary Cards -->
-        <div id="summary-cards" class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6 md:mb-8">
-            <!-- MH Card -->
-            <div onclick="toggleDetail('mh')" id="card-mh"
-                class="bg-white p-4 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm cursor-pointer hover:border-blue-200 hover:shadow-md transition-all group relative overflow-hidden">
-                <div
-                    class="absolute top-0 right-0 w-24 h-24 bg-blue-50/50 rounded-full -mr-12 -mt-12 group-hover:scale-110 transition-transform">
+    <!-- 드릴다운 상세 목록 모달 (설비유형 / 호기 / 반복설비 / 설계자 클릭 시) -->
+    <div id="drilldown-modal" onclick="if (event.target === this) closeDrilldownModal()"
+        class="hidden fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="w-full sm:max-w-2xl max-h-[85vh] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div class="min-w-0">
+                    <h3 id="drilldown-title" class="text-sm font-black truncate">상세 작업 목록</h3>
+                    <p id="drilldown-sub" class="text-[11px] text-slate-300 font-semibold truncate mt-0.5">-</p>
                 </div>
-                <div class="relative z-10">
-                    <div class="flex items-center justify-between mb-2">
-                        <p
-                            class="text-[9px] md:text-xs font-black text-slate-400 uppercase tracking-widest group-hover:text-blue-500 transition-colors">
-                            누적 공량</p>
-                        <div
-                            class="p-1.5 bg-blue-50 text-blue-600 rounded-lg group-hover:bg-blue-600 group-hover:text-white transition-all">
-                            <i data-lucide="activity" class="w-3 h-3 md:w-4 md:h-4" id="chevron-mh"></i>
-                        </div>
-                    </div>
-                    <p id="total-mh" class="text-2xl md:text-4xl font-black text-slate-900">0 <span
-                            class="text-xs md:text-lg text-slate-400">M/H</span></p>
-                    <p class="mt-2 text-[8px] md:text-[10px] font-bold text-blue-600">Breakdown per Dept</p>
+                <button type="button" onclick="closeDrilldownModal()"
+                    class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">✕</button>
+            </div>
+            <div class="p-3 border-b border-slate-100 shrink-0">
+                <div class="relative">
+                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="drilldown-search" oninput="renderDrilldownRows()"
+                        placeholder="이 목록 안에서 작업명·설계자·오더번호 검색..."
+                        class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white">
                 </div>
             </div>
-
-            <!-- Completion Card -->
-            <div onclick="toggleDetail('completion')" id="card-completion"
-                class="bg-white p-4 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm cursor-pointer hover:border-emerald-200 hover:shadow-md transition-all group relative overflow-hidden">
-                <div
-                    class="absolute top-0 right-0 w-24 h-24 bg-emerald-50/50 rounded-full -mr-12 -mt-12 group-hover:scale-110 transition-transform">
-                </div>
-                <div class="relative z-10">
-                    <div class="flex items-center justify-between mb-2">
-                        <p
-                            class="text-[9px] md:text-xs font-black text-slate-400 uppercase tracking-widest group-hover:text-emerald-500 transition-colors">
-                            종합 완료율</p>
-                        <div
-                            class="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg group-hover:bg-emerald-600 group-hover:text-white transition-all">
-                            <i data-lucide="check-circle" class="w-3 h-3 md:w-4 md:h-4" id="chevron-completion"></i>
-                        </div>
-                    </div>
-                    <p id="total-completion" class="text-2xl md:text-4xl font-black text-slate-900">0 <span
-                            class="text-xs md:text-lg text-slate-400">%</span></p>
-                    <div id="completion-bar"
-                        class="w-full bg-slate-100 h-1 md:h-1.5 rounded-full mt-2.5 md:mt-3 overflow-hidden">
-                        <div id="completion-fill" class="bg-emerald-500 h-full transition-all duration-1000"
-                            style="width: 0%"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Ongoing Card -->
-            <div onclick="toggleDetail('ongoing')" id="card-ongoing"
-                class="bg-white p-4 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm cursor-pointer hover:border-amber-200 hover:shadow-md transition-all group relative overflow-hidden">
-                <div
-                    class="absolute top-0 right-0 w-24 h-24 bg-amber-50/50 rounded-full -mr-12 -mt-12 group-hover:scale-110 transition-transform">
-                </div>
-                <div class="relative z-10">
-                    <div class="flex items-center justify-between mb-2">
-                        <p
-                            class="text-[9px] md:text-xs font-black text-slate-400 uppercase tracking-widest group-hover:text-amber-500 transition-colors">
-                            진행 중</p>
-                        <div
-                            class="p-1.5 bg-amber-50 text-amber-600 rounded-lg group-hover:bg-amber-600 group-hover:text-white transition-all">
-                            <i data-lucide="clock" class="w-3 h-3 md:w-4 md:h-4" id="chevron-ongoing"></i>
-                        </div>
-                    </div>
-                    <p id="ongoing-tasks" class="text-2xl md:text-4xl font-black text-slate-900">0 <span
-                            class="text-xs md:text-lg text-slate-400">건</span></p>
-                    <p class="text-slate-400 text-[8px] md:text-[10px] font-bold mt-1">Status per Dept</p>
-                </div>
-            </div>
-
-            <!-- Urgent Card -->
-            <div onclick="toggleDetail('urgent')" id="card-urgent"
-                class="bg-white p-4 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm cursor-pointer hover:border-red-200 hover:shadow-md transition-all group relative overflow-hidden">
-                <div
-                    class="absolute top-0 right-0 w-24 h-24 bg-red-50/50 rounded-full -mr-12 -mt-12 group-hover:scale-110 transition-transform">
-                </div>
-                <div class="relative z-10">
-                    <div class="flex items-center justify-between mb-2">
-                        <p
-                            class="text-[9px] md:text-xs font-black text-slate-400 uppercase tracking-widest group-hover:text-red-500 transition-colors">
-                            긴급 건수</p>
-                        <div
-                            class="p-1.5 bg-red-50 text-red-600 rounded-lg group-hover:bg-red-600 group-hover:text-white transition-all">
-                            <i data-lucide="alert-triangle" class="w-3 h-3 md:w-4 md:h-4" id="chevron-urgent"></i>
-                        </div>
-                    </div>
-                    <p id="urgent-tasks" class="text-2xl md:text-4xl font-black text-red-600">0 <span
-                            class="text-xs md:text-lg text-red-300">건</span></p>
-                    <p class="text-red-400 text-[8px] md:text-[10px] font-bold mt-1">Action items</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Charts Section with Mobile Tabs -->
-        <div
-            class="bg-white md:bg-transparent rounded-3xl md:rounded-none border border-slate-100 md:border-0 shadow-sm md:shadow-none mb-6 md:mb-8 md:grid md:grid-cols-2 md:gap-6">
-            <!-- Mobile Tab Navigation -->
-            <div class="flex md:hidden border-b border-slate-100">
-                <button onclick="switchTab('mh')" id="tab-mh"
-                    class="flex-1 py-4 text-xs font-black text-slate-400 chart-tab-active">종합 MH</button>
-                <button onclick="switchTab('ds')" id="tab-ds" class="flex-1 py-4 text-xs font-black text-slate-400">담당자별
-                    TOP5</button>
-            </div>
-
-            <!-- Dept MH Chart Container -->
-            <div id="container-mh"
-                class="p-6 md:p-8 md:bg-white md:rounded-[2rem] md:border md:border-slate-100 md:shadow-sm">
-                <h3 class="hidden md:flex text-lg font-black text-slate-800 mb-6 items-center gap-2">
-                    <i data-lucide="pie-chart" class="text-blue-500"></i> 공량 점유율
-                </h3>
-                <div class="h-[250px] md:h-[300px] flex items-center justify-center">
-                    <canvas id="deptMhChart"></canvas>
-                </div>
-            </div>
-
-            <!-- Designer Chart Container -->
-            <div id="container-ds"
-                class="hidden md:block p-6 md:p-8 md:bg-white md:rounded-[2rem] md:border md:border-slate-100 md:shadow-sm">
-                <h3 class="hidden md:flex text-lg font-black text-slate-800 mb-6 items-center gap-2">
-                    <i data-lucide="bar-chart-3" class="text-indigo-500"></i> 담당자별 투입 공량 (Top 5)
-                </h3>
-                <div class="h-[250px] md:h-[300px]">
-                    <canvas id="designerChart"></canvas>
-                </div>
-            </div>
-        </div>
-
-        <!-- Department Section (Table for Desktop, Cards for Mobile) -->
-        <div class="bg-white rounded-3xl md:rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden mb-8">
-            <div
-                class="p-6 md:p-8 border-b border-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-2">
-                <h3 class="text-base md:text-lg font-black text-slate-800 flex items-center gap-2">
-                    <i data-lucide="list" class="text-purple-500"></i> 상세 가동 현황
-                </h3>
-                <span class="text-[9px] md:text-[10px] font-bold text-slate-400 italic">Data updated: <span
-                        id="last-update">--</span></span>
-            </div>
-
-            <!-- Desktop Table View -->
-            <div class="hidden md:block overflow-x-auto">
-                <table class="w-full text-left">
-                    <thead class="bg-slate-50/50">
-                        <tr>
-                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase">부서명</th>
-                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase">전체 건수</th>
-                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase">완료 건수</th>
-                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase">누적 공량 (M/H)</th>
-                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase">가동률</th>
-                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase text-center">상세 이력</th>
-                        </tr>
-                    </thead>
-                    <tbody id="dept-table-body" class="divide-y divide-slate-50">
-                        <!-- Dynamic rendering -->
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Mobile Card View -->
-            <div id="dept-cards-container" class="md:hidden grid grid-cols-1 divide-y divide-slate-100">
-                <!-- Dynamic cards -->
-            </div>
+            <div id="drilldown-list" class="p-3 overflow-y-auto divide-y divide-slate-100 flex-1"></div>
         </div>
     </div>
 
-    <!-- Loading Overlay -->
-    <div id="loading-overlay"
-        class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center text-white transition-opacity duration-300">
-        <div class="relative w-16 h-16 md:w-24 md:h-24 mb-6">
-            <div class="absolute inset-0 border-4 border-blue-500/20 rounded-full"></div>
-            <div class="absolute inset-0 border-4 border-t-blue-500 rounded-full animate-spin"></div>
-        </div>
-        <p class="text-base md:text-xl font-black tracking-widest uppercase">Syncing Data...</p>
-        <p id="loading-progress" class="mt-2 text-xs md:text-sm text-blue-300 font-bold opacity-70">데이터를 통합하는 중입니다.</p>
+    <!-- 토스트 -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
     </div>
 
     <script>
         const DEPARTMENTS = [
-            { name: '터빈전기과', url: 'https://script.google.com/macros/s/AKfycbxWHz_YXzcB1GK_2nuDrsoj0utHHKzuIOBxOwGb7GEDEf4d29yO5Sghia6H60g9kHDKUA/exec', color: '#6366f1' },
-            { name: '보일러전기과', url: 'https://script.google.com/macros/s/AKfycbztiL9SS1UnMbM00yKfiDLnNkLNjmAGCP1vwDs0mcjUohp9lgDy9NB9z47SvulvIeuGFQ/exec', color: '#f97316' },
-            { name: '전력기기과', url: 'https://script.google.com/macros/s/AKfycbwJJQj2kHIXFm4yjlV5hTQbNShlZ1lwVYZC37mXHOxnT_W5SHztcUkY9yEv-tNZnana/exec', color: '#3b82f6' },
-            { name: '전자회로과', url: 'https://script.google.com/macros/s/AKfycbwsP64-5IFbT8aqGm8sGqG4xbzJVX8lEhMS23coatKlcTlpgiwlw5xpU5Q1i4cQbCmU/exec', color: '#a855f7' },
-            { name: '탈황전기과', url: 'https://script.google.com/macros/s/AKfycbyPvldzj-jHf2FP3NmyTCPCUV_P6v57FdxBPZEWGaNpfwTIKYfZkKYf13aWJEO0U72CZA/exec', color: '#10b981' }
+            {
+                id: 'turbine',
+                name: '터빈전기과',
+                shortName: '터빈전기',
+                color: '#4f46e5',
+                badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                url: 'https://script.google.com/macros/s/AKfycbxWHz_YXzcB1GK_2nuDrsoj0utHHKzuIOBxOwGb7GEDEf4d29yO5Sghia6H60g9kHDKUA/exec',
+                cacheKey: 'task_data_cache'
+            },
+            {
+                id: 'boiler',
+                name: '보일러전기과',
+                shortName: '보일러전기',
+                color: '#ea580c',
+                badgeCls: 'bg-orange-50 text-orange-700 border-orange-200',
+                url: 'https://script.google.com/macros/s/AKfycbztiL9SS1UnMbM00yKfiDLnNkLNjmAGCP1vwDs0mcjUohp9lgDy9NB9z47SvulvIeuGFQ/exec',
+                cacheKey: 'task_data_cache_boiler'
+            },
+            {
+                id: 'power',
+                name: '전력기기과',
+                shortName: '전력기기',
+                color: '#2563eb',
+                badgeCls: 'bg-blue-50 text-blue-700 border-blue-200',
+                url: 'https://script.google.com/macros/s/AKfycbwJJQj2kHIXFm4yjlV5hTQbNShlZ1lwVYZC37mXHOxnT_W5SHztcUkY9yEv-tNZnana/exec',
+                cacheKey: 'task_data_cache_power'
+            },
+            {
+                id: 'electronics',
+                name: '전자회로과',
+                shortName: '전자회로',
+                color: '#9333ea',
+                badgeCls: 'bg-purple-50 text-purple-700 border-purple-200',
+                url: 'https://script.google.com/macros/s/AKfycbwsP64-5IFbT8aqGm8sGqG4xbzJVX8lEhMS23coatKlcTlpgiwlw5xpU5Q1i4cQbCmU/exec',
+                cacheKey: 'task_data_cache_electronics'
+            },
+            {
+                id: 'desulfurization',
+                name: '탈황전기과',
+                shortName: '탈황전기',
+                color: '#059669',
+                badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                url: 'https://script.google.com/macros/s/AKfycbyPvldzj-jHf2FP3NmyTCPCUV_P6v57FdxBPZEWGaNpfwTIKYfZkKYf13aWJEO0U72CZA/exec',
+                cacheKey: 'task_data_cache_desulfurization'
+            }
         ];
 
-        let allData = [];
-        let mhChart, dsChart;
-        let activeDetail = null; // 'mh', 'completion', 'ongoing', 'urgent'
+        const EQUIPMENT_CATEGORIES = [
+            { id: 'sb', name: 'Soot Blower (SB)', color: '#f97316', re: /S\/?B(?:\s|#|-|$)|soot|long\s*s\/?b|short\s*s\/?b|wall\s*s\/?b|ah\s*s\/?b/i },
+            { id: 'motor', name: '전동기 · 모터 · 펌프', color: '#4f46e5', re: /전동기|모터|\bMTR\b|\bMotor\b|펌프|\bPp\b|\bPump\b|Comp|SLP|COP|IDF|FDF|PAF|GAH|수차발전기/i },
+            { id: 'valve', name: '밸브 · MOV · 댐퍼', color: '#0284c7', re: /\bMOV\b|밸브|Valve|Damper|댐퍼|Limit\s*S\/W|CV-|HV-|LV-|MV\d/i },
+            { id: 'power', name: '전원 · 배전반 · 케이블', color: '#7c3aed', re: /케이블|차단기|ACB|VCB|MCC|분전반|배전반|PNL|기동반|\bMC\b|전원|제어반/i },
+            { id: 'light', name: '조명설비', color: '#eab308', re: /조명|등기구|Lamp|램프|점등/i },
+            { id: 'heater', name: '히터 · 동결방지(EHT)', color: '#ec4899', re: /히터|Heater|EHT|동결방지/i },
+            { id: 'etc', name: '기타 일반정비', color: '#64748b', re: /.*/ }
+        ];
 
-        function toggleDetail(type) {
-            const panel = document.getElementById('stats-detail-panel');
+        const FAULT_KEYWORD_RE = /fault|불량|고장|트립|trip|alarm|알람|누설|hunting|안됨|돌발|긴급|이상/i;
 
-            if (activeDetail === type) {
-                closeDetail();
-            } else {
-                activeDetail = type;
-                panel.classList.add('open');
-                renderDetailContent();
+        let tasksByDept = {}; // { [deptId]: Task[] }
+        let activeDeptId = 'ACTIVE_ALL'; // 'ACTIVE_ALL' | dept.id
+        let activeMonth = 'ALL'; // 'ALL' | '1월'..'12월'
+        let includeInactiveDepts = false;
+        let categorySortMode = 'count'; // 'count' | 'mh'
 
-                // Active Card Styling
-                document.querySelectorAll('#summary-cards > div').forEach(c => c.classList.remove('ring-2', 'ring-blue-500', 'border-blue-200'));
-                const activeCard = document.getElementById(`card-${type}`);
-                if (activeCard) activeCard.classList.add('ring-2', 'ring-blue-500', 'border-blue-200');
+        let drilldownPayload = { title: '', sub: '', tasks: [] };
+        let renderedDrilldownMap = []; // 인덱스 기반 안전 드릴다운 저장소
+
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function isCompletedTask(t) {
+            const s = String(t.status || '');
+            return s.includes('완료') && !s.includes('미완료');
+        }
+
+        function isPendingTask(t) {
+            return String(t.status || '').includes('미완료');
+        }
+
+        function isTestTask(t) {
+            const d = String(t.designer || '').trim().toUpperCase();
+            const title = String(t.title || '').trim().toUpperCase();
+            return d === 'TEST' || title === 'TEST';
+        }
+
+        function parseMonthNum(sheetName) {
+            const m = String(sheetName || '').match(/(\d{1,2})\s*월/);
+            return m ? parseInt(m[1], 10) : 0;
+        }
+
+        function classifyEquipmentCategory(title) {
+            const s = String(title || '');
+            for (let i = 0; i < EQUIPMENT_CATEGORIES.length; i++) {
+                if (EQUIPMENT_CATEGORIES[i].re.test(s)) return EQUIPMENT_CATEGORIES[i];
             }
+            return EQUIPMENT_CATEGORIES[EQUIPMENT_CATEGORIES.length - 1];
         }
 
-        function closeDetail() {
-            const panel = document.getElementById('stats-detail-panel');
-            activeDetail = null;
-            panel.classList.remove('open');
-            document.querySelectorAll('#summary-cards > div').forEach(c => c.classList.remove('ring-2', 'ring-blue-500', 'border-blue-200'));
+        function classifyUnit(title) {
+            const s = String(title || '');
+            const m1 = /(?:^|[^0-9])1호기|#1(?![0-9])|(?:^|[^0-9])1호(?![0-9])/.test(s);
+            const m2 = /(?:^|[^0-9])2호기|#2(?![0-9])|(?:^|[^0-9])2호(?![0-9])/.test(s);
+            const m3 = /(?:^|[^0-9])3호기|#3(?![0-9])|(?:^|[^0-9])3호(?![0-9])/.test(s);
+            const m4 = /(?:^|[^0-9])4호기|#4(?![0-9])|(?:^|[^0-9])4호(?![0-9])/.test(s);
+            const mc = /공용|공통|1,2|3,4|#1,2|#3,4|#1~4|1~4/.test(s);
+            const hits = [m1, m2, m3, m4].filter(Boolean).length;
+            if (mc || hits >= 2) return '공용/복수';
+            if (m3) return '3호기';
+            if (m4) return '4호기';
+            if (m1 || m2) return '1·2호기';
+            return '공통/기타';
         }
 
-        function switchTab(tab) {
-            const containerMh = document.getElementById('container-mh');
-            const containerDs = document.getElementById('container-ds');
-            const tabMh = document.getElementById('tab-mh');
-            const tabDs = document.getElementById('tab-ds');
-
-            if (tab === 'mh') {
-                containerMh.classList.remove('hidden');
-                containerDs.classList.add('hidden');
-                tabMh.classList.add('chart-tab-active');
-                tabDs.classList.remove('chart-tab-active');
-            } else {
-                containerMh.classList.add('hidden');
-                containerDs.classList.remove('hidden', 'md:block');
-                tabMh.classList.remove('chart-tab-active');
-                tabDs.classList.add('chart-tab-active');
-            }
+        // 활성 참여 부서 판별 (3개월 이상 꾸준히 데이터가 쌓였거나 50건 이상)
+        function isDeptActive(deptId) {
+            const list = (tasksByDept[deptId] || []).filter(t => !isTestTask(t));
+            if (list.length >= 50) return true;
+            const months = new Set(list.map(t => parseMonthNum(t.sheet)).filter(n => n > 0));
+            return months.size >= 3;
         }
 
-        function renderDetailContent() {
-            if (!activeDetail || !window.currentDeptStats) return;
-
-            const grid = document.getElementById('stats-detail-grid');
-            const title = document.getElementById('detail-title');
-            const indicator = document.getElementById('detail-indicator');
-            const bg = document.getElementById('detail-panel-bg');
-
-            const configs = {
-                mh: {
-                    title: '종합 누적 공량 (M/H)',
-                    color: '#3b82f6',
-                    bgColor: 'rgba(59, 130, 246, 0.05)',
-                    getValue: s => s.mh.toLocaleString(),
-                    getLabel: s => 'M/H'
-                },
-                completion: {
-                    title: '종합 작업 완료 현황 (완료/전체)',
-                    color: '#10b981',
-                    bgColor: 'rgba(16, 185, 129, 0.05)',
-                    getValue: s => `<span class="text-emerald-600">${s.comp}</span> / ${s.total}`,
-                    getLabel: s => `${s.rate}% 완료`
-                },
-                ongoing: {
-                    title: '종합 진행 중인 작업 수',
-                    color: '#f59e0b',
-                    bgColor: 'rgba(245, 158, 11, 0.05)',
-                    getValue: s => s.ongoingCount,
-                    getLabel: s => '건'
-                },
-                urgent: {
-                    title: '종합 긴급 대응 현황',
-                    color: '#ef4444',
-                    bgColor: 'rgba(239, 68, 68, 0.05)',
-                    getValue: s => `<span class="text-red-600">${s.urgentCount}</span>`,
-                    getLabel: s => '건'
-                }
-            };
-
-            const config = configs[activeDetail];
-            title.innerText = config.title;
-            indicator.style.backgroundColor = config.color;
-            bg.style.backgroundColor = config.bgColor;
-
-            grid.innerHTML = window.currentDeptStats.map(s => `
-                <div class="bg-white/80 p-3 rounded-2xl border border-white shadow-sm transition-all hover:translate-y-[-2px]">
-                    <p class="text-[9px] font-black text-slate-400 uppercase mb-1">${s.name}</p>
-                    <p class="text-base md:text-lg font-black text-slate-800">${config.getValue(s)}</p>
-                    <p class="text-[8px] font-bold text-slate-400">${config.getLabel(s)}</p>
-                    <div class="w-full bg-slate-100 h-1 rounded-full mt-2 overflow-hidden">
-                        <div class="h-full" style="width: ${s.rate}%; background-color: ${s.color}"></div>
-                    </div>
-                </div>
-            `).join('');
+        function getVisibleDepts() {
+            const activeOnes = DEPARTMENTS.filter(d => isDeptActive(d.id));
+            if (includeInactiveDepts || activeOnes.length === 0) return DEPARTMENTS;
+            return activeOnes;
         }
 
-        // --- 중복 분석 엔진 (history_analysis.html의 로직과 동일하게 유지) ---
-        function calculateDuplicateGroups(tasks) {
-            if (!tasks || tasks.length === 0) return 0;
-            const groups = [];
-            const actionKeywords = ['점검', '정비', '교체', '수리', '확인', '조치', '작업', '오버홀', '보수', '청소', '테스트'];
+        function getDeptScopedTasks() {
+            const visibleDepts = getVisibleDepts();
+            const targetDepts = activeDeptId === 'ACTIVE_ALL'
+                ? visibleDepts
+                : DEPARTMENTS.filter(d => d.id === activeDeptId);
 
-            const processedTasks = tasks.map(t => {
-                const rawTitle = t.title || t['오더제목'] || t['제목'] || '제목 없음';
-                let cleanTitle = String(rawTitle).replace(/^\[.*?\]\s*/, '').trim();
-                let coreTitle = cleanTitle;
-                actionKeywords.forEach(kw => { coreTitle = coreTitle.replace(new RegExp(`\\s*${kw}\\s*$`, 'g'), ''); });
-                const words = coreTitle.toLowerCase().replace(/[^a-z0-9가-힣\s]/g, '').split(/\s+/).filter(w => w.length > 0);
-                return { words: new Set(words), wordArray: words };
-            }).filter(t => t.wordArray.length > 0);
+            const out = [];
+            targetDepts.forEach(d => {
+                const list = tasksByDept[d.id] || [];
+                list.forEach(t => {
+                    if (!includeInactiveDepts && isTestTask(t)) return;
+                    out.push({
+                        ...t,
+                        deptId: d.id,
+                        deptName: d.name,
+                        deptShort: d.shortName,
+                        deptColor: d.color,
+                        deptBadgeCls: d.badgeCls,
+                        mhNum: parseFloat(t.manHour) || 0,
+                        monthNum: parseMonthNum(t.sheet)
+                    });
+                });
+            });
+            return out;
+        }
+
+        // 반복 발생 설비 그룹 분석 (history_analysis.html 엔진 기반 + 실제 그룹 상세 반환)
+        function analyzeRepeatGroups(tasks) {
+            if (!tasks || tasks.length === 0) return [];
+            const actionKeywords = ['점검', '정비', '교체', '수리', '확인', '조치', '작업', '오버홀', '보수', '청소', '테스트', '발생', '관련', '요청', '시행'];
+            const processed = tasks.map(t => {
+                const rawTitle = String(t.title || '제목 없음').trim();
+                let core = rawTitle.replace(/^\[.*?\]\s*/, '').trim();
+                actionKeywords.forEach(kw => {
+                    core = core.replace(new RegExp(`\\s*${kw}\\s*$`, 'g'), '').trim();
+                });
+                const words = core.toLowerCase().replace(/[^a-z0-9가-힣\s]/g, ' ').split(/\s+/).filter(w => w.length > 0);
+                return { task: t, core: core || rawTitle, words: new Set(words), wordArr: words };
+            }).filter(x => x.wordArr.length > 0);
 
             const visited = new Set();
-            for (let i = 0; i < processedTasks.length; i++) {
+            const groups = [];
+            for (let i = 0; i < processed.length; i++) {
                 if (visited.has(i)) continue;
-                const current = processedTasks[i];
-                let count = 1; visited.add(i);
-                for (let j = i + 1; j < processedTasks.length; j++) {
+                const cur = processed[i];
+                const members = [cur.task];
+                visited.add(i);
+
+                for (let j = i + 1; j < processed.length; j++) {
                     if (visited.has(j)) continue;
-                    const target = processedTasks[j];
-                    const intersection = new Set([...current.words].filter(x => target.words.has(x)));
-                    const union = new Set([...current.words, ...target.words]);
-                    const similarity = intersection.size / union.size;
-                    const isSubset = intersection.size === Math.min(current.words.size, target.words.size) && intersection.size >= 2;
-                    if (similarity >= 0.6 || isSubset) { count++; visited.add(j); }
+                    const tgt = processed[j];
+                    let inter = 0;
+                    cur.words.forEach(w => { if (tgt.words.has(w)) inter++; });
+                    const union = cur.words.size + tgt.words.size - inter;
+                    const sim = union > 0 ? inter / union : 0;
+                    const isSubset = inter === Math.min(cur.words.size, tgt.words.size) && inter >= 2;
+                    if (sim >= 0.6 || isSubset) {
+                        members.push(tgt.task);
+                        visited.add(j);
+                    }
                 }
-                if (count >= 2) groups.push(count);
+                if (members.length >= 2) {
+                    const totalMh = Number(members.reduce((s, m) => s + (m.mhNum || 0), 0).toFixed(1));
+                    groups.push({
+                        label: cur.core,
+                        count: members.length,
+                        totalMh,
+                        deptShort: cur.task.deptShort || '',
+                        deptBadgeCls: cur.task.deptBadgeCls || 'bg-slate-100 text-slate-600 border-slate-200',
+                        tasks: members
+                    });
+                }
             }
-            return groups.length;
+            return groups.sort((a, b) => (b.count - a.count) || (b.totalMh - a.totalMh));
         }
 
-        async function fetchDeptData(dept) {
-            try {
-                const response = await fetch(`${dept.url}?_t=${Date.now()}`);
-                const data = await response.json();
-                return (data.tasks || []).map(t => ({ ...t, deptName: dept.name, color: dept.color }));
-            } catch (error) {
-                console.error(`${dept.name} 로드 실패:`, error);
-                return [];
+        function setSyncBadge(state, text) {
+            const el = document.getElementById('sync-badge');
+            const txt = document.getElementById('sync-badge-text');
+            if (!el || !txt) return;
+            txt.textContent = text;
+            const dot = el.querySelector('span:first-child');
+            if (dot) {
+                dot.className = state === 'syncing'
+                    ? 'w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse'
+                    : (state === 'offline' ? 'w-1.5 h-1.5 rounded-full bg-rose-300' : 'w-1.5 h-1.5 rounded-full bg-emerald-300');
             }
         }
 
-        async function fetchAllData() {
-            const overlay = document.getElementById('loading-overlay');
-            overlay.classList.remove('hidden', 'opacity-0');
+        function readLocalCacheAll() {
+            let loadedCount = 0;
+            DEPARTMENTS.forEach(d => {
+                try {
+                    const raw = localStorage.getItem(d.cacheKey);
+                    if (!raw) return;
+                    const parsed = JSON.parse(raw);
+                    const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.tasks) ? parsed.tasks : null);
+                    if (arr) {
+                        tasksByDept[d.id] = arr;
+                        loadedCount += arr.length;
+                    }
+                } catch {}
+            });
+            return loadedCount;
+        }
 
+        async function fetchDeptFresh(dept) {
             try {
-                const results = await Promise.all(DEPARTMENTS.map(fetchDeptData));
-                allData = results.flat();
-                document.getElementById('last-update').innerText = new Date().toLocaleString();
+                const res = await fetch(`${dept.url}?_t=${Date.now()}`, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const arr = Array.isArray(data.tasks) ? data.tasks : [];
+                tasksByDept[dept.id] = arr;
+                try { localStorage.setItem(dept.cacheKey, JSON.stringify(arr)); } catch {}
+                return true;
+            } catch (err) {
+                console.warn(`${dept.name} 로드 실패:`, err);
+                return false;
+            }
+        }
+
+        async function fetchAllData(isManual) {
+            const refreshIcon = document.getElementById('refresh-icon');
+            const loadingBox = document.getElementById('empty-loading-box');
+            const bodyBox = document.getElementById('dashboard-body');
+
+            if (refreshIcon) refreshIcon.classList.add('animate-spin');
+            setSyncBadge('syncing', '동기화 중');
+
+            const cachedTotal = readLocalCacheAll();
+            if (cachedTotal > 0) {
+                loadingBox.classList.add('hidden');
+                bodyBox.classList.remove('hidden');
                 renderDashboard();
-            } finally {
-                setTimeout(() => {
-                    overlay.classList.add('opacity-0');
-                    setTimeout(() => overlay.classList.add('hidden'), 300);
-                }, 500);
+            } else {
+                loadingBox.classList.remove('hidden');
+                bodyBox.classList.add('hidden');
             }
+
+            // 참여 부서(터빈/보일러) 우선 병렬 조회 후 나머지 부서도 병렬 반영
+            const results = await Promise.all(DEPARTMENTS.map(fetchDeptFresh));
+            const anySuccess = results.some(Boolean);
+
+            if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+            loadingBox.classList.add('hidden');
+            bodyBox.classList.remove('hidden');
+
+            if (anySuccess) {
+                const now = new Date();
+                const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 갱신`;
+                const updEl = document.getElementById('last-update-label');
+                if (updEl) updEl.textContent = stamp;
+                setSyncBadge('synced', '최신');
+                renderDashboard();
+                if (isManual) showToast('최신 작업지시서 통계를 반영했습니다.');
+            } else {
+                setSyncBadge('offline', '캐시 표시');
+                if (isManual) showToast('시트 연결에 실패해 저장된 캐시를 표시합니다.');
+                renderDashboard();
+            }
+        }
+
+        function selectDeptFilter(deptId) {
+            activeDeptId = deptId;
+            renderDashboard();
+        }
+
+        function selectMonthFilter(monthKey) {
+            activeMonth = monthKey;
+            renderDashboard();
+        }
+
+        function toggleIncludeInactive() {
+            const chk = document.getElementById('include-inactive-chk');
+            includeInactiveDepts = Boolean(chk && chk.checked);
+            if (!includeInactiveDepts && activeDeptId !== 'ACTIVE_ALL' && !isDeptActive(activeDeptId)) {
+                activeDeptId = 'ACTIVE_ALL';
+            }
+            renderDashboard();
+        }
+
+        function setCategorySortMode(mode) {
+            categorySortMode = mode;
+            const cBtn = document.getElementById('cat-mode-count');
+            const mBtn = document.getElementById('cat-mode-mh');
+            if (cBtn && mBtn) {
+                cBtn.className = mode === 'count'
+                    ? 'px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm'
+                    : 'px-2 py-1 rounded-md text-slate-600 hover:text-slate-900';
+                mBtn.className = mode === 'mh'
+                    ? 'px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm'
+                    : 'px-2 py-1 rounded-md text-slate-600 hover:text-slate-900';
+            }
+            renderDashboard();
+        }
+
+        function scrollToPendingSection() {
+            const el = document.getElementById('pending-section');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function scrollToRepeatSection() {
+            const el = document.getElementById('repeat-section');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function registerDrilldown(title, sub, tasks) {
+            return renderedDrilldownMap.push({ title, sub, tasks }) - 1;
+        }
+
+        function openDrilldownByIdx(idx) {
+            const entry = renderedDrilldownMap[idx];
+            if (!entry) return;
+            drilldownPayload = entry;
+            document.getElementById('drilldown-title').textContent = entry.title;
+            document.getElementById('drilldown-sub').textContent = entry.sub;
+            const searchEl = document.getElementById('drilldown-search');
+            if (searchEl) searchEl.value = '';
+            renderDrilldownRows();
+            document.getElementById('drilldown-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeDrilldownModal() {
+            document.getElementById('drilldown-modal').classList.add('hidden');
+        }
+
+        function renderDrilldownRows() {
+            const wrap = document.getElementById('drilldown-list');
+            const q = (document.getElementById('drilldown-search').value || '').trim().toLowerCase();
+            if (!wrap) return;
+
+            const filtered = (drilldownPayload.tasks || []).filter(t => {
+                if (!q) return true;
+                const hay = `${t.title || ''} ${t.designer || ''} ${t.orderNo || ''} ${t.sheet || ''} ${t.deptName || ''}`.toLowerCase();
+                return hay.includes(q);
+            }).sort((a, b) => (b.monthNum - a.monthNum) || (b.mhNum - a.mhNum));
+
+            if (filtered.length === 0) {
+                wrap.innerHTML = `<div class="py-10 text-center text-xs font-bold text-slate-400">일치하는 작업이 없습니다.</div>`;
+                return;
+            }
+
+            wrap.innerHTML = filtered.map(t => {
+                const isComp = isCompletedTask(t);
+                return `
+                    <div class="py-2.5 flex items-start justify-between gap-2.5">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                                <span class="px-1.5 py-0.5 rounded border text-[10px] font-black ${t.deptBadgeCls || 'bg-slate-100 text-slate-700 border-slate-200'}">${escapeHtml(t.deptShort || t.deptName || '')}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-extrabold">${escapeHtml(t.sheet || '-')}</span>
+                                ${t.orderNo ? `<span class="text-[10px] font-bold text-slate-400">#${escapeHtml(t.orderNo)}</span>` : ''}
+                                <span class="text-[10px] font-bold ${isComp ? 'text-emerald-600' : 'text-amber-600'}">${isComp ? '완료' : '미완료'}</span>
+                            </div>
+                            <p class="text-xs font-extrabold text-slate-900 leading-snug break-words">${escapeHtml(t.title || '-')}</p>
+                            <p class="text-[10.5px] font-semibold text-slate-500 mt-0.5">설계: ${escapeHtml(t.designer || '미지정')} · 마감: ${escapeHtml(t.deadline || '-')}</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black shrink-0 whitespace-nowrap">${t.mhNum > 0 ? `${t.mhNum} M/H` : '-'}</span>
+                    </div>`;
+            }).join('');
+        }
+
+        function renderFilterBars(deptTasks) {
+            const visibleDepts = getVisibleDepts();
+            const deptBar = document.getElementById('dept-filter-bar');
+            const scopeBadge = document.getElementById('header-scope-badge');
+
+            if (activeDeptId === 'ACTIVE_ALL') {
+                scopeBadge.textContent = includeInactiveDepts
+                    ? `전체 ${visibleDepts.length}개 부서`
+                    : visibleDepts.map(d => d.shortName.replace('전기', '')).join('·') || '참여부서';
+            } else {
+                const cur = DEPARTMENTS.find(d => d.id === activeDeptId);
+                scopeBadge.textContent = cur ? cur.shortName : '-';
+            }
+
+            if (deptBar) {
+                const allBtn = `
+                    <button type="button" onclick="selectDeptFilter('ACTIVE_ALL')"
+                        class="px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all ${activeDeptId === 'ACTIVE_ALL'
+                            ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'}">
+                        ${includeInactiveDepts ? '전체 부서' : '참여부서 전체'}
+                    </button>`;
+                const deptBtns = visibleDepts.map(d => {
+                    const cnt = (tasksByDept[d.id] || []).filter(t => includeInactiveDepts || !isTestTask(t)).length;
+                    const active = activeDeptId === d.id;
+                    return `
+                        <button type="button" onclick="selectDeptFilter('${d.id}')"
+                            class="px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all ${active
+                                ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                                : 'text-slate-600 hover:text-slate-900'}">
+                            ${escapeHtml(d.shortName)} <span class="text-[10px] ${active ? 'text-sky-300' : 'text-slate-400'}">(${cnt})</span>
+                        </button>`;
+                }).join('');
+                deptBar.innerHTML = allBtn + deptBtns;
+            }
+
+            // 월별 탭 (연간 전체 + 1월~12월)
+            const monthCounts = {};
+            deptTasks.forEach(t => {
+                if (t.monthNum >= 1 && t.monthNum <= 12) {
+                    const k = `${t.monthNum}월`;
+                    monthCounts[k] = (monthCounts[k] || 0) + 1;
+                }
+            });
+
+            const monthBar = document.getElementById('month-filter-bar');
+            if (monthBar) {
+                let html = `
+                    <button type="button" onclick="selectMonthFilter('ALL')"
+                        class="px-2.5 py-1 rounded-lg whitespace-nowrap transition-all ${activeMonth === 'ALL'
+                            ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'}">연간 전체</button>`;
+                for (let m = 1; m <= 12; m++) {
+                    const k = `${m}월`;
+                    const cnt = monthCounts[k] || 0;
+                    const active = activeMonth === k;
+                    html += `
+                        <button type="button" onclick="selectMonthFilter('${k}')"
+                            class="px-2 py-1 rounded-lg whitespace-nowrap transition-all ${active
+                                ? 'bg-blue-600 text-white font-extrabold shadow-sm'
+                                : (cnt > 0 ? 'text-slate-700 hover:text-slate-900' : 'text-slate-300 hover:text-slate-500')}">
+                            ${k}
+                        </button>`;
+                }
+                monthBar.innerHTML = html;
+            }
+        }
+
+        function renderMonthlyChart(deptTasks) {
+            const wrap = document.getElementById('monthly-svg-wrap');
+            const peakBadge = document.getElementById('monthly-peak-badge');
+            if (!wrap) return;
+
+            const months = [];
+            for (let m = 1; m <= 12; m++) {
+                const key = `${m}월`;
+                const sub = deptTasks.filter(t => t.monthNum === m);
+                const mh = Number(sub.reduce((s, t) => s + t.mhNum, 0).toFixed(1));
+                months.push({ m, key, count: sub.length, mh });
+            }
+
+            const maxCount = Math.max(1, ...months.map(x => x.count));
+            const maxMh = Math.max(1, ...months.map(x => x.mh));
+
+            const peakByCount = [...months].sort((a, b) => b.count - a.count)[0];
+            const peakByMh = [...months].sort((a, b) => b.mh - a.mh)[0];
+            if (peakBadge && peakByCount && peakByCount.count > 0) {
+                peakBadge.textContent = peakByCount.key === peakByMh.key
+                    ? `최다 집중월: ${peakByCount.key} (${peakByCount.count}건 · ${peakByCount.mh} M/H)`
+                    : `최다 건수: ${peakByCount.key}(${peakByCount.count}건) · 최대 공량: ${peakByMh.key}(${peakByMh.mh} M/H)`;
+            } else if (peakBadge) {
+                peakBadge.textContent = '';
+            }
+
+            const svgW = 760;
+            const svgH = 205;
+            const padL = 36;
+            const padR = 40;
+            const padT = 24;
+            const padB = 30;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+            const slotW = plotW / 12;
+            const barW = Math.min(28, slotW * 0.48);
+
+            let gridHtml = '';
+            for (let g = 0; g <= 4; g++) {
+                const ratio = g / 4;
+                const y = (padT + plotH * ratio).toFixed(1);
+                const leftVal = Math.round(maxCount * (1 - ratio));
+                const rightVal = Math.round(maxMh * (1 - ratio));
+                gridHtml += `
+                    <line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="${padL - 6}" y="${Number(y) + 3.5}" text-anchor="end" font-size="9.5" font-weight="700" fill="#64748b">${leftVal}</text>
+                    <text x="${svgW - padR + 6}" y="${Number(y) + 3.5}" text-anchor="start" font-size="9.5" font-weight="700" fill="#6366f1">${rightVal}</text>`;
+            }
+
+            const lineCoords = [];
+            let barsHtml = '';
+
+            months.forEach((mo, idx) => {
+                const cx = padL + slotW * idx + slotW / 2;
+                const barH = (mo.count / maxCount) * plotH;
+                const barX = (cx - barW / 2).toFixed(1);
+                const barY = (padT + plotH - barH).toFixed(1);
+                const isSelected = activeMonth === mo.key;
+                const isPeak = peakByCount && mo.key === peakByCount.key && mo.count > 0;
+
+                const fill = isSelected ? '#2563eb' : (isPeak ? '#0284c7' : '#38bdf8');
+                const barOpacity = activeMonth !== 'ALL' && !isSelected ? '0.35' : '0.9';
+
+                barsHtml += `
+                    <g class="cursor-pointer" onclick="selectMonthFilter('${isSelected ? 'ALL' : mo.key}')">
+                        <rect x="${(padL + slotW * idx).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent">
+                            <title>${mo.key}: ${mo.count}건 / ${mo.mh} M/H (클릭하여 필터)</title>
+                        </rect>
+                        <rect x="${barX}" y="${barY}" width="${barW.toFixed(1)}" height="${Math.max(1, barH).toFixed(1)}" rx="5" fill="${fill}" opacity="${barOpacity}" />
+                        ${mo.count > 0 ? `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, Number(barY) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${isSelected ? '#1d4ed8' : '#0369a1'}">${mo.count}</text>` : ''}
+                        <text x="${cx.toFixed(1)}" y="${svgH - 10}" text-anchor="middle" font-size="10" font-weight="${isSelected ? '900' : '700'}" fill="${isSelected ? '#1d4ed8' : '#475569'}">${mo.key}</text>
+                    </g>`;
+
+                const ly = padT + plotH - (mo.mh / maxMh) * plotH;
+                lineCoords.push({ x: Number(cx.toFixed(1)), y: Number(ly.toFixed(1)), mo });
+            });
+
+            const polyPts = lineCoords.map(c => `${c.x},${c.y}`).join(' ');
+            const dotsHtml = lineCoords.map(c => {
+                const isPeakMh = peakByMh && c.mo.key === peakByMh.key && c.mo.mh > 0;
+                const isSelected = activeMonth === c.mo.key;
+                return `
+                    <g class="pointer-events-none">
+                        <circle cx="${c.x}" cy="${c.y}" r="${isSelected || isPeakMh ? '4.2' : '3.2'}" fill="#ffffff" stroke="#4f46e5" stroke-width="2" />
+                        ${(isPeakMh || isSelected) && c.mo.mh > 0 ? `<text x="${c.x}" y="${Math.max(12, c.y - 8)}" text-anchor="middle" font-size="9" font-weight="900" fill="#4338ca">${c.mo.mh}MH</text>` : ''}
+                    </g>`;
+            }).join('');
+
+            wrap.innerHTML = `
+                <svg width="100%" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="min-width:560px;">
+                    ${gridHtml}
+                    ${barsHtml}
+                    <polyline fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}" class="pointer-events-none" />
+                    ${dotsHtml}
+                </svg>`;
         }
 
         function renderDashboard() {
-            lucide.createIcons();
+            renderedDrilldownMap = [];
+            const deptTasks = getDeptScopedTasks();
+            renderFilterBars(deptTasks);
 
-            // 1. summary Stats
-            const totalTasks = allData.length;
-            const completedTasks = allData.filter(t => String(t.status).includes('완료') && !String(t.status).includes('미완료')).length;
-            const ongoingTasksList = allData.filter(t => String(t.status).includes('미완료'));
-            const urgentTasksCount = ongoingTasksList.filter(t => t.isUrgent).length;
+            const scopedTasks = activeMonth === 'ALL'
+                ? deptTasks
+                : deptTasks.filter(t => `${t.monthNum}월` === activeMonth);
 
-            // 공량 산출 (P열 데이터가 manHour 필드로 오고 있다고 가정)
-            const totalMh = allData.reduce((sum, t) => sum + (parseFloat(t.manHour) || 0), 0);
-            const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+            // 1. KPI 계산 (+ 월 선택 시 전월 대비 증감)
+            const totalCount = scopedTasks.length;
+            const totalMh = Number(scopedTasks.reduce((s, t) => s + t.mhNum, 0).toFixed(1));
+            const avgMh = totalCount > 0 ? (totalMh / totalCount).toFixed(2) : '0';
+            const completedCount = scopedTasks.filter(isCompletedTask).length;
+            const pendingTasks = scopedTasks.filter(isPendingTask);
+            const rate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+            const faultCount = scopedTasks.filter(t => FAULT_KEYWORD_RE.test(String(t.title || ''))).length;
+            const faultPct = totalCount > 0 ? Math.round((faultCount / totalCount) * 100) : 0;
+            const repeatGroups = analyzeRepeatGroups(scopedTasks);
 
-            document.getElementById('total-mh').innerHTML = `${totalMh.toLocaleString()} <span class="text-xs md:text-lg text-slate-400">M/H</span>`;
-            document.getElementById('total-completion').innerHTML = `${completionRate} <span class="text-xs md:text-lg text-slate-400">%</span>`;
-            document.getElementById('completion-fill').style.width = `${completionRate}%`;
-            document.getElementById('ongoing-tasks').innerHTML = `${ongoingTasksList.length} <span class="text-xs md:text-lg text-slate-400">건</span>`;
-            document.getElementById('urgent-tasks').innerHTML = `${urgentTasksCount} <span class="text-xs md:text-lg text-red-300">건</span>`;
+            document.getElementById('kpi-total-count').textContent = totalCount.toLocaleString();
+            document.getElementById('kpi-total-mh').textContent = totalMh.toLocaleString();
+            document.getElementById('kpi-mh-sub').textContent = `건당 평균 ${avgMh} M/H · 고장성 ${faultCount}건`;
+            document.getElementById('kpi-rate').textContent = `${rate}%`;
+            document.getElementById('kpi-rate-bar').style.width = `${rate}%`;
+            document.getElementById('kpi-pending-pill').textContent = `미완료 ${pendingTasks.length}건`;
+            document.getElementById('kpi-repeat-groups').textContent = repeatGroups.length.toLocaleString();
+            document.getElementById('kpi-fault-ratio').textContent = `고장성 ${faultPct}%`;
+            const repeatTotalOccur = repeatGroups.reduce((s, g) => s + g.count, 0);
+            document.getElementById('kpi-repeat-sub').textContent = repeatGroups.length > 0
+                ? `총 ${repeatTotalOccur}건 반복 발생 · 아래 목록 확인`
+                : '선택 기간 내 2회 이상 반복 설비 없음';
 
-            // 2. Department Table
-            const deptStats = DEPARTMENTS.map(dept => {
-                const tasks = allData.filter(t => t.deptName === dept.name);
-                const ongoingTasks = tasks.filter(t => String(t.status).includes('미완료'));
-                const comp = tasks.filter(t => String(t.status).includes('완료') && !String(t.status).includes('미완료')).length;
-                const mh = tasks.reduce((sum, t) => sum + (parseFloat(t.manHour) || 0), 0);
-                const rate = tasks.length > 0 ? Math.round((comp / tasks.length) * 100) : 0;
-                const ongoingCount = ongoingTasks.length;
-                const urgentCount = ongoingTasks.filter(t => t.isUrgent).length;
-                const dupCount = calculateDuplicateGroups(tasks);
-                return { name: dept.name, total: tasks.length, comp, mh, rate, ongoingCount, urgentCount, dupCount, color: dept.color };
-            });
-
-            window.currentDeptStats = deptStats; // Store for dynamic rendering
-            if (activeDetail) renderDetailContent();
-
-            // Desktop Table Rendering
-            const tableBody = document.getElementById('dept-table-body');
-            tableBody.innerHTML = deptStats.map(s => `
-                <tr class="hover:bg-slate-50/50 transition-colors">
-                    <td class="px-8 py-5 border-l-4" style="border-left-color: ${s.color}">
-                        <div class="font-black text-slate-900">${s.name}</div>
-                        <div class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">One Plant Maintenance</div>
-                    </td>
-                    <td class="px-8 py-5 text-sm font-bold text-slate-600">${s.total}건</td>
-                    <td class="px-8 py-5 text-sm font-bold text-emerald-600">${s.comp}건</td>
-                    <td class="px-8 py-5 text-sm font-black text-slate-900">${s.mh.toLocaleString()}</td>
-                    <td class="px-8 py-5">
-                        <div class="flex items-center gap-3">
-                            <span class="text-xs font-black text-slate-800">${s.rate}%</span>
-                            <div class="w-16 bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                                <div class="h-full" style="width: ${s.rate}%; background-color: ${s.color}"></div>
-                            </div>
-                        </div>
-                    </td>
-                    <td class="px-8 py-5">
-                        <div class="flex items-center justify-center gap-4">
-                            <div class="flex flex-col items-center">
-                                <span class="text-[9px] font-black text-slate-400 uppercase leading-none mb-1">Detected</span>
-                                <span class="text-xs font-black ${s.dupCount > 0 ? 'text-blue-600' : 'text-slate-300'}">${s.dupCount}개 그룹</span>
-                            </div>
-                            <a href="history_analysis.html?dept=${encodeURIComponent(s.name)}" 
-                               class="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white text-[11px] font-black rounded-xl hover:from-indigo-500 hover:to-blue-500 hover:scale-105 hover:shadow-lg hover:shadow-indigo-200 transition-all shadow-md active:scale-95 group ring-4 ring-indigo-50">
-                                <i data-lucide="scan-search" class="w-3.5 h-3.5 group-hover:rotate-12 transition-transform"></i>
-                                <span class="leading-none">중복 분석</span>
-                            </a>
-                        </div>
-                    </td>
-                </tr>
-            `).join('');
-
-            // Mobile Card Rendering
-            const cardContainer = document.getElementById('dept-cards-container');
-            cardContainer.innerHTML = deptStats.map(s => `
-                <div class="p-5 border-b border-slate-100 last:border-0">
-                    <div class="flex items-center justify-between mb-4">
-                        <div class="flex items-center gap-2">
-                            <div class="w-2 h-6 rounded-full" style="background-color: ${s.color}"></div>
-                            <span class="font-black text-slate-800 text-sm">${s.name}</span>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-3 gap-2 mb-4">
-                        <div class="bg-slate-50/50 p-2 rounded-xl text-center">
-                            <p class="text-[8px] font-bold text-slate-400 uppercase">전체</p>
-                            <p class="text-sm font-black text-slate-700">${s.total}</p>
-                        </div>
-                        <div class="bg-slate-50/50 p-2 rounded-xl text-center">
-                            <p class="text-[8px] font-bold text-slate-400 uppercase">완료</p>
-                            <p class="text-sm font-black text-emerald-600">${s.comp}</p>
-                        </div>
-                        <div class="bg-slate-50/50 p-2 rounded-xl text-center">
-                            <p class="text-[8px] font-bold text-slate-400 uppercase">공량</p>
-                            <p class="text-sm font-black text-slate-700">${s.mh.toLocaleString()}</p>
-                        </div>
-                    </div>
-
-                    <div class="flex items-center gap-4">
-                        <div class="flex-1">
-                            <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                                <div class="h-full transition-all duration-1000" style="width: ${s.rate}%; background-color: ${s.color}"></div>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-3">
-                            <div class="flex flex-col items-end whitespace-nowrap">
-                                <span class="text-[8px] font-black text-slate-400 uppercase leading-none mb-0.5">Detected</span>
-                                <span class="text-[10px] font-black ${s.dupCount > 0 ? 'text-blue-600' : 'text-slate-300'}">${s.dupCount}개 그룹</span>
-                            </div>
-                            <a href="history_analysis.html?dept=${encodeURIComponent(s.name)}" 
-                               class="inline-flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white text-[10px] font-black rounded-xl hover:from-indigo-500 hover:to-blue-500 active:scale-95 transition-all shadow-md ring-4 ring-indigo-50">
-                                <i data-lucide="scan-search" class="w-3 h-3"></i>
-                                <span class="leading-none">중복 분석</span>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-
-            // 3. Doughnut Chart (Dept MH Share)
-            const ctx1 = document.getElementById('deptMhChart').getContext('2d');
-            if (mhChart) mhChart.destroy();
-            mhChart = new Chart(ctx1, {
-                type: 'doughnut',
-                data: {
-                    labels: deptStats.map(s => s.name),
-                    datasets: [{
-                        data: deptStats.map(s => s.mh),
-                        backgroundColor: deptStats.map(s => s.color),
-                        borderWidth: 0,
-                        hoverOffset: 20
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    cutout: '75%',
-                    plugins: {
-                        legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 6, font: { weight: 'bold', size: window.innerWidth < 768 ? 10 : 12 } } }
-                    }
+            const countDeltaEl = document.getElementById('kpi-count-delta');
+            const mhDeltaEl = document.getElementById('kpi-mh-delta');
+            const countSubEl = document.getElementById('kpi-count-sub');
+            if (activeMonth !== 'ALL') {
+                const curM = parseMonthNum(activeMonth);
+                const prevM = curM > 1 ? curM - 1 : 0;
+                const prevTasks = prevM > 0 ? deptTasks.filter(t => t.monthNum === prevM) : [];
+                if (prevM > 0 && prevTasks.length > 0) {
+                    const prevCnt = prevTasks.length;
+                    const prevMh = Number(prevTasks.reduce((s, t) => s + t.mhNum, 0).toFixed(1));
+                    const dCnt = totalCount - prevCnt;
+                    const dMh = Number((totalMh - prevMh).toFixed(1));
+                    countDeltaEl.innerHTML = dCnt > 0 ? `<span class="text-rose-600">▲+${dCnt}</span>` : (dCnt < 0 ? `<span class="text-blue-600">▼${dCnt}</span>` : `<span class="text-slate-400">0</span>`);
+                    mhDeltaEl.innerHTML = dMh > 0 ? `<span class="text-rose-600">▲+${dMh}</span>` : (dMh < 0 ? `<span class="text-blue-600">▼${dMh}</span>` : `<span class="text-slate-400">0</span>`);
+                    countSubEl.textContent = `${prevM}월(${prevCnt}건 · ${prevMh} M/H) 대비`;
+                } else {
+                    countDeltaEl.textContent = '';
+                    mhDeltaEl.textContent = '';
+                    countSubEl.textContent = `${activeMonth} 단일 실적`;
                 }
-            });
-
-            // 4. Bar Chart (Top Designers by MH)
-            const designerMh = {};
-            allData.forEach(t => {
-                if (t.designer) {
-                    designerMh[t.designer] = (designerMh[t.designer] || 0) + (parseFloat(t.manHour) || 0);
-                }
-            });
-
-            const topDesigners = Object.entries(designerMh)
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 5);
-
-            const ctx2 = document.getElementById('designerChart').getContext('2d');
-            if (dsChart) dsChart.destroy();
-            dsChart = new Chart(ctx2, {
-                type: 'bar',
-                data: {
-                    labels: topDesigners.map(d => d[0]),
-                    datasets: [{
-                        label: '공량 집계 (M/H)',
-                        data: topDesigners.map(d => d[1]),
-                        backgroundColor: '#6366f1',
-                        borderRadius: 8,
-                        barThickness: window.innerWidth < 768 ? 16 : 32
-                    }]
-                },
-                options: {
-                    indexAxis: 'y',
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        x: { grid: { display: false }, ticks: { font: { weight: 'bold', size: 10 } } },
-                        y: { grid: { display: false }, ticks: { font: { weight: 'bold', size: 10 } } }
-                    }
-                }
-            });
-            // Initialize mobile chart tab view
-            if (window.innerWidth < 768) {
-                switchTab('mh');
+            } else {
+                const activeMonthCnt = new Set(scopedTasks.map(t => t.monthNum).filter(n => n > 0)).size || 1;
+                countDeltaEl.textContent = '';
+                mhDeltaEl.textContent = '';
+                countSubEl.textContent = `월평균 ${(totalCount / activeMonthCnt).toFixed(1)}건 (${activeMonthCnt}개월 누적)`;
             }
+
+            // 2. 월별 콤보 SVG 차트
+            renderMonthlyChart(deptTasks);
+
+            // 3. 설비 유형별 분석
+            const catMap = {};
+            EQUIPMENT_CATEGORIES.forEach(c => { catMap[c.id] = { cat: c, tasks: [], mh: 0 }; });
+            scopedTasks.forEach(t => {
+                const cat = classifyEquipmentCategory(t.title);
+                catMap[cat.id].tasks.push(t);
+                catMap[cat.id].mh += t.mhNum;
+            });
+            const catRows = Object.values(catMap)
+                .map(x => ({ ...x, count: x.tasks.length, mh: Number(x.mh.toFixed(1)) }))
+                .filter(x => x.count > 0)
+                .sort((a, b) => categorySortMode === 'mh' ? (b.mh - a.mh) : (b.count - a.count));
+
+            const maxCatMetric = Math.max(1, ...catRows.map(r => categorySortMode === 'mh' ? r.mh : r.count));
+            const catWrap = document.getElementById('category-bars-wrap');
+            if (catRows.length === 0) {
+                catWrap.innerHTML = `<div class="py-8 text-center text-xs font-bold text-slate-400">표시할 작업 데이터가 없습니다.</div>`;
+            } else {
+                catWrap.innerHTML = catRows.map(r => {
+                    const metric = categorySortMode === 'mh' ? r.mh : r.count;
+                    const pct = Math.max(4, Math.round((metric / maxCatMetric) * 100));
+                    const sharePct = totalCount > 0 ? Math.round((r.count / totalCount) * 100) : 0;
+                    const ddIdx = registerDrilldown(
+                        `${r.cat.name} 작업 목록`,
+                        `총 ${r.count}건 · 누적 ${r.mh} M/H (${activeMonth === 'ALL' ? '연간 전체' : activeMonth})`,
+                        r.tasks
+                    );
+                    return `
+                        <button type="button" onclick="openDrilldownByIdx(${ddIdx})"
+                            class="w-full text-left p-2 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-all group">
+                            <div class="flex items-center justify-between gap-2 text-xs mb-1">
+                                <span class="font-extrabold text-slate-800 group-hover:text-blue-700 flex items-center gap-1.5 min-w-0 truncate">
+                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${r.cat.color};"></span>
+                                    <span class="truncate">${escapeHtml(r.cat.name)}</span>
+                                </span>
+                                <span class="text-[11px] font-bold text-slate-600 shrink-0 whitespace-nowrap">
+                                    <b class="text-slate-900">${r.count}건</b>(${sharePct}%) · <b class="text-indigo-700">${r.mh} M/H</b>
+                                </span>
+                            </div>
+                            <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${r.cat.color};"></div>
+                            </div>
+                        </button>`;
+                }).join('');
+            }
+
+            // 4. 호기별 집중도
+            const unitOrder = ['3호기', '4호기', '공용/복수', '1·2호기', '공통/기타'];
+            const unitColors = { '3호기': '#2563eb', '4호기': '#4f46e5', '공용/복수': '#0ea5e9', '1·2호기': '#10b981', '공통/기타': '#94a3b8' };
+            const unitMap = {};
+            unitOrder.forEach(u => { unitMap[u] = { unit: u, tasks: [], mh: 0 }; });
+            scopedTasks.forEach(t => {
+                const u = classifyUnit(t.title);
+                unitMap[u].tasks.push(t);
+                unitMap[u].mh += t.mhNum;
+            });
+            const unitRows = unitOrder
+                .map(u => ({ ...unitMap[u], count: unitMap[u].tasks.length, mh: Number(unitMap[u].mh.toFixed(1)) }))
+                .filter(u => u.count > 0);
+            const maxUnitCnt = Math.max(1, ...unitRows.map(u => u.count));
+            const unitWrap = document.getElementById('unit-breakdown-wrap');
+            if (unitRows.length === 0) {
+                unitWrap.innerHTML = `<div class="py-6 text-center text-xs font-bold text-slate-400">데이터 없음</div>`;
+            } else {
+                unitWrap.innerHTML = unitRows.map(u => {
+                    const share = totalCount > 0 ? Math.round((u.count / totalCount) * 100) : 0;
+                    const barW = Math.max(6, Math.round((u.count / maxUnitCnt) * 100));
+                    const ddIdx = registerDrilldown(
+                        `${u.unit} 작업 목록`,
+                        `총 ${u.count}건 (${share}%) · 누적 ${u.mh} M/H`,
+                        u.tasks
+                    );
+                    return `
+                        <button type="button" onclick="openDrilldownByIdx(${ddIdx})"
+                            class="w-full text-left hover:bg-slate-50 p-1.5 rounded-lg transition-colors">
+                            <div class="flex items-center justify-between text-[11px] mb-1">
+                                <span class="font-extrabold text-slate-800">${u.unit}</span>
+                                <span class="font-bold text-slate-600"><b class="text-slate-900">${u.count}건</b>(${share}%) · ${u.mh} M/H</span>
+                            </div>
+                            <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full rounded-full" style="width:${barW}%; background:${unitColors[u.unit]};"></div>
+                            </div>
+                        </button>`;
+                }).join('');
+            }
+
+            // 5. 부서별 실적 요약
+            const visibleDepts = getVisibleDepts();
+            const deptWrap = document.getElementById('dept-summary-wrap');
+            deptWrap.innerHTML = visibleDepts.map(d => {
+                const raw = (tasksByDept[d.id] || []).filter(t => includeInactiveDepts || !isTestTask(t));
+                const list = activeMonth === 'ALL' ? raw : raw.filter(t => `${parseMonthNum(t.sheet)}월` === activeMonth);
+                const comp = list.filter(isCompletedTask).length;
+                const mh = Number(list.reduce((s, t) => s + (parseFloat(t.manHour) || 0), 0).toFixed(1));
+                const r = list.length > 0 ? Math.round((comp / list.length) * 100) : 0;
+                const avg = list.length > 0 ? (mh / list.length).toFixed(1) : '0';
+                return `
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full shrink-0" style="background:${d.color};"></span>
+                                <span class="text-xs font-black text-slate-900 truncate">${escapeHtml(d.name)}</span>
+                                <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">${r}%</span>
+                            </div>
+                            <div class="text-[10.5px] font-semibold text-slate-500 mt-0.5">
+                                ${list.length}건 · <b class="text-slate-800">${mh} M/H</b> · 평균 ${avg} M/H
+                            </div>
+                        </div>
+                        <a href="./history_analysis.html?dept=${encodeURIComponent(d.name)}"
+                            class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-indigo-700 text-[10.5px] font-extrabold shrink-0 transition-colors">
+                            중복분석 →
+                        </a>
+                    </div>`;
+            }).join('');
+
+            // 6. 미완료 작업 현황
+            const pendBadge = document.getElementById('pending-list-badge');
+            const pendWrap = document.getElementById('pending-list-wrap');
+            if (pendBadge) pendBadge.textContent = `${pendingTasks.length}건`;
+            if (pendingTasks.length === 0) {
+                pendWrap.innerHTML = `<div class="py-8 text-center text-xs font-bold text-emerald-600">현재 미완료 작업이 없습니다 ✓</div>`;
+            } else {
+                const sortedPend = [...pendingTasks].sort((a, b) => {
+                    const da = (a.daysLeft === null || a.daysLeft === undefined) ? 9999 : Number(a.daysLeft);
+                    const db = (b.daysLeft === null || b.daysLeft === undefined) ? 9999 : Number(b.daysLeft);
+                    return da - db;
+                });
+                const showPend = sortedPend.slice(0, 6);
+                let pendHtml = showPend.map(t => {
+                    const dTxt = (t.daysLeft !== null && t.daysLeft !== undefined)
+                        ? (Number(t.daysLeft) < 0 ? `D+${Math.abs(t.daysLeft)}` : (Number(t.daysLeft) === 0 ? 'D-Day' : `D-${t.daysLeft}`))
+                        : (t.deadline || '-');
+                    const dCls = (t.daysLeft !== null && Number(t.daysLeft) <= 5)
+                        ? 'bg-rose-100 text-rose-700 border-rose-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200';
+                    return `
+                        <div class="p-2 rounded-xl bg-slate-50/80 border border-slate-200/70">
+                            <div class="flex items-center justify-between gap-1.5 mb-0.5">
+                                <div class="flex items-center gap-1 min-w-0">
+                                    <span class="px-1.5 py-0.5 rounded border text-[9.5px] font-black ${t.deptBadgeCls}">${escapeHtml(t.deptShort)}</span>
+                                    <span class="text-[10px] font-bold text-slate-400">${escapeHtml(t.sheet)} · ${escapeHtml(t.designer || '미지정')}</span>
+                                </div>
+                                <span class="px-1.5 py-0.5 rounded border text-[10px] font-black shrink-0 ${dCls}">${escapeHtml(dTxt)}</span>
+                            </div>
+                            <p class="text-[11.5px] font-extrabold text-slate-800 leading-snug line-clamp-2">${escapeHtml(t.title)}</p>
+                        </div>`;
+                }).join('');
+                if (sortedPend.length > 6) {
+                    const ddIdx = registerDrilldown('미완료 작업 전체 목록', `총 ${sortedPend.length}건 (마감일순)`, sortedPend);
+                    pendHtml += `<button type="button" onclick="openDrilldownByIdx(${ddIdx})" class="w-full py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-extrabold">+ ${sortedPend.length - 6}건 더보기</button>`;
+                }
+                pendWrap.innerHTML = pendHtml;
+            }
+
+            // 7. 고공량 대형 작업 TOP 5
+            const topMhTasks = [...scopedTasks].filter(t => t.mhNum > 0).sort((a, b) => b.mhNum - a.mhNum).slice(0, 5);
+            const topMhWrap = document.getElementById('top-mh-wrap');
+            if (topMhTasks.length === 0) {
+                topMhWrap.innerHTML = `<div class="py-8 text-center text-xs font-bold text-slate-400">공량 데이터가 없습니다.</div>`;
+            } else {
+                topMhWrap.innerHTML = topMhTasks.map((t, idx) => `
+                    <div class="p-2 rounded-xl bg-slate-50/80 border border-slate-200/70 flex items-start justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1 mb-0.5">
+                                <span class="w-4 h-4 rounded bg-indigo-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shrink-0">${idx + 1}</span>
+                                <span class="px-1.5 py-0.5 rounded border text-[9.5px] font-black ${t.deptBadgeCls}">${escapeHtml(t.deptShort)}</span>
+                                <span class="text-[10px] font-bold text-slate-400">${escapeHtml(t.sheet)} · ${escapeHtml(t.designer || '미지정')}</span>
+                            </div>
+                            <p class="text-[11.5px] font-extrabold text-slate-800 leading-snug line-clamp-2">${escapeHtml(t.title)}</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black shrink-0 whitespace-nowrap">${t.mhNum} M/H</span>
+                    </div>`).join('');
+            }
+
+            // 8. 만성 반복 설비 TOP 5
+            const repLink = document.getElementById('full-history-link');
+            if (repLink) {
+                const targetDeptObj = activeDeptId !== 'ACTIVE_ALL'
+                    ? DEPARTMENTS.find(d => d.id === activeDeptId)
+                    : (visibleDepts.find(d => d.id === 'boiler') || visibleDepts[0]);
+                if (targetDeptObj) repLink.href = `./history_analysis.html?dept=${encodeURIComponent(targetDeptObj.name)}`;
+            }
+            const repWrap = document.getElementById('repeat-list-wrap');
+            if (repeatGroups.length === 0) {
+                repWrap.innerHTML = `<div class="py-8 text-center text-xs font-bold text-slate-400">반복 발생 설비가 없습니다.</div>`;
+            } else {
+                repWrap.innerHTML = repeatGroups.slice(0, 5).map((g, idx) => {
+                    const ddIdx = registerDrilldown(
+                        `반복 설비: ${g.label}`,
+                        `총 ${g.count}회 반복 발생 · 누적 ${g.totalMh} M/H`,
+                        g.tasks
+                    );
+                    return `
+                        <button type="button" onclick="openDrilldownByIdx(${ddIdx})"
+                            class="w-full text-left p-2 rounded-xl bg-slate-50/80 hover:bg-rose-50/50 border border-slate-200/70 hover:border-rose-200 transition-colors flex items-start justify-between gap-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1 mb-0.5">
+                                    <span class="w-4 h-4 rounded bg-rose-600 text-white text-[9.5px] font-black inline-flex items-center justify-center shrink-0">${idx + 1}</span>
+                                    <span class="px-1.5 py-0.5 rounded border text-[9.5px] font-black ${g.deptBadgeCls}">${escapeHtml(g.deptShort)}</span>
+                                    <span class="text-[10px] font-bold text-slate-400">누적 ${g.totalMh} M/H</span>
+                                </div>
+                                <p class="text-[11.5px] font-extrabold text-slate-800 leading-snug line-clamp-2">${escapeHtml(g.label)}</p>
+                            </div>
+                            <span class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-black shrink-0 whitespace-nowrap">${g.count}회</span>
+                        </button>`;
+                }).join('');
+            }
+
+            // 9. 설계자별 실적 TOP 6
+            const desMap = {};
+            scopedTasks.forEach(t => {
+                const name = String(t.designer || '미지정').trim() || '미지정';
+                if (!desMap[name]) desMap[name] = { name, tasks: [], mh: 0 };
+                desMap[name].tasks.push(t);
+                desMap[name].mh += t.mhNum;
+            });
+            const topDesigners = Object.values(desMap)
+                .map(x => ({ ...x, count: x.tasks.length, mh: Number(x.mh.toFixed(1)) }))
+                .sort((a, b) => (b.mh - a.mh) || (b.count - a.count))
+                .slice(0, 6);
+            const desWrap = document.getElementById('designer-grid-wrap');
+            if (topDesigners.length === 0) {
+                desWrap.innerHTML = `<div class="col-span-full py-6 text-center text-xs font-bold text-slate-400">데이터 없음</div>`;
+            } else {
+                desWrap.innerHTML = topDesigners.map((d, idx) => {
+                    const avg = d.count > 0 ? (d.mh / d.count).toFixed(1) : '0';
+                    const ddIdx = registerDrilldown(
+                        `${d.name} 설계자 작업 목록`,
+                        `총 ${d.count}건 · 누적 ${d.mh} M/H (평균 ${avg} M/H)`,
+                        d.tasks
+                    );
+                    return `
+                        <button type="button" onclick="openDrilldownByIdx(${ddIdx})"
+                            class="text-left p-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/50 border border-slate-200/80 hover:border-indigo-300 transition-all">
+                            <div class="flex items-center justify-between gap-1 mb-1">
+                                <span class="text-xs font-black text-slate-900 truncate">${idx + 1}. ${escapeHtml(d.name)}</span>
+                                <span class="text-[10px] font-extrabold text-slate-500 shrink-0">${d.count}건</span>
+                            </div>
+                            <div class="text-sm font-black text-indigo-700">${d.mh.toLocaleString()} <span class="text-[10px] font-bold text-slate-400">M/H</span></div>
+                            <div class="text-[10px] font-semibold text-slate-400 mt-0.5">평균 ${avg} M/H/건</div>
+                        </button>`;
+                }).join('');
+            }
+
+            lucide.createIcons();
         }
 
-        window.onload = fetchAllData;
+        let toastTimer = null;
+        function showToast(msg, durationMs) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'pointer-events-none');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'pointer-events-none');
+                el.classList.remove('opacity-100');
+            }, durationMs || 3000);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            fetchAllData(false);
+        });
     </script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>

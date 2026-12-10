@@ -4,305 +4,982 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0c2461">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="ONE PLANT">
-    <meta name="theme-color" content="#f8fafc">
     <link rel="manifest" href="../manifest.json">
     <link rel="apple-touch-icon" href="../icons/icon-180.png">
     <link rel="stylesheet" href="../shared/pwa.css">
-    <title>부서 상세 이력 분석</title>
+    <title>ONE PLANT - 작업지시서 반복 이력 분석</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
+        html {
+            scrollbar-gutter: stable;
+        }
         body {
-            font-family: 'Inter', sans-serif;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
             -webkit-tap-highlight-color: transparent;
         }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-        .duplicate-row {
-            transition: all 0.3s ease;
+        /* 중복 핵심 단어: 테두리/배경 없이 텍스트만 찐하고 은은하게 반짝임 */
+        @keyframes dupTextShimmer {
+            0%, 100% {
+                color: #1d4ed8;
+                text-shadow: 0 0 0 rgba(59, 130, 246, 0);
+            }
+            50% {
+                color: #2563eb;
+                text-shadow: 0 0 7px rgba(59, 130, 246, 0.42);
+            }
         }
-
-        .duplicate-row.open {
-            background: rgba(59, 130, 246, 0.03);
+        .dup-kw-glow {
+            background: transparent;
+            border: none;
+            padding: 0;
+            margin: 0;
+            font-weight: 900;
+            color: #1d4ed8;
+            animation: dupTextShimmer 2.4s ease-in-out infinite;
         }
     </style>
 </head>
 
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-    <div id="app" class="p-4 md:p-8 max-w-5xl mx-auto">
-        <!-- Header -->
-        <div class="flex items-center gap-4 mb-8">
-            <a href="total_stats.html"
-                class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all shadow-sm">
-                <i data-lucide="arrow-left" class="w-6 h-6 text-slate-600"></i>
-            </a>
-            <div>
-                <h1 id="dept-title" class="text-2xl md:text-3xl font-black tracking-tight text-slate-900">부서 분석 <span
-                        class="text-blue-600">History</span></h1>
-                <p class="text-slate-500 font-bold text-xs tracking-wide uppercase mt-1">Duplicate Work Detection &
-                    Management</p>
-            </div>
-        </div>
+<body class="min-h-screen flex flex-col">
 
-        <!-- summary stats for analysis -->
-        <div class="grid grid-cols-3 gap-2 md:gap-4 mb-8">
-            <div class="bg-white p-3 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm">
-                <p class="text-[8px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">중복 작업 그룹
-                </p>
-                <p id="dup-groups" class="text-lg md:text-3xl font-black text-slate-900">0</p>
-            </div>
-            <div class="bg-white p-3 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm">
-                <p class="text-[8px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">중복발생 건수
-                </p>
-                <p id="dup-total-count" class="text-lg md:text-3xl font-black text-blue-600">0</p>
-            </div>
-            <div class="bg-white p-3 md:p-6 rounded-2xl md:rounded-3xl border border-slate-100 shadow-sm">
-                <p class="text-[8px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">중복작업 총공량
-                </p>
-                <p id="dup-total-mh" class="text-lg md:text-3xl font-black text-slate-900">0 <span
-                        class="text-[10px] md:text-sm text-slate-400">M/H</span></p>
-            </div>
-        </div>
-
-        <div class="mb-4 flex items-center justify-between px-2">
-            <h3 class="text-lg font-black text-slate-800 flex items-center gap-2">
-                <i data-lucide="layers" class="text-blue-500"></i> 집중 관리 대상 (2회 이상 반복)
-            </h3>
-            <span id="target-dept-label"
-                class="px-3 py-1 bg-slate-200 text-slate-700 text-[10px] font-black rounded-full uppercase">---</span>
-        </div>
-
-        <!-- Result List -->
-        <div id="duplicate-list" class="space-y-4">
-            <!-- Loading State -->
-            <div class="bg-white p-12 rounded-[2rem] border border-slate-100 shadow-sm text-center">
-                <div
-                    class="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent mb-4">
+    <!-- 상단 고정 헤더 (3단계 딥 오션 네이비 · max-w-7xl 통일) -->
+    <header class="bg-gradient-to-r from-blue-800 via-blue-950 to-slate-950 text-white border-b border-blue-900/80 sticky top-0 z-40 shadow-md">
+        <div class="max-w-7xl w-full mx-auto px-3 md:px-6 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="./total_stats.html"
+                    class="w-9 h-9 rounded-xl bg-white/12 hover:bg-white/22 border border-white/15 text-white flex items-center justify-center shrink-0 transition-colors"
+                    title="통합 통계로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black text-white tracking-tight truncate">작업지시서 반복 이력 분석</h1>
+                        <span id="header-dept-badge"
+                            class="px-2 py-0.5 rounded-full bg-sky-400/20 border border-sky-300/35 text-sky-100 text-[10px] font-black shrink-0">-</span>
+                    </div>
+                    <p class="text-[10px] md:text-xs text-sky-200/80 font-semibold truncate">만성 반복 설비 자동 탐지 · 월별 재발 패턴 · 누적 공량 분석</p>
                 </div>
-                <p class="text-slate-500 font-bold">데이터 분석 중...</p>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="printAnalysisReport()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-500/90 hover:bg-sky-400 text-white text-xs font-extrabold shadow-sm transition-colors active:scale-95"
+                    title="현재 반복 이력 분석 결과 A4 인쇄">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span>인쇄</span>
+                </button>
+                <button type="button" onclick="fetchAllDepts(true)" title="시트 최신 데이터 다시 분석"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/12 hover:bg-white/22 border border-white/15 text-white text-xs font-bold transition-colors active:scale-95">
+                    <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">새로고침</span>
+                </button>
             </div>
         </div>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-24 lg:pb-12 space-y-3 flex-1">
+
+        <!-- 1. 상단 필터 & 분석 옵션 바 -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-2.5 md:p-3 shadow-sm space-y-2">
+            <!-- 1줄: 부서 선택 + 최소 반복 횟수 + 호기 구분 옵션 -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0 max-w-full">
+                    <span class="w-1 h-4 rounded-full bg-indigo-600 shrink-0"></span>
+                    <div id="dept-tabs-bar"
+                        class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/90 overflow-x-auto no-scrollbar max-w-full text-xs font-bold">
+                        <!-- Dynamic Dept Tabs -->
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 flex-wrap ml-auto">
+                    <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold">
+                        <button type="button" onclick="setMinRepeat(2)" data-minrep="2" class="minrep-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">2회+</button>
+                        <button type="button" onclick="setMinRepeat(3)" data-minrep="3" class="minrep-btn px-2 py-1 rounded-md text-slate-600 hover:text-slate-900">3회+</button>
+                        <button type="button" onclick="setMinRepeat(5)" data-minrep="5" class="minrep-btn px-2 py-1 rounded-md text-slate-600 hover:text-slate-900">5회+</button>
+                    </div>
+                    <label title="체크 시 3·4호기와 Soot Blower·밸브 기기번호(#26 vs #52 등)를 정확히 구분해 분석합니다."
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" id="split-unit-chk" checked onchange="renderAnalysis()" class="w-3.5 h-3.5 rounded accent-indigo-600">
+                        <span>호기·기기번호 구분</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 2줄: 검색 + 설비유형 필터 + 정렬 -->
+            <div class="flex flex-col md:flex-row md:items-center gap-2 pt-2 border-t border-slate-100">
+                <div class="relative flex-1 min-w-0 md:max-w-xs lg:max-w-sm">
+                    <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="analysis-search" oninput="renderAnalysis()"
+                        placeholder="설비명, 작업내용, 설계자 검색..."
+                        class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:bg-white">
+                </div>
+
+                <div class="flex items-center gap-1.5 flex-wrap md:ml-auto">
+                    <select id="category-filter-select" onchange="renderAnalysis()" aria-label="설비 유형 필터"
+                        class="op-compact-select px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-extrabold text-slate-700 focus:outline-none focus:border-indigo-500">
+                        <option value="ALL">전체 설비 유형</option>
+                        <option value="sb">Soot Blower (SB)</option>
+                        <option value="motor">전동기 · 모터 · 펌프</option>
+                        <option value="valve">밸브 · MOV · 댐퍼</option>
+                        <option value="power">전원 · 배전반 · 케이블</option>
+                        <option value="light">조명설비</option>
+                        <option value="heater">히터 · 동결방지(EHT)</option>
+                        <option value="etc">기타 일반정비</option>
+                    </select>
+
+                    <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/90 text-[11px] font-bold">
+                        <button type="button" onclick="setSortMode('count')" data-sort="count" class="sort-btn px-2.5 py-1 rounded-lg bg-slate-900 text-white font-extrabold shadow-sm">반복 횟수순</button>
+                        <button type="button" onclick="setSortMode('mh')" data-sort="mh" class="sort-btn px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900">누적 공량순</button>
+                        <button type="button" onclick="setSortMode('recent')" data-sort="recent" class="sort-btn px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900">최근 발생순</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 초기 로딩 상태 -->
+        <div id="loading-box" class="hidden bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-sm">
+            <div class="w-9 h-9 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-3"></div>
+            <p class="text-sm font-extrabold text-slate-700">반복 작업 이력을 분석하는 중...</p>
+        </div>
+
+        <!-- 분석 본문 -->
+        <div id="analysis-body" class="space-y-3">
+
+            <!-- 2. 핵심 요약 액션 카드 4개 (각 카드 클릭 시 바로 필터·정렬·1위 설비 이동) -->
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <!-- 카드 1: 전체 반복 설비 (클릭 시 2회+ 전체 초기화) -->
+                <button type="button" id="kpi-card-all" onclick="clickKpiAll()"
+                    class="text-left bg-white hover:bg-blue-50/40 rounded-2xl border border-slate-200 hover:border-blue-300 px-3 py-2.5 shadow-sm transition-all active:scale-[0.98]">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">반복 설비 전체</span>
+                        <span class="text-[10px] font-extrabold text-blue-600">전체 보기</span>
+                    </div>
+                    <div class="mt-1 flex items-baseline gap-1.5">
+                        <span id="kpi-groups" class="text-xl md:text-2xl font-black text-slate-900">0</span>
+                        <span class="text-[11px] font-bold text-slate-400">개 설비</span>
+                        <span id="kpi-count-share" class="ml-auto text-[10.5px] font-black text-blue-600">0건</span>
+                    </div>
+                    <p id="kpi-count-sub" class="mt-0.5 text-[10px] font-semibold text-slate-400 truncate">2회 이상 반복 발생</p>
+                </button>
+
+                <!-- 카드 2: 3회 이상 집중관리 (클릭 시 3회+ 필터 토글) -->
+                <button type="button" id="kpi-card-severe" onclick="clickKpiSevere()"
+                    class="text-left bg-white hover:bg-rose-50/40 rounded-2xl border border-slate-200 hover:border-rose-300 px-3 py-2.5 shadow-sm transition-all active:scale-[0.98]">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-rose-600">3회+ 집중관리</span>
+                        <span class="text-[10px] font-extrabold text-rose-500">모아보기 →</span>
+                    </div>
+                    <div class="mt-1 flex items-baseline gap-1.5">
+                        <span id="kpi-severe-count" class="text-xl md:text-2xl font-black text-rose-600">0</span>
+                        <span class="text-[11px] font-bold text-rose-300">개 설비</span>
+                    </div>
+                    <p id="kpi-groups-sub" class="mt-0.5 text-[10px] font-semibold text-slate-400 truncate">누르면 3회 이상만 필터</p>
+                </button>
+
+                <!-- 카드 3: 반복 투입 공량 (클릭 시 공량 높은 순 정렬) -->
+                <button type="button" id="kpi-card-mh" onclick="clickKpiMhSort()"
+                    class="text-left bg-white hover:bg-indigo-50/40 rounded-2xl border border-slate-200 hover:border-indigo-300 px-3 py-2.5 shadow-sm transition-all active:scale-[0.98]">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-slate-500">반복 투입 공량</span>
+                        <span class="text-[10px] font-extrabold text-indigo-600">공량순 →</span>
+                    </div>
+                    <div class="mt-1 flex items-baseline gap-1.5">
+                        <span id="kpi-mh" class="text-xl md:text-2xl font-black text-indigo-700">0</span>
+                        <span class="text-[11px] font-bold text-slate-400">M/H</span>
+                        <span id="kpi-mh-share" class="ml-auto text-[10.5px] font-black text-indigo-600">0%</span>
+                    </div>
+                    <p id="kpi-mh-sub" class="mt-0.5 text-[10px] font-semibold text-slate-400 truncate">누르면 공량 많은 순 정렬</p>
+                </button>
+
+                <!-- 카드 4: 최다 반복 1위 (클릭 시 1위 설비 카드 자동 펼침 & 이동) -->
+                <button type="button" id="kpi-card-top" onclick="clickKpiJumpTop()"
+                    class="text-left bg-white hover:bg-amber-50/50 rounded-2xl border border-slate-200 hover:border-amber-300 px-3 py-2.5 shadow-sm transition-all active:scale-[0.98]">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-extrabold text-amber-700">최다 반복 1위</span>
+                        <span class="text-[10px] font-extrabold text-amber-600">바로 보기 ↓</span>
+                    </div>
+                    <p id="kpi-top-name" class="mt-1 text-xs font-black text-slate-900 truncate">-</p>
+                    <p id="kpi-top-sub" class="mt-0.5 text-[10px] font-bold text-amber-700 truncate">-</p>
+                </button>
+            </section>
+
+            <!-- 3. 결과 목록 헤더 -->
+            <div class="flex items-center justify-between gap-2 px-1">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h2 class="text-xs md:text-sm font-black text-slate-800 truncate">집중 관리 대상 목록</h2>
+                    <span id="list-summary-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10.5px] font-black shrink-0">0개</span>
+                </div>
+                <span class="text-[10.5px] font-semibold text-slate-400 hidden sm:inline">카드를 눌러 월별 발생 이력 및 재발 간격을 확인하세요</span>
+            </div>
+
+            <!-- 4. 반복 설비 아코디언 카드 목록 -->
+            <section id="duplicate-list" class="space-y-1.5">
+                <!-- Dynamic Cards -->
+            </section>
+        </div>
+
+    </main>
+
+    <!-- 토스트 -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
     </div>
 
     <script>
         const DEPARTMENTS = [
-            { name: '터빈전기과', url: 'https://script.google.com/macros/s/AKfycbxWHz_YXzcB1GK_2nuDrsoj0utHHKzuIOBxOwGb7GEDEf4d29yO5Sghia6H60g9kHDKUA/exec' },
-            { name: '보일러전기과', url: 'https://script.google.com/macros/s/AKfycbztiL9SS1UnMbM00yKfiDLnNkLNjmAGCP1vwDs0mcjUohp9lgDy9NB9z47SvulvIeuGFQ/exec' },
-            { name: '전력기기과', url: 'https://script.google.com/macros/s/AKfycbwJJQj2kHIXFm4yjlV5hTQbNShlZ1lwVYZC37mXHOxnT_W5SHztcUkY9yEv-tNZnana/exec' },
-            { name: '전자회로과', url: 'https://script.google.com/macros/s/AKfycbwsP64-5IFbT8aqGm8sGqG4xbzJVX8lEhMS23coatKlcTlpgiwlw5xpU5Q1i4cQbCmU/exec' },
-            { name: '탈황전기과', url: 'https://script.google.com/macros/s/AKfycbyPvldzj-jHf2FP3NmyTCPCUV_P6v57FdxBPZEWGaNpfwTIKYfZkKYf13aWJEO0U72CZA/exec' }
+            {
+                id: 'turbine',
+                name: '터빈전기과',
+                shortName: '터빈전기',
+                color: '#4f46e5',
+                badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                url: 'https://script.google.com/macros/s/AKfycbxWHz_YXzcB1GK_2nuDrsoj0utHHKzuIOBxOwGb7GEDEf4d29yO5Sghia6H60g9kHDKUA/exec',
+                cacheKey: 'task_data_cache'
+            },
+            {
+                id: 'boiler',
+                name: '보일러전기과',
+                shortName: '보일러전기',
+                color: '#ea580c',
+                badgeCls: 'bg-orange-50 text-orange-700 border-orange-200',
+                url: 'https://script.google.com/macros/s/AKfycbztiL9SS1UnMbM00yKfiDLnNkLNjmAGCP1vwDs0mcjUohp9lgDy9NB9z47SvulvIeuGFQ/exec',
+                cacheKey: 'task_data_cache_boiler'
+            },
+            {
+                id: 'power',
+                name: '전력기기과',
+                shortName: '전력기기',
+                color: '#2563eb',
+                badgeCls: 'bg-blue-50 text-blue-700 border-blue-200',
+                url: 'https://script.google.com/macros/s/AKfycbwJJQj2kHIXFm4yjlV5hTQbNShlZ1lwVYZC37mXHOxnT_W5SHztcUkY9yEv-tNZnana/exec',
+                cacheKey: 'task_data_cache_power'
+            },
+            {
+                id: 'electronics',
+                name: '전자회로과',
+                shortName: '전자회로',
+                color: '#9333ea',
+                badgeCls: 'bg-purple-50 text-purple-700 border-purple-200',
+                url: 'https://script.google.com/macros/s/AKfycbwsP64-5IFbT8aqGm8sGqG4xbzJVX8lEhMS23coatKlcTlpgiwlw5xpU5Q1i4cQbCmU/exec',
+                cacheKey: 'task_data_cache_electronics'
+            },
+            {
+                id: 'desulfurization',
+                name: '탈황전기과',
+                shortName: '탈황전기',
+                color: '#059669',
+                badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                url: 'https://script.google.com/macros/s/AKfycbyPvldzj-jHf2FP3NmyTCPCUV_P6v57FdxBPZEWGaNpfwTIKYfZkKYf13aWJEO0U72CZA/exec',
+                cacheKey: 'task_data_cache_desulfurization'
+            }
         ];
 
-        const urlParams = new URLSearchParams(window.location.search);
-        const targetDeptName = urlParams.get('dept');
+        const EQUIPMENT_CATEGORIES = [
+            { id: 'sb', name: 'Soot Blower', color: '#f97316', re: /S\/?B(?:\s|#|-|$)|soot|long\s*s\/?b|short\s*s\/?b|wall\s*s\/?b|ah\s*s\/?b/i },
+            { id: 'motor', name: '전동기/펌프', color: '#4f46e5', re: /전동기|모터|\bMTR\b|\bMotor\b|펌프|\bPp\b|\bPump\b|Comp|SLP|COP|IDF|FDF|PAF|GAH|수차발전기/i },
+            { id: 'valve', name: '밸브/MOV', color: '#0284c7', re: /\bMOV\b|밸브|Valve|Damper|댐퍼|Limit\s*S\/W|CV-|HV-|LV-|MV\d/i },
+            { id: 'power', name: '배전반/전원', color: '#7c3aed', re: /케이블|차단기|ACB|VCB|MCC|분전반|배전반|PNL|기동반|\bMC\b|전원|제어반/i },
+            { id: 'light', name: '조명설비', color: '#eab308', re: /조명|등기구|Lamp|램프|점등/i },
+            { id: 'heater', name: '히터/EHT', color: '#ec4899', re: /히터|Heater|EHT|동결방지/i },
+            { id: 'etc', name: '일반정비', color: '#64748b', re: /.*/ }
+        ];
 
-        async function initAnalysis() {
-            lucide.createIcons();
-            if (!targetDeptName) {
-                document.getElementById('duplicate-list').innerHTML = '<div class="p-8 text-center text-red-500 font-black">부서 정보가 없습니다.</div>';
+        let tasksByDept = {};
+        let activeDeptId = 'ACTIVE_ALL';
+        let minRepeat = 2;
+        let sortMode = 'count'; // 'count' | 'mh' | 'recent'
+        let expandedGroupKeys = new Set();
+        let lastRenderedGroups = [];
+
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function isTestTask(t) {
+            const d = String(t.designer || '').trim().toUpperCase();
+            const title = String(t.title || '').trim().toUpperCase();
+            return d === 'TEST' || title === 'TEST';
+        }
+
+        function parseMonthNum(sheetName) {
+            const m = String(sheetName || '').match(/(\d{1,2})\s*월/);
+            return m ? parseInt(m[1], 10) : 0;
+        }
+
+        function parseDateMs(dateStr) {
+            if (!dateStr || dateStr === '기한없음') return null;
+            const m = String(dateStr).match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+            if (!m) return null;
+            return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        }
+
+        function classifyCategory(title) {
+            const s = String(title || '');
+            for (let i = 0; i < EQUIPMENT_CATEGORIES.length; i++) {
+                if (EQUIPMENT_CATEGORIES[i].re.test(s)) return EQUIPMENT_CATEGORIES[i];
+            }
+            return EQUIPMENT_CATEGORIES[EQUIPMENT_CATEGORIES.length - 1];
+        }
+
+        function classifyUnit(title) {
+            const s = String(title || '');
+            const m1 = /(?:^|[^0-9])1호기|#1(?![0-9])|(?:^|[^0-9])1호(?![0-9])/.test(s);
+            const m2 = /(?:^|[^0-9])2호기|#2(?![0-9])|(?:^|[^0-9])2호(?![0-9])/.test(s);
+            const m3 = /(?:^|[^0-9])3호기|#3(?![0-9])|(?:^|[^0-9])3호(?![0-9])/.test(s);
+            const m4 = /(?:^|[^0-9])4호기|#4(?![0-9])|(?:^|[^0-9])4호(?![0-9])/.test(s);
+            const mc = /공용|공통|1,2|3,4|#1,2|#3,4|#1~4|1~4/.test(s);
+            const hits = [m1, m2, m3, m4].filter(Boolean).length;
+            if (mc || hits >= 2) return '공용';
+            if (m3) return '3호기';
+            if (m4) return '4호기';
+            if (m1) return '1호기';
+            if (m2) return '2호기';
+            return '';
+        }
+
+        // 기기 고유번호/태그 추출 (예: SB #26 vs S/B-63 vs S/B-31, HV-027A vs HV-028B 오탐 병합 방지)
+        function extractEquipTag(title) {
+            const s = String(title || '');
+            const sbMatch = s.match(/S\/?B\s*(?:#|-)?\s*(\d+(?:,\d+)*)/i);
+            if (sbMatch) return `SB:${sbMatch[1]}`;
+            const tagMatch = s.match(/\b((?:HV|CV|LV|MV|EH|MOV|XV|PV|TV|FV)-?\d+[A-Z]?)\b/i);
+            if (tagMatch) return `TAG:${tagMatch[1].toUpperCase()}`;
+            return '';
+        }
+
+        const HIGHLIGHT_STOP_WORDS = new Set([
+            '관련', '및', '등', '시', '중', '내', '발생', '작업', '점검', '정비', '요청', '시행', '조치', '확인', '수리', '교체', '보수', '청소', '이상', '불량'
+        ]);
+
+        function escapeRegExp(str) {
+            return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        // 그룹 내 공통 중복 단어만 은은하게 반짝이는 하이라이트 HTML 생성
+        function highlightDuplicateKeywords(rawText, commonWords) {
+            const text = String(rawText || '');
+            if (!text || !Array.isArray(commonWords) || commonWords.length === 0) {
+                return escapeHtml(text);
+            }
+            const sorted = [...commonWords]
+                .filter(w => w && w.length >= 2)
+                .sort((a, b) => b.length - a.length);
+            if (sorted.length === 0) return escapeHtml(text);
+
+            const pattern = new RegExp(`(${sorted.map(escapeRegExp).join('|')})`, 'gi');
+            const parts = text.split(pattern);
+            return parts.map((part, idx) => {
+                if (!part) return '';
+                if (idx % 2 === 1) {
+                    return `<mark class="dup-kw-glow">${escapeHtml(part)}</mark>`;
+                }
+                return escapeHtml(part);
+            }).join('');
+        }
+
+        function isDeptActive(deptId) {
+            const list = (tasksByDept[deptId] || []).filter(t => !isTestTask(t));
+            if (list.length >= 50) return true;
+            const months = new Set(list.map(t => parseMonthNum(t.sheet)).filter(n => n > 0));
+            return months.size >= 3;
+        }
+
+        function getVisibleDepts() {
+            const active = DEPARTMENTS.filter(d => isDeptActive(d.id));
+            if (active.length === 0) return DEPARTMENTS;
+            if (activeDeptId !== 'ACTIVE_ALL' && !active.some(d => d.id === activeDeptId)) {
+                const chosen = DEPARTMENTS.find(d => d.id === activeDeptId);
+                return chosen ? [...active, chosen] : active;
+            }
+            return active;
+        }
+
+        function initDeptFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            const rawDept = (params.get('dept') || '').trim();
+            if (!rawDept) {
+                activeDeptId = 'ACTIVE_ALL';
                 return;
             }
+            const found = DEPARTMENTS.find(d => d.name === rawDept || d.shortName === rawDept || d.id === rawDept);
+            activeDeptId = found ? found.id : 'ACTIVE_ALL';
+        }
 
-            document.getElementById('target-dept-label').innerText = targetDeptName;
-            document.getElementById('dept-title').innerHTML = `${targetDeptName} <span class="text-blue-600">분석</span>`;
-            const dept = DEPARTMENTS.find(d => d.name === targetDeptName);
-            if (!dept) return;
+        function readLocalCacheAll() {
+            let total = 0;
+            DEPARTMENTS.forEach(d => {
+                try {
+                    const raw = localStorage.getItem(d.cacheKey);
+                    if (!raw) return;
+                    const parsed = JSON.parse(raw);
+                    const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.tasks) ? parsed.tasks : null);
+                    if (arr) {
+                        tasksByDept[d.id] = arr;
+                        total += arr.length;
+                    }
+                } catch {}
+            });
+            return total;
+        }
 
+        async function fetchDeptFresh(dept) {
             try {
-                const response = await fetch(`${dept.url}?_t=${Date.now()}`);
-                const data = await response.json();
-                processDuplicates(data.tasks || []);
-            } catch (error) {
-                console.error('Data Load Error:', error);
-                document.getElementById('duplicate-list').innerHTML = '<div class="p-8 text-center text-red-500 font-black">데이터를 불러오지 못했습니다.</div>';
+                const res = await fetch(`${dept.url}?_t=${Date.now()}`, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const arr = Array.isArray(data.tasks) ? data.tasks : [];
+                tasksByDept[dept.id] = arr;
+                try { localStorage.setItem(dept.cacheKey, JSON.stringify(arr)); } catch {}
+                return true;
+            } catch {
+                return false;
             }
         }
 
-        function processDuplicates(tasks) {
-            const groups = [];
-            const actionKeywords = ['점검', '정비', '교체', '수리', '확인', '조치', '작업', '오버홀', '보수', '청소', '테스트'];
+        async function fetchAllDepts(isManual) {
+            const icon = document.getElementById('refresh-icon');
+            const loadingBox = document.getElementById('loading-box');
+            const bodyBox = document.getElementById('analysis-body');
 
-            // 1. Normalize and tokenize tasks
-            const processedTasks = tasks.map(t => {
-                const rawTitle = t.title || t['오더제목'] || t['제목'] || '제목 없음';
-                let cleanTitle = String(rawTitle).replace(/^\[.*?\]\s*/, '').trim();
+            if (icon) icon.classList.add('animate-spin');
 
-                // Remove action keywords from end
-                let coreTitle = cleanTitle;
-                actionKeywords.forEach(kw => {
-                    const regex = new RegExp(`\\s*${kw}\\s*$`, 'g');
-                    coreTitle = coreTitle.replace(regex, '');
+            const cachedTotal = readLocalCacheAll();
+            if (cachedTotal > 0) {
+                loadingBox.classList.add('hidden');
+                bodyBox.classList.remove('hidden');
+                renderAnalysis();
+            } else {
+                loadingBox.classList.remove('hidden');
+                bodyBox.classList.add('hidden');
+            }
+
+            const results = await Promise.all(DEPARTMENTS.map(fetchDeptFresh));
+            if (icon) icon.classList.remove('animate-spin');
+            loadingBox.classList.add('hidden');
+            bodyBox.classList.remove('hidden');
+            renderAnalysis();
+
+            if (isManual) {
+                showToast(results.some(Boolean) ? '최신 반복 이력을 다시 분석했습니다.' : '동기화에 실패해 저장된 캐시를 표시합니다.');
+            }
+        }
+
+        function selectDept(deptId) {
+            activeDeptId = deptId;
+            expandedGroupKeys.clear();
+            renderAnalysis();
+        }
+
+        function clickKpiAll() {
+            minRepeat = 2;
+            sortMode = 'count';
+            const searchEl = document.getElementById('analysis-search');
+            const catEl = document.getElementById('category-filter-select');
+            if (searchEl) searchEl.value = '';
+            if (catEl) catEl.value = 'ALL';
+            syncFilterButtonStyles();
+            renderAnalysis();
+        }
+
+        function clickKpiSevere() {
+            minRepeat = (minRepeat === 3) ? 2 : 3;
+            syncFilterButtonStyles();
+            renderAnalysis();
+        }
+
+        function clickKpiMhSort() {
+            sortMode = (sortMode === 'mh') ? 'count' : 'mh';
+            syncFilterButtonStyles();
+            renderAnalysis();
+        }
+
+        function clickKpiJumpTop() {
+            if (!lastRenderedGroups || lastRenderedGroups.length === 0) return;
+            const topIdx = lastRenderedGroups.reduce((bestI, g, i, arr) => {
+                const best = arr[bestI];
+                return (g.count > best.count || (g.count === best.count && g.totalMh > best.totalMh)) ? i : bestI;
+            }, 0);
+            const topGroup = lastRenderedGroups[topIdx];
+            if (!topGroup) return;
+            expandedGroupKeys.add(topGroup.key);
+            renderAnalysis();
+            requestAnimationFrame(() => {
+                const cardEl = document.getElementById(`dup-card-${topIdx}`);
+                if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        }
+
+        function syncFilterButtonStyles() {
+            document.querySelectorAll('.minrep-btn').forEach(btn => {
+                const active = Number(btn.dataset.minrep) === minRepeat;
+                btn.className = active
+                    ? 'minrep-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm'
+                    : 'minrep-btn px-2 py-1 rounded-md text-slate-600 hover:text-slate-900';
+            });
+            document.querySelectorAll('.sort-btn').forEach(btn => {
+                const active = btn.dataset.sort === sortMode;
+                btn.className = active
+                    ? 'sort-btn px-2.5 py-1 rounded-lg bg-slate-900 text-white font-extrabold shadow-sm'
+                    : 'sort-btn px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900';
+            });
+        }
+
+        function setMinRepeat(n) {
+            minRepeat = n;
+            syncFilterButtonStyles();
+            renderAnalysis();
+        }
+
+        function setSortMode(mode) {
+            sortMode = mode;
+            syncFilterButtonStyles();
+            renderAnalysis();
+        }
+
+        function getScopedTasks() {
+            const visible = getVisibleDepts();
+            const target = activeDeptId === 'ACTIVE_ALL'
+                ? visible
+                : DEPARTMENTS.filter(d => d.id === activeDeptId);
+            const out = [];
+            target.forEach(d => {
+                (tasksByDept[d.id] || []).forEach(t => {
+                    if (isTestTask(t)) return;
+                    out.push({
+                        ...t,
+                        deptId: d.id,
+                        deptName: d.name,
+                        deptShort: d.shortName,
+                        deptColor: d.color,
+                        deptBadgeCls: d.badgeCls,
+                        mhNum: parseFloat(t.manHour || t['공량'] || 0) || 0,
+                        monthNum: parseMonthNum(t.sheet),
+                        dateMs: parseDateMs(t.deadline || t.date)
+                    });
                 });
+            });
+            return out;
+        }
 
-                // Get words for similarity check
-                const words = coreTitle.toLowerCase().replace(/[^a-z0-9가-힣\s]/g, '').split(/\s+/).filter(w => w.length > 0);
+        function buildRepeatGroups(tasks, splitUnit) {
+            if (!tasks || tasks.length === 0) return [];
+            const actionKeywords = ['점검', '정비', '교체', '수리', '확인', '조치', '작업', '오버홀', '보수', '청소', '테스트', '발생', '관련', '요청', '시행'];
 
-                return {
-                    original: t,
-                    rawTitle,
-                    cleanTitle,
-                    coreTitle,
-                    words: new Set(words),
-                    wordArray: words,
-                    manHour: parseFloat(t.manHour || t['공량'] || 0) || 0
-                };
-            }).filter(t => t.wordArray.length > 0);
+            const processed = tasks.map(t => {
+                const rawTitle = String(t.title || t['오더제목'] || t['제목'] || '제목 없음').trim();
+                const clean = rawTitle.replace(/^\[.*?\]\s*/, '').trim();
+                let core = clean;
+                actionKeywords.forEach(kw => {
+                    core = core.replace(new RegExp(`\\s*${kw}\\s*$`, 'g'), '').trim();
+                });
+                const words = core.toLowerCase().replace(/[^a-z0-9가-힣\s]/g, ' ').split(/\s+/).filter(w => w.length > 0);
+                const rawTokens = clean.split(/[\s,()[\]]+/).map(w => w.trim()).filter(w => w.length >= 2);
+                const unit = classifyUnit(rawTitle);
+                const equipTag = extractEquipTag(rawTitle);
+                return { task: t, rawTitle, core: core || clean, words: new Set(words), wordArr: words, rawTokens, unit, equipTag };
+            }).filter(x => x.wordArr.length > 0);
 
-            // 2. Similarity-based grouping (Jaccard Index)
             const visited = new Set();
-            for (let i = 0; i < processedTasks.length; i++) {
-                if (visited.has(i)) continue;
+            const groups = [];
 
-                const current = processedTasks[i];
-                const activeGroup = {
-                    displayTitle: current.coreTitle,
-                    items: [current],
-                    totalMh: current.manHour
-                };
+            for (let i = 0; i < processed.length; i++) {
+                if (visited.has(i)) continue;
+                const cur = processed[i];
+                const members = [cur];
+                let displayTitle = cur.core;
                 visited.add(i);
 
-                for (let j = i + 1; j < processedTasks.length; j++) {
+                for (let j = i + 1; j < processed.length; j++) {
                     if (visited.has(j)) continue;
+                    const tgt = processed[j];
 
-                    const target = processedTasks[j];
+                    // 부서가 다르면 묶지 않음 (부서 간 독립 분석)
+                    if (cur.task.deptId !== tgt.task.deptId) continue;
 
-                    // Jaccard Similarity (Intersection / Union)
-                    const intersection = new Set([...current.words].filter(x => target.words.has(x)));
-                    const union = new Set([...current.words, ...target.words]);
-                    const similarity = intersection.size / union.size;
+                    // 호기·기기번호 구분 ON일 때: 다른 단일 호기(#3 vs #4) 또는 다른 기기번호(SB #26 vs SB #52)는 묶지 않음
+                    if (splitUnit) {
+                        if (cur.unit && tgt.unit && cur.unit !== tgt.unit) continue;
+                        if (cur.equipTag && tgt.equipTag && cur.equipTag !== tgt.equipTag) continue;
+                    }
 
-                    // 0.6 (60%) 이상의 단어가 겹치면 동일 그룹으로 간주
-                    // 또는 하나가 다른 하나의 큰 부분집합인 경우 (예: "펌프 점검" vs "펌프")
-                    const isSubset = intersection.size === Math.min(current.words.size, target.words.size) && intersection.size >= 2;
+                    let inter = 0;
+                    cur.words.forEach(w => { if (tgt.words.has(w)) inter++; });
+                    const union = cur.words.size + tgt.words.size - inter;
+                    const sim = union > 0 ? inter / union : 0;
+                    const isSubset = inter === Math.min(cur.words.size, tgt.words.size) && inter >= 2;
 
-                    if (similarity >= 0.6 || isSubset) { // Changed threshold to 0.6 as per instruction
-                        activeGroup.items.push(target);
-                        activeGroup.totalMh += target.manHour;
+                    if (sim >= 0.6 || isSubset) {
+                        members.push(tgt);
                         visited.add(j);
-
-                        // 대표 제목을 더 짧은 것으로 유지 (장비명일 가능성이 높음)
-                        if (target.coreTitle.length < activeGroup.displayTitle.length) {
-                            activeGroup.displayTitle = target.coreTitle;
+                        if (tgt.core.length < displayTitle.length && tgt.core.length >= 4) {
+                            displayTitle = tgt.core;
                         }
                     }
                 }
 
-                if (activeGroup.items.length >= 2) {
-                    groups.push(activeGroup);
+                if (members.length >= 2) {
+                    // 그룹 내 2건 이상에 공통으로 등장한 핵심 중복 단어 추출 (원본 대소문자 보존)
+                    const tokenFreq = new Map();
+                    members.forEach(m => {
+                        const seenInItem = new Set();
+                        m.rawTokens.forEach(tok => {
+                            const norm = tok.toLowerCase();
+                            if (seenInItem.has(norm) || HIGHLIGHT_STOP_WORDS.has(norm)) return;
+                            seenInItem.add(norm);
+                            const prev = tokenFreq.get(norm) || { sample: tok, count: 0 };
+                            prev.count++;
+                            tokenFreq.set(norm, prev);
+                        });
+                    });
+                    const commonWords = Array.from(tokenFreq.values())
+                        .filter(x => x.count >= 2)
+                        .sort((a, b) => (b.count - a.count) || (b.sample.length - a.sample.length))
+                        .slice(0, 6)
+                        .map(x => x.sample);
+
+                    const sortedItems = members
+                        .map(m => m.task)
+                        .sort((a, b) => (a.monthNum - b.monthNum) || ((a.dateMs || 0) - (b.dateMs || 0)));
+                    const totalMh = Number(sortedItems.reduce((s, x) => s + x.mhNum, 0).toFixed(1));
+                    const monthSet = new Set(sortedItems.map(x => x.monthNum).filter(n => n > 0));
+                    const latestMonth = Math.max(0, ...Array.from(monthSet));
+                    const cat = classifyCategory(displayTitle);
+                    const unit = cur.unit || '';
+
+                    groups.push({
+                        key: `${cur.task.deptId}::${displayTitle}::${cur.equipTag || ''}`,
+                        displayTitle,
+                        commonWords,
+                        count: sortedItems.length,
+                        totalMh,
+                        avgMh: Number((totalMh / sortedItems.length).toFixed(1)),
+                        deptId: cur.task.deptId,
+                        deptName: cur.task.deptName,
+                        deptShort: cur.task.deptShort,
+                        deptBadgeCls: cur.task.deptBadgeCls,
+                        cat,
+                        unit,
+                        monthSet,
+                        latestMonth,
+                        items: sortedItems
+                    });
                 }
             }
 
-            // 3. Final display mapping
-            const finalGroups = groups.map(g => ({
-                displayTitle: g.displayTitle,
-                totalMh: g.totalMh,
-                items: g.items.map(pt => ({
-                    title: pt.rawTitle,
-                    orderNo: pt.original.orderNo || pt.original['오더번호'] || '-',
-                    manHour: pt.manHour,
-                    status: pt.original.status || pt.original['상태'] || '-',
-                    designer: pt.original.designer || pt.original['설계자'] || '-',
-                    date: pt.original.deadline || pt.original.date || pt.original['날짜'] || '--'
-                }))
-            })).sort((a, b) => b.items.length - a.items.length || b.totalMh - a.totalMh);
-
-            renderDuplicates(finalGroups);
-            renderStats(finalGroups);
+            return groups;
         }
 
-        function renderStats(duplicates) {
-            const totalGroups = duplicates.length;
-            const totalCount = duplicates.reduce((sum, g) => sum + g.items.length, 0);
-            const totalMh = duplicates.reduce((sum, g) => sum + g.totalMh, 0);
+        function renderDeptTabs() {
+            const bar = document.getElementById('dept-tabs-bar');
+            const badge = document.getElementById('header-dept-badge');
+            const visible = getVisibleDepts();
 
-            document.getElementById('dup-groups').innerText = totalGroups.toLocaleString();
-            document.getElementById('dup-total-count').innerText = totalCount.toLocaleString();
-            document.getElementById('dup-total-mh').innerHTML = `${totalMh.toLocaleString()} <span class="text-sm text-slate-400">M/H</span>`;
+            if (activeDeptId === 'ACTIVE_ALL') {
+                badge.textContent = visible.map(d => d.shortName.replace('전기', '')).join('·') || '전체';
+            } else {
+                const cur = DEPARTMENTS.find(d => d.id === activeDeptId);
+                badge.textContent = cur ? cur.shortName : '-';
+            }
+
+            if (!bar) return;
+            const allBtn = `
+                <button type="button" onclick="selectDept('ACTIVE_ALL')"
+                    class="px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all ${activeDeptId === 'ACTIVE_ALL'
+                        ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'}">참여부서 전체</button>`;
+            const deptBtns = visible.map(d => {
+                const active = activeDeptId === d.id;
+                return `
+                    <button type="button" onclick="selectDept('${d.id}')"
+                        class="px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all ${active
+                            ? 'bg-slate-900 text-white font-extrabold shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'}">${escapeHtml(d.shortName)}</button>`;
+            }).join('');
+            bar.innerHTML = allBtn + deptBtns;
         }
 
-        function renderDuplicates(duplicates) {
+        function renderMonthStripHtml(monthSet) {
+            let cells = '';
+            for (let m = 1; m <= 12; m++) {
+                const hit = monthSet.has(m);
+                cells += `<span title="${m}월 ${hit ? '발생' : '없음'}"
+                    class="w-4 h-4 rounded text-[9px] font-black inline-flex items-center justify-center ${hit
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-slate-100 text-slate-300'}">${m}</span>`;
+            }
+            return `<div class="inline-flex items-center gap-0.5">${cells}</div>`;
+        }
+
+        function toggleGroupByIdx(idx) {
+            const g = lastRenderedGroups[idx];
+            if (!g) return;
+            const prevY = window.scrollY;
+            if (expandedGroupKeys.has(g.key)) {
+                expandedGroupKeys.delete(g.key);
+            } else {
+                expandedGroupKeys.add(g.key);
+            }
+            renderAnalysis();
+            requestAnimationFrame(() => window.scrollTo(0, prevY));
+        }
+
+        function renderAnalysis() {
+            renderDeptTabs();
+            const scopedTasks = getScopedTasks();
+            const splitUnit = Boolean(document.getElementById('split-unit-chk') && document.getElementById('split-unit-chk').checked);
+            const allGroups = buildRepeatGroups(scopedTasks, splitUnit);
+
+            const q = (document.getElementById('analysis-search').value || '').trim().toLowerCase();
+            const catFilter = document.getElementById('category-filter-select').value || 'ALL';
+
+            let filtered = allGroups.filter(g => {
+                if (g.count < minRepeat) return false;
+                if (catFilter !== 'ALL' && g.cat.id !== catFilter) return false;
+                if (q) {
+                    const hay = `${g.displayTitle} ${g.deptName} ${g.unit} ${g.items.map(i => `${i.title} ${i.designer} ${i.orderNo}`).join(' ')}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            filtered.sort((a, b) => {
+                if (sortMode === 'mh') return (b.totalMh - a.totalMh) || (b.count - a.count);
+                if (sortMode === 'recent') return (b.latestMonth - a.latestMonth) || (b.count - a.count);
+                return (b.count - a.count) || (b.totalMh - a.totalMh);
+            });
+
+            lastRenderedGroups = filtered;
+
+            // KPI 계산 (전체 기준 3회+ 개수도 함께 계산해 필터 전환 시 숫자 일관성 유지)
+            const totalTasks = scopedTasks.length;
+            const totalMhAll = scopedTasks.reduce((s, t) => s + t.mhNum, 0);
+            const repCount = filtered.reduce((s, g) => s + g.count, 0);
+            const repMh = Number(filtered.reduce((s, g) => s + g.totalMh, 0).toFixed(1));
+            const severe3PlusAll = allGroups.filter(g => g.count >= 3).length;
+            const countShare = totalTasks > 0 ? Math.round((repCount / totalTasks) * 100) : 0;
+            const mhShare = totalMhAll > 0 ? Math.round((repMh / totalMhAll) * 100) : 0;
+
+            document.getElementById('kpi-groups').textContent = filtered.length.toLocaleString();
+            document.getElementById('kpi-count-share').textContent = `${repCount.toLocaleString()}건 (${countShare}%)`;
+            document.getElementById('kpi-count-sub').textContent = `전체 ${totalTasks.toLocaleString()}건 중 반복 작업`;
+            document.getElementById('kpi-severe-count').textContent = severe3PlusAll.toLocaleString();
+            document.getElementById('kpi-groups-sub').textContent = minRepeat === 3 ? '현재 3회+ 필터 적용 중 (해제)' : '누르면 3회 이상만 모아보기';
+            document.getElementById('kpi-mh').textContent = repMh.toLocaleString();
+            document.getElementById('kpi-mh-share').textContent = `${mhShare}%`;
+            document.getElementById('kpi-mh-sub').textContent = sortMode === 'mh' ? '현재 공량순 정렬 중' : `전체 ${Math.round(totalMhAll).toLocaleString()} M/H 중 비중`;
+
+            // 클릭 가능한 KPI 카드 활성 테두리 표시
+            const cAll = document.getElementById('kpi-card-all');
+            const cSev = document.getElementById('kpi-card-severe');
+            const cMh = document.getElementById('kpi-card-mh');
+            if (cAll) cAll.classList.toggle('ring-2', minRepeat === 2 && sortMode === 'count');
+            if (cAll) cAll.classList.toggle('ring-blue-500', minRepeat === 2 && sortMode === 'count');
+            if (cSev) cSev.classList.toggle('ring-2', minRepeat === 3);
+            if (cSev) cSev.classList.toggle('ring-rose-500', minRepeat === 3);
+            if (cMh) cMh.classList.toggle('ring-2', sortMode === 'mh');
+            if (cMh) cMh.classList.toggle('ring-indigo-500', sortMode === 'mh');
+
+            const topGroup = [...filtered].sort((a, b) => (b.count - a.count) || (b.totalMh - a.totalMh))[0];
+            document.getElementById('kpi-top-name').textContent = topGroup ? topGroup.displayTitle : '없음';
+            document.getElementById('kpi-top-sub').textContent = topGroup
+                ? `${topGroup.count}회 반복 · ${topGroup.totalMh} M/H (${topGroup.deptShort})`
+                : '조건에 맞는 반복 설비 없음';
+
+            document.getElementById('list-summary-badge').textContent = `${filtered.length}개 그룹`;
+
             const listEl = document.getElementById('duplicate-list');
-            if (duplicates.length === 0) {
-                listEl.innerHTML = '<div class="bg-white p-12 rounded-[2rem] border border-slate-100 shadow-sm text-center text-slate-400 font-bold">중복된 작업이 발견되지 않았습니다.</div>';
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs font-bold text-slate-400">
+                        선택한 조건에 해당하는 반복 발생 설비가 없습니다.
+                    </div>`;
+                lucide.createIcons();
                 return;
             }
 
-            listEl.innerHTML = duplicates.map((g, idx) => `
-                <div class="bg-white rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden duplicate-row" id="group-${idx}">
-                    <div onclick="toggleGroup(${idx})" class="p-5 md:p-6 cursor-pointer flex items-center justify-between hover:bg-slate-50 transition-colors">
-                        <div class="flex-1">
-                            <div class="flex items-center gap-2 mb-1">
-                                <span class="px-2 py-0.5 bg-blue-50 text-blue-600 text-[9px] font-black rounded-full uppercase tracking-tighter">Title</span>
-                                <span class="text-[10px] font-black text-slate-400 uppercase">Occurrence: ${g.items.length}회</span>
-                            </div>
-                            <h4 class="text-base md:text-lg font-black text-slate-800 leading-tight">${g.displayTitle}</h4>
-                            <div class="flex items-center gap-4 mt-2">
-                                <div class="flex items-center gap-1">
-                                    <i data-lucide="clock" class="w-3 h-3 text-slate-400"></i>
-                                    <span class="text-[10px] font-bold text-slate-500">누적 공량: ${g.totalMh.toLocaleString()} M/H</span>
+            listEl.innerHTML = filtered.map((g, idx) => {
+                const isOpen = expandedGroupKeys.has(g.key);
+                const severityCls = g.count >= 5
+                    ? 'bg-rose-600 text-white'
+                    : (g.count >= 3 ? 'bg-amber-500 text-white' : 'bg-blue-600 text-white');
+                const severityLabel = g.count >= 5 ? '집중' : (g.count >= 3 ? '주의' : '반복');
+
+                let detailHtml = '';
+                if (isOpen) {
+                    const rows = g.items.map((item, iIdx) => {
+                        const prev = iIdx > 0 ? g.items[iIdx - 1] : null;
+                        let gapBadge = '';
+                        if (prev && prev.dateMs && item.dateMs && item.dateMs >= prev.dateMs) {
+                            const gapDays = Math.round((item.dateMs - prev.dateMs) / 86400000);
+                            if (gapDays >= 0) {
+                                gapBadge = `<span class="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[9.5px] font-black">${gapDays === 0 ? '당일 재발' : `+${gapDays}일 재발`}</span>`;
+                            }
+                        }
+                        const isComp = String(item.status || '').includes('완료') && !String(item.status || '').includes('미완료');
+                        return `
+                            <div class="bg-white rounded-xl border border-slate-200/80 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-black">${escapeHtml(item.sheet || '-')}</span>
+                                        ${item.orderNo ? `<span class="text-[10px] font-bold text-slate-400">#${escapeHtml(item.orderNo)}</span>` : ''}
+                                        <span class="text-[10px] font-bold text-slate-500">${escapeHtml(item.deadline || '-')}</span>
+                                        <span class="text-[10px] font-extrabold text-indigo-700">${escapeHtml(item.designer || '미지정')}</span>
+                                        ${gapBadge}
+                                    </div>
+                                    <p class="text-xs font-medium text-slate-500 break-words">${highlightDuplicateKeywords(item.title || '-', g.commonWords)}</p>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <span class="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black whitespace-nowrap">${item.mhNum > 0 ? `${item.mhNum} M/H` : '-'}</span>
+                                    <span class="px-2 py-1 rounded-lg text-[10.5px] font-extrabold whitespace-nowrap ${isComp ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">${isComp ? '완료' : '미완료'}</span>
+                                </div>
+                            </div>`;
+                    }).join('');
+
+                    detailHtml = `
+                        <div class="border-t border-slate-200 bg-slate-50/70 p-2.5 sm:p-3 space-y-1.5">
+                            ${rows}
+                        </div>`;
+                }
+
+                return `
+                    <div id="dup-card-${idx}" class="bg-white rounded-2xl border ${isOpen ? 'border-indigo-300 shadow-md' : 'border-slate-200 hover:border-indigo-300 shadow-sm'} overflow-hidden transition-all">
+                        <div role="button" tabindex="0" onclick="toggleGroupByIdx(${idx})"
+                            class="px-3.5 py-3 cursor-pointer hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                <span class="w-7 h-7 rounded-xl text-xs font-black flex items-center justify-center shrink-0 mt-0.5 ${severityCls}">
+                                    ${g.count}
+                                </span>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-1 mb-0.5">
+                                        <span class="px-1.5 py-0.5 rounded border text-[9.5px] font-black ${g.deptBadgeCls}">${escapeHtml(g.deptShort)}</span>
+                                        ${g.unit ? `<span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 text-[9.5px] font-black">${escapeHtml(g.unit)}</span>` : ''}
+                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9.5px] font-bold">${escapeHtml(g.cat.name)}</span>
+                                        <span class="text-[9.5px] font-black ${g.count >= 5 ? 'text-rose-600' : (g.count >= 3 ? 'text-amber-600' : 'text-blue-600')}">· ${severityLabel}</span>
+                                    </div>
+                                    <h3 class="text-xs sm:text-sm font-semibold text-slate-500 leading-snug break-words">${highlightDuplicateKeywords(g.displayTitle, g.commonWords)}</h3>
+                                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <span class="text-[10.5px] font-bold text-slate-500">누적 <b class="text-indigo-700">${g.totalMh} M/H</b> (평균 ${g.avgMh})</span>
+                                        ${renderMonthStripHtml(g.monthSet)}
+                                    </div>
                                 </div>
                             </div>
+                            <div class="flex items-center justify-end gap-2 shrink-0">
+                                <span class="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-black whitespace-nowrap">${g.count}회 반복</span>
+                                <i data-lucide="${isOpen ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                            </div>
                         </div>
-                        <div id="icon-${idx}" class="p-2 text-slate-300 transition-transform">
-                            <i data-lucide="chevron-down" class="w-6 h-6"></i>
-                        </div>
-                    </div>
-                    <div id="content-${idx}" class="hidden border-t border-slate-50 bg-slate-50/30">
-                        <div class="p-5 md:p-6 space-y-3">
-                            ${g.items.map(item => `
-                                <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                    <div>
-                                        <div class="flex items-center gap-2 mb-1">
-                                            <span class="text-[9px] font-black text-slate-400 uppercase">No. ${item.orderNo}</span>
-                                            <span class="w-1 h-2 bg-slate-200 rounded-full"></span>
-                                            <span class="text-[10px] font-bold text-slate-400">${item.date}</span>
-                                            <span class="w-1 h-3 bg-slate-200 rounded-full"></span>
-                                            <span class="text-[10px] font-bold text-blue-600">${item.designer}</span>
-                                        </div>
-                                        <p class="text-xs font-bold text-slate-600">${item.title}</p>
-                                    </div>
-                                    <div class="flex items-center gap-3">
-                                        <div class="px-3 py-1 bg-slate-50 rounded-lg text-center min-w-[60px]">
-                                            <p class="text-[8px] font-bold text-slate-400 uppercase">MH</p>
-                                            <p class="text-xs font-black text-slate-700">${item.manHour || 0}</p>
-                                        </div>
-                                        <div class="px-3 py-1 ${String(item.status).includes('완료') && !String(item.status).includes('미완료') ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-50 text-slate-400'} rounded-lg text-center min-w-[60px]">
-                                            <p class="text-[8px] font-bold opacity-70 uppercase">Status</p>
-                                            <p class="text-xs font-black">${item.status || '진행중'}</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            `).join('')}
-                        </div>
-                    </div>
-                </div>
-            `).join('');
+                        ${detailHtml}
+                    </div>`;
+            }).join('');
 
             lucide.createIcons();
         }
 
-        function toggleGroup(idx) {
-            const content = document.getElementById(`content-${idx}`);
-            const row = document.getElementById(`group-${idx}`);
-            const icon = document.getElementById(`icon-${idx}`);
-            const isHidden = content.classList.contains('hidden');
-
-            if (isHidden) {
-                content.classList.remove('hidden');
-                row.classList.add('open');
-                icon.style.transform = 'rotate(180deg)';
-            } else {
-                content.classList.add('hidden');
-                row.classList.remove('open');
-                icon.style.transform = 'rotate(0deg)';
+        function printAnalysisReport() {
+            if (!lastRenderedGroups || lastRenderedGroups.length === 0) {
+                showToast('인쇄할 반복 이력 데이터가 없습니다.');
+                return;
             }
+            const scopeTitle = document.getElementById('header-dept-badge').textContent || '전체';
+            const now = new Date();
+            const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            const rows = lastRenderedGroups.map((g, idx) => {
+                const months = Array.from(g.monthSet).sort((a, b) => a - b).map(m => `${m}월`).join(', ');
+                return `<tr>
+                    <td class="c">${idx + 1}</td>
+                    <td class="c">${escapeHtml(g.deptShort)}</td>
+                    <td class="c">${escapeHtml(g.unit || '-')}</td>
+                    <td class="l"><b>${escapeHtml(g.displayTitle)}</b></td>
+                    <td class="c"><b>${g.count}회</b></td>
+                    <td class="c">${g.totalMh} M/H</td>
+                    <td class="c">${escapeHtml(months || '-')}</td>
+                </tr>`;
+            }).join('');
+
+            const html = `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><title>작업지시서 반복 이력 분석 (${escapeHtml(scopeTitle)})</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  body { margin: 0; font-family: 'Malgun Gothic', 'Pretendard', sans-serif; color: #111827; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 6px; margin-bottom: 10px; }
+  .hdr h1 { margin: 0; font-size: 14pt; font-weight: 800; }
+  .sub { font-size: 8.5pt; color: #475569; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+  th, td { border: 1px solid #64748b; padding: 4px 6px; }
+  th { background: #e2e8f0; font-weight: 800; text-align: center; }
+  td.c { text-align: center; }
+  td.l { text-align: left; }
+  tr { page-break-inside: avoid; }
+</style></head><body>
+  <div class="hdr">
+    <div>
+      <div class="sub">ONE PLANT 작업지시서 · 만성 반복 설비 분석 (${escapeHtml(scopeTitle)} · ${minRepeat}회 이상)</div>
+      <h1>반복 정비 이력 분석 보고서</h1>
+    </div>
+    <div class="sub">출력일시: ${escapeHtml(stamp)}</div>
+  </div>
+  <table>
+    <thead><tr><th style="width:32px">No</th><th style="width:66px">부서</th><th style="width:46px">호기</th><th>대표 설비 / 작업명</th><th style="width:48px">횟수</th><th style="width:64px">누적 공량</th><th style="width:110px">발생 월</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+</body></html>`;
+
+            const oldFrame = document.getElementById('wo-analysis-print-iframe');
+            if (oldFrame && oldFrame.parentNode) oldFrame.remove();
+            const iframe = document.createElement('iframe');
+            iframe.id = 'wo-analysis-print-iframe';
+            iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+            document.body.appendChild(iframe);
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(html);
+            doc.close();
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                } catch {}
+            }, 180);
         }
 
-        window.onload = initAnalysis;
+        let toastTimer = null;
+        function showToast(msg, durationMs) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('opacity-0', 'pointer-events-none');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0', 'pointer-events-none');
+                el.classList.remove('opacity-100');
+            }, durationMs || 3000);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initDeptFromUrl();
+            fetchAllDepts(false);
+        });
     </script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>

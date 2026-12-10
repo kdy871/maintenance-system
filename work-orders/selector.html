@@ -62,11 +62,6 @@
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refresh-icon"></i>
                     <span class="hidden sm:inline">시트 새로고침</span>
                 </button>
-                <a href="./total_stats.html"
-                    class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors">
-                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
-                    <span class="hidden sm:inline">통합 통계</span>
-                </a>
                 <a id="sheet-origin-link" href="#" target="_blank" rel="noopener noreferrer"
                     class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-colors">
                     <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
@@ -137,23 +132,31 @@
                 </div>
             </div>
 
-            <!-- 검색 + 빠른 필터 -->
-            <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
-                <div class="relative flex-1">
+            <!-- 검색 + 통합 필터 블록 + 우측 통계 버튼 -->
+            <div class="flex flex-col md:flex-row md:items-center gap-2 pt-2 border-t border-slate-100">
+                <div class="relative flex-1 min-w-0 md:max-w-xs lg:max-w-sm">
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
                     <input type="text" id="search-input" oninput="renderTaskList()"
                         placeholder="설계자, 작업명, 오더번호 검색..."
                         class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white">
                 </div>
-                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    <button type="button" onclick="setStatusFilter('pending')" data-sfilter="pending"
-                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white shrink-0">미완료만</button>
-                    <button type="button" onclick="setStatusFilter('urgent')" data-sfilter="urgent"
-                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">긴급 마감</button>
-                    <button type="button" onclick="setStatusFilter('all')" data-sfilter="all"
-                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">전체 보기</button>
-                    <button type="button" onclick="setStatusFilter('completed')" data-sfilter="completed"
-                        class="status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">완료만</button>
+                <div class="flex items-center justify-between md:justify-end gap-2 md:ml-auto min-w-0">
+                    <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/90 overflow-x-auto no-scrollbar max-w-full">
+                        <button type="button" onclick="setStatusFilter('all')" data-sfilter="all"
+                            class="status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-sm shrink-0 transition-all">전체 보기</button>
+                        <button type="button" onclick="setStatusFilter('pending')" data-sfilter="pending"
+                            class="status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 shrink-0 transition-all">미완료만</button>
+                        <button type="button" onclick="setStatusFilter('urgent')" data-sfilter="urgent"
+                            class="status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 shrink-0 transition-all">긴급 마감</button>
+                        <button type="button" onclick="setStatusFilter('completed')" data-sfilter="completed"
+                            class="status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 shrink-0 transition-all">완료만</button>
+                    </div>
+                    <a href="./total_stats.html" title="작업지시서 통합 통계 보기"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm shadow-indigo-500/20 shrink-0 active:scale-95 transition-all">
+                        <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                        <span class="sm:hidden">통계</span>
+                        <span class="hidden sm:inline">통합 통계</span>
+                    </a>
                 </div>
             </div>
         </section>
@@ -177,7 +180,7 @@
             <div class="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
                     <i data-lucide="clipboard-list" class="w-4 h-4 text-blue-400 shrink-0"></i>
-                    <h2 id="list-header-title" class="text-xs md:text-sm font-extrabold truncate">터빈전기 · 전체 미완료 리스트</h2>
+                    <h2 id="list-header-title" class="text-xs md:text-sm font-extrabold truncate">터빈전기 · 전체 작업 리스트</h2>
                     <span id="list-count-badge" class="text-[11px] font-black bg-white/15 text-white px-2.5 py-0.5 rounded-full shrink-0">0건</span>
                 </div>
                 <button type="button" onclick="openNewTaskModal()"
@@ -271,7 +274,7 @@
 
         let activePartId = 'turbine';
         let activeMonth = 'ALL';
-        let statusFilter = 'pending'; // 기본: 미완료만
+        let statusFilter = 'all'; // 기본: 전체 보기
         let tasksByPart = {}; // { [partId]: Task[] }
 
         function escapeHtml(str) {
@@ -430,9 +433,9 @@
             document.querySelectorAll('.status-filter-btn').forEach((btn) => {
                 const isMatch = btn.getAttribute('data-sfilter') === filter;
                 if (isMatch) {
-                    btn.className = `status-filter-btn px-3 py-2 rounded-xl text-xs font-bold shrink-0 ${filter === 'urgent' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`;
+                    btn.className = `status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-extrabold shadow-sm shrink-0 transition-all ${filter === 'urgent' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`;
                 } else {
-                    btn.className = 'status-filter-btn px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0';
+                    btn.className = 'status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 shrink-0 transition-all';
                 }
             });
             renderTaskList();
@@ -653,7 +656,7 @@
             }
             lucide.createIcons();
             renderPartButtons();
-            setStatusFilter('pending');
+            setStatusFilter('all');
             loadCurrentPart(false);
         });
     </script>
