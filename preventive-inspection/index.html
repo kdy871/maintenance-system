@@ -133,6 +133,11 @@
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="printBlockListChecklist()" id="print-list-btn" title="게시판 부착용 예방점검 목록 체크표 A4 인쇄"
+                    class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-900 hover:bg-sky-950 text-white text-xs font-bold shadow-sm transition-colors active:scale-95">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">목록 인쇄</span>
+                </button>
                 <button onclick="loadFromSheet(true)" id="refresh-btn" title="시트 최신 항목 불러오기"
                     class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/80 hover:bg-white border border-sky-200/80 text-sky-900 text-xs font-bold transition-colors active:scale-95">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refresh-icon"></i>
@@ -300,11 +305,16 @@
                                 <i data-lucide="ellipsis" class="w-4 h-4"></i>
                             </button>
                             <div id="toolbar-more-menu"
-                                class="hidden absolute right-0 mt-1.5 w-52 bg-white rounded-2xl border border-slate-200 shadow-xl py-1.5 z-50">
+                                class="hidden absolute right-0 mt-1.5 w-56 bg-white rounded-2xl border border-slate-200 shadow-xl py-1.5 z-50">
+                                <button type="button" onclick="closeToolbarMoreMenu(); printBlockListChecklist();"
+                                    class="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-sky-800 hover:bg-sky-50 flex items-center gap-2 transition-colors">
+                                    <i data-lucide="clipboard-check" class="w-4 h-4 text-sky-600 shrink-0"></i>
+                                    <span>게시판용 목록 체크표 인쇄</span>
+                                </button>
                                 <button type="button" onclick="closeToolbarMoreMenu(); openBlockPrintModal(null);"
-                                    class="w-full px-3.5 py-2.5 text-left text-xs font-extrabold text-slate-800 hover:bg-slate-50 flex items-center gap-2 transition-colors">
+                                    class="w-full px-3.5 py-2.5 text-left text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors">
                                     <i data-lucide="printer" class="w-4 h-4 text-blue-600 shrink-0"></i>
-                                    <span>점검 블록 A4 인쇄</span>
+                                    <span>개별 블록 상세 점검표 인쇄</span>
                                 </button>
                                 <div class="my-1 border-t border-slate-100"></div>
                                 <button type="button" onclick="toggleValueInputMode(); closeToolbarMoreMenu();" id="inputmode-toggle-btn"
@@ -2805,6 +2815,279 @@ ${sectionsHtml}
                     showToast('인쇄 창을 열지 못했습니다. 브라우저 인쇄 권한을 확인해 주세요.');
                 }
             }, 180);
+        }
+
+        function printBlockListChecklist() {
+            if (!sheetData || !Array.isArray(sheetData.blocks) || sheetData.blocks.length === 0) {
+                showToast('인쇄할 예방점검 목록이 없습니다.');
+                return;
+            }
+
+            const totalBlockCount = sheetData.blocks.length;
+            const visibleBlocks = [];
+            let excludedCount = 0;
+
+            sheetData.blocks.forEach((block) => {
+                const blockItems = sheetData.items.filter(i => i.blockId === block.id);
+                const secTitle = (blockItems[0] && blockItems[0].sectionTitle) || block.title || '';
+                if (hiddenSectionTitles.has(secTitle)) {
+                    excludedCount++;
+                    return;
+                }
+                visibleBlocks.push({
+                    title: block.title || secTitle || '점검 블록',
+                    itemCount: blockItems.length
+                });
+            });
+
+            if (visibleBlocks.length === 0) {
+                showToast('표시 선택된 점검 목록이 없습니다. 블록 체크를 확인해 주세요.');
+                return;
+            }
+
+            const sheetName = String(sheetData.activeSheet || '예방점검').trim();
+            const totalItems = visibleBlocks.reduce((sum, b) => sum + b.itemCount, 0);
+            const now = new Date();
+            const pad2 = (n) => String(n).padStart(2, '0');
+            const printedAt = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+
+            let periodGuide = `${now.getFullYear()}년 &nbsp;_____월 &nbsp;_____주차 &nbsp;(&nbsp;____/____ &nbsp;~&nbsp; ____/____&nbsp;)`;
+            if (sheetName.includes('월간')) {
+                periodGuide = `${now.getFullYear()}년 &nbsp;_____월 정기 점검`;
+            } else if (sheetName.includes('분기')) {
+                periodGuide = `${now.getFullYear()}년 &nbsp;_____분기 정기 점검`;
+            }
+
+            const rowPadY = visibleBlocks.length <= 12 ? '11px' : (visibleBlocks.length <= 18 ? '8px' : '6px');
+            const titleFontSize = visibleBlocks.length <= 14 ? '11pt' : (visibleBlocks.length <= 20 ? '10pt' : '9.2pt');
+
+            const rowsHtml = visibleBlocks.map((b, idx) => `
+                <tr class="${idx % 2 === 1 ? 'alt' : ''}">
+                    <td class="c no-col">${idx + 1}</td>
+                    <td class="title-col">${escapeHtml(b.title)}</td>
+                    <td class="c cnt-col">${b.itemCount}항목</td>
+                    <td class="c chk-col"><span class="chk-box"></span></td>
+                    <td class="c write-col"></td>
+                    <td class="c write-col"></td>
+                </tr>`).join('');
+
+            const excludedNote = excludedCount > 0 ? ` (제외 ${excludedCount}개 미포함)` : '';
+
+            const html = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>${escapeHtml(sheetName)} 예방점검 목록 체크표</title>
+<style>
+    @page { size: A4 portrait; margin: 12mm 11mm 12mm 11mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Pretendard', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: #0f172a;
+        background: #ffffff;
+    }
+    .doc-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 12px;
+        padding-bottom: 10px;
+        border-bottom: 2.5px solid #0f172a;
+        margin-bottom: 11px;
+    }
+    .eyebrow {
+        font-size: 8.5pt;
+        font-weight: 800;
+        color: #0284c7;
+        letter-spacing: 0.04em;
+        margin-bottom: 2px;
+    }
+    .doc-title {
+        margin: 0;
+        font-size: 18pt;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        color: #0f172a;
+    }
+    .doc-stamp {
+        text-align: right;
+        font-size: 8pt;
+        font-weight: 700;
+        color: #475569;
+        line-height: 1.45;
+        flex-shrink: 0;
+    }
+    .doc-stamp b { color: #0f172a; }
+    .period-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        background: #f8fafc;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 7px;
+        font-size: 9.5pt;
+        font-weight: 800;
+        color: #1e293b;
+    }
+    .period-count {
+        font-size: 8.8pt;
+        font-weight: 800;
+        color: #0369a1;
+        white-space: nowrap;
+    }
+    table.board-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+    }
+    table.board-table thead { display: table-header-group; }
+    table.board-table th {
+        background: #0f172a;
+        color: #ffffff;
+        font-size: 9.5pt;
+        font-weight: 800;
+        padding: 8px 6px;
+        border: 1.5px solid #0f172a;
+        text-align: center;
+    }
+    table.board-table td {
+        border: 1.2px solid #94a3b8;
+        padding: ${rowPadY} 8px;
+        vertical-align: middle;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+    }
+    table.board-table tbody tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+    table.board-table tbody tr.alt td { background: #f8fafc; }
+    .c { text-align: center; }
+    .no-col { font-size: 10.5pt; font-weight: 900; color: #334155; }
+    .title-col { font-size: ${titleFontSize}; font-weight: 800; color: #0f172a; line-height: 1.35; }
+    .cnt-col { font-size: 8.8pt; font-weight: 700; color: #475569; }
+    .chk-box {
+        display: inline-block;
+        width: 21px;
+        height: 21px;
+        border: 2px solid #0f172a;
+        border-radius: 4px;
+        background: #ffffff;
+        vertical-align: middle;
+    }
+    .memo-box {
+        margin-top: 14px;
+        border: 1.2px solid #94a3b8;
+        border-radius: 7px;
+        padding: 8px 12px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+    .memo-title {
+        font-size: 8.8pt;
+        font-weight: 900;
+        color: #334155;
+        margin-bottom: 4px;
+    }
+    .memo-line {
+        height: 24px;
+        border-bottom: 1px dashed #cbd5e1;
+    }
+    .memo-line:last-child { border-bottom: none; }
+    .doc-footer {
+        margin-top: 10px;
+        padding-top: 6px;
+        border-top: 1px solid #cbd5e1;
+        display: flex;
+        justify-content: space-between;
+        font-size: 7.8pt;
+        font-weight: 700;
+        color: #64748b;
+    }
+</style>
+</head>
+<body>
+    <div class="doc-header">
+        <div>
+            <div class="eyebrow">ONE PLANT · 게시판 부착용 수기 체크표</div>
+            <h1 class="doc-title">${escapeHtml(sheetName)} 예방점검 목록표</h1>
+        </div>
+        <div class="doc-stamp">
+            <div>출력일시</div>
+            <div><b>${printedAt}</b></div>
+        </div>
+    </div>
+
+    <div class="period-bar">
+        <span>점검 기간 : &nbsp;${periodGuide}</span>
+        <span class="period-count">총 ${visibleBlocks.length}개 목록 · ${totalItems.toLocaleString()}항목${escapeHtml(excludedNote)}</span>
+    </div>
+
+    <table class="board-table">
+        <colgroup>
+            <col style="width:7%">
+            <col style="width:46%">
+            <col style="width:10%">
+            <col style="width:11%">
+            <col style="width:13%">
+            <col style="width:13%">
+        </colgroup>
+        <thead>
+            <tr>
+                <th>No.</th>
+                <th>예방점검 목록 (설비 블록)</th>
+                <th>항목수</th>
+                <th>완료 체크</th>
+                <th>점검일</th>
+                <th>점검자</th>
+            </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+    </table>
+
+    <div class="memo-box">
+        <div class="memo-title">특이사항 / 전달사항</div>
+        <div class="memo-line"></div>
+        <div class="memo-line"></div>
+    </div>
+
+    <div class="doc-footer">
+        <span>ONE PLANT 통합 설비관리시스템 · ${escapeHtml(sheetName)} (${visibleBlocks.length}/${totalBlockCount} 블록)</span>
+        <span>※ 점검 완료 후 체크박스에 ✓ 표기 및 점검일·점검자를 기입해 주세요.</span>
+    </div>
+</body>
+</html>`;
+
+            const oldFrame = document.getElementById('pi-list-print-frame');
+            if (oldFrame) oldFrame.remove();
+
+            const iframe = document.createElement('iframe');
+            iframe.id = 'pi-list-print-frame';
+            iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+            document.body.appendChild(iframe);
+
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(html);
+            doc.close();
+
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                } catch (err) {
+                    console.error('Block list print failed:', err);
+                    showToast('인쇄 창을 열지 못했습니다. 브라우저 인쇄 권한을 확인해 주세요.');
+                }
+                setTimeout(() => {
+                    if (iframe && iframe.parentNode) iframe.remove();
+                }, 60000);
+            }, 200);
         }
 
         let bulkFillScopeMode = 'expanded'; // 'expanded' | 'all'
