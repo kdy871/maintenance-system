@@ -983,6 +983,33 @@
             }
         }
 
+        function getSheetRolloverEpoch(data) {
+            if (!data || !Array.isArray(data.blocks)) return '';
+            return data.blocks.map(b => {
+                const dates = Array.isArray(b.dates) ? b.dates : [];
+                const prevLabel = dates[1] ? String(dates[1].label || '').trim() : '';
+                return `${b.id}:${dates.length}:${prevLabel}`;
+            }).join('|');
+        }
+
+        function getSheetDatesHeaderSig(data) {
+            if (!data || !Array.isArray(data.blocks)) return '';
+            return data.blocks.map(b => {
+                const dates = Array.isArray(b.dates) ? b.dates : [];
+                const d0 = dates[0] ? String(dates[0].label || '').trim() : '';
+                const d1 = dates[1] ? String(dates[1].label || '').trim() : '';
+                return `${b.id}:${dates.length}:${d0}|${d1}`;
+            }).join('||');
+        }
+
+        function isSheetCurrentColumnEmpty(data) {
+            if (!data || !Array.isArray(data.items) || data.items.length === 0) return false;
+            return data.items.every(it => {
+                const entry = getSheetSavedEntry(it);
+                return !entry.value.trim() && !entry.note.trim();
+            });
+        }
+
         function getSheetDataFingerprint(data) {
             if (!data || !Array.isArray(data.items)) return '';
             const itemsSig = data.items.map(it => {
@@ -990,12 +1017,29 @@
                 return `${it.key}|${it.row}|${entry.value}|${entry.note}|${(it.options || []).join(',')}`;
             }).join('\n');
             const hiddenSig = Array.isArray(data.hiddenSections) ? data.hiddenSections.slice().sort().join(',') : '';
-            return `${data.activeSheet}::${(data.sheetNames || []).join(',')}::${(data.blocks || []).length}::${hiddenSig}::${itemsSig}`;
+            const datesSig = getSheetDatesHeaderSig(data);
+            return `${data.activeSheet}::${(data.sheetNames || []).join(',')}::${(data.blocks || []).length}::${datesSig}::${hiddenSig}::${itemsSig}`;
         }
 
         function mergeFreshSheetWithoutBlur(freshData) {
-            // 사용자가 입력칸에 포커스 중이고 시트 구조가 동일하면 DOM 재생성 없이 안전하게 기준값만 최신화
+            // 사용자가 입력칸에 포커스 중이고 시트 구조·주기(이월 여부)·날짜 헤더가 동일할 때만 DOM 재생성 없이 제자리 병합
             if (!freshData || freshData.activeSheet !== sheetData.activeSheet) return false;
+
+            const activeEl = document.activeElement;
+            const sheetContainer = document.getElementById('sheet-container');
+            const isActivelyEditingInSheet = Boolean(
+                activeEl &&
+                sheetContainer &&
+                sheetContainer.contains(activeEl) &&
+                (activeEl.tagName === 'INPUT' || activeEl.tagName === 'SELECT' || activeEl.tagName === 'TEXTAREA')
+            );
+            // 입력칸에 포커스 중이 아니면(접힌 블록 목록 상태 등) 전체 재렌더링으로 진행률·저장일시·배지를 100% 최신화
+            if (!isActivelyEditingInSheet) return false;
+
+            // 주간/월간/분기 마감으로 열이 우측 이동(이월)되었거나 날짜 헤더가 바뀌었으면 반드시 전체 재렌더링
+            if (getSheetRolloverEpoch(freshData) !== getSheetRolloverEpoch(sheetData)) return false;
+            if (getSheetDatesHeaderSig(freshData) !== getSheetDatesHeaderSig(sheetData)) return false;
+
             if (Array.isArray(freshData.hiddenSections)) {
                 const prevHiddenSig = Array.from(hiddenSectionTitles).sort().join(',');
                 const nextHiddenSig = freshData.hiddenSections.slice().sort().join(',');
@@ -1006,7 +1050,6 @@
                 if (freshData.items[i].key !== sheetData.items[i].key) return false;
             }
 
-            const activeEl = document.activeElement;
             sheetData.sheetNames = freshData.sheetNames || sheetData.sheetNames;
             sheetData.blocks = freshData.blocks || sheetData.blocks;
             sheetData.dates = freshData.dates || sheetData.dates;
@@ -1257,15 +1300,24 @@
                 }
 
                 const freshSig = getSheetDataFingerprint(data);
+                const prevEpoch = hasRenderedCache ? getSheetRolloverEpoch(sheetData) : '';
+                const freshEpoch = getSheetRolloverEpoch(data);
+                const didRollover = Boolean(hasRenderedCache && prevEpoch && freshEpoch && prevEpoch !== freshEpoch);
 
-                if (!hasRenderedCache || freshSig !== renderedSig) {
-                    // 이미 같은 시트 구조가 화면에 그려져 있으면 스크롤·포커스·드롭다운을 전혀 건드리지 않고 값만 제자리 갱신!
-                    if (hasRenderedCache && mergeFreshSheetWithoutBlur(data)) {
+                if (didRollover) {
+                    // 주간/월간/분기 자동 마감으로 시트가 다음 주기로 넘어갔으면 이전 주 임시 저장본을 즉시 폐기
+                    try { localStorage.removeItem(`prev_insp_live_v3::${SPREADSHEET_ID}::${data.activeSheet}`); } catch {}
+                    dirtyKeys.clear();
+                }
+
+                if (!hasRenderedCache || freshSig !== renderedSig || didRollover) {
+                    // 이미 같은 시트 구조가 화면에 그려져 있고 입력 중일 때만 제자리 병합, 그 외(특히 주기 이월 시)에는 전체 깔끔히 갱신
+                    if (!didRollover && hasRenderedCache && mergeFreshSheetWithoutBlur(data)) {
                         // 제자리 병합 완료 (화면 뚝 끊김 / 스크롤 튐 없음)
                     } else {
                         const prevScrollY = window.scrollY;
                         applyLoadedSheetData(data);
-                        if (isSameSheetAlreadyRendered && prevScrollY > 0) {
+                        if (!didRollover && isSameSheetAlreadyRendered && prevScrollY > 0) {
                             requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
                         }
                     }
@@ -1276,7 +1328,11 @@
                     if (myToken === latestLoadToken) setSyncPill('hidden');
                 }, 2200);
 
-                if (forceRefresh) showToast(`[${data.activeSheet}] 최신 시트를 불러왔습니다.`);
+                if (didRollover && isSheetCurrentColumnEmpty(data)) {
+                    showToast(`[${data.activeSheet}] 새 점검 주기로 전환되어 입력칸이 초기화되었습니다.`);
+                } else if (forceRefresh) {
+                    showToast(`[${data.activeSheet}] 최신 시트를 불러왔습니다.`);
+                }
 
                 // 첫 로드 완료 후 다른 파트/주기 탭을 백그라운드로 미리 캐싱
                 if (!hasWarmedSession) {
@@ -1909,19 +1965,43 @@
             });
 
             try {
-                const rawDraft = localStorage.getItem(getDraftStorageKey());
+                const draftKey = getDraftStorageKey();
+                const rawDraft = localStorage.getItem(draftKey);
                 if (rawDraft) {
-                    const draft = JSON.parse(rawDraft);
-                    Object.keys(draft).forEach(key => {
-                        if (workingValues[key]) {
-                            const orig = workingValues[key];
-                            const d = draft[key];
-                            if ((d.value || '') !== orig.value || (d.note || '') !== orig.note) {
-                                workingValues[key] = { value: d.value || '', note: d.note || '' };
-                                dirtyKeys.add(key);
-                            }
+                    const parsed = JSON.parse(rawDraft);
+                    const currentEpoch = getSheetRolloverEpoch(sheetData);
+                    const isNewFormat = Boolean(parsed && typeof parsed === 'object' && parsed._v === 2 && parsed.entries);
+                    let draftEntries = null;
+
+                    if (isNewFormat) {
+                        if (parsed._epoch === currentEpoch) {
+                            draftEntries = parsed.entries;
+                        } else {
+                            // 주간/월간/분기 마감으로 열이 이월된 경우 이전 주 임시저장본 자동 폐기
+                            localStorage.removeItem(draftKey);
                         }
-                    });
+                    } else if (parsed && typeof parsed === 'object') {
+                        // 구버전(epoch 없는) 임시저장본: 새 주기로 비워진 시트라면 과거 주 데이터로 판단해 폐기
+                        const hasArchivedCol = sheetData.blocks.some(b => Array.isArray(b.dates) && b.dates.length >= 2);
+                        if (hasArchivedCol && isSheetCurrentColumnEmpty(sheetData)) {
+                            localStorage.removeItem(draftKey);
+                        } else {
+                            draftEntries = parsed;
+                        }
+                    }
+
+                    if (draftEntries) {
+                        Object.keys(draftEntries).forEach(key => {
+                            if (workingValues[key]) {
+                                const orig = workingValues[key];
+                                const d = draftEntries[key];
+                                if ((d.value || '') !== orig.value || (d.note || '') !== orig.note) {
+                                    workingValues[key] = { value: d.value || '', note: d.note || '' };
+                                    dirtyKeys.add(key);
+                                }
+                            }
+                        });
+                    }
                 }
             } catch (e) {
                 console.warn('Draft load error:', e);
@@ -1934,11 +2014,16 @@
                 if (dirtyKeys.size === 0) {
                     localStorage.removeItem(getDraftStorageKey());
                 } else {
-                    const draft = {};
+                    const entries = {};
                     dirtyKeys.forEach(k => {
-                        if (workingValues[k]) draft[k] = workingValues[k];
+                        if (workingValues[k]) entries[k] = workingValues[k];
                     });
-                    localStorage.setItem(getDraftStorageKey(), JSON.stringify(draft));
+                    const payload = {
+                        _v: 2,
+                        _epoch: getSheetRolloverEpoch(sheetData),
+                        entries
+                    };
+                    localStorage.setItem(getDraftStorageKey(), JSON.stringify(payload));
                 }
             } catch (e) {
                 console.warn('Draft save error:', e);
