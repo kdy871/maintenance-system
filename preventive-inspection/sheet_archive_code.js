@@ -34,6 +34,57 @@ function onOpen() {
 }
 
 /**
+ * [자동 날짜 기록] 구글 시트에서 E:F열(현재 입력칸)에 직접 값을 입력·붙여넣기 했을 때
+ * 해당 블록의 날짜 헤더가 '미점검' 또는 빈칸이면 현재 한국시간(KST) 날짜·시간으로 자동 기록합니다.
+ */
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    const sheet = e.range.getSheet();
+    const sheetName = sheet.getName();
+    if (sheet.isSheetHidden() || ARCHIVE_EXCLUDED_SHEETS.indexOf(sheetName) !== -1) return;
+
+    const startCol = e.range.getColumn();
+    const endCol = startCol + e.range.getNumColumns() - 1;
+    // E:F열(5~6열)을 건드리지 않은 편집은 즉시 종료 (속도 유지)
+    if (endCol < 5 || startCol > 6) return;
+
+    // 편집된 영역에 실제로 값이 하나 이상 들어갔는지 확인
+    const editedVals = e.range.getDisplayValues();
+    let hasValue = false;
+    for (let r = 0; r < editedVals.length && !hasValue; r++) {
+      for (let c = 0; c < editedVals[r].length; c++) {
+        if (String(editedVals[r][c] || '').trim() !== '') {
+          hasValue = true;
+          break;
+        }
+      }
+    }
+    if (!hasValue) return;
+
+    const startRow = e.range.getRow();
+    const endRow = startRow + e.range.getNumRows() - 1;
+    const blocks = detectArchiveBlocks_(sheet);
+    if (!blocks || blocks.length === 0) return;
+
+    const nowLabel = Utilities.formatDate(new Date(), ARCHIVE_TIMEZONE, 'yyyy년 M월 d일 HH:mm');
+    for (let b = 0; b < blocks.length; b++) {
+      const blk = blocks[b];
+      if (endRow < blk.dataStartRow || startRow > blk.dataEndRow) continue;
+      if (endCol < blk.valCol || startCol > blk.noteCol) continue;
+
+      const headerCell = sheet.getRange(blk.dateHeaderRow, blk.valCol);
+      const curHeader = String(headerCell.getDisplayValue() || '').trim();
+      if (!curHeader || curHeader === '미점검') {
+        headerCell.setNumberFormat('@').setValue(nowLabel);
+      }
+    }
+  } catch (err) {
+    Logger.log('onEdit 날짜 자동 기록 오류: ' + err.toString());
+  }
+}
+
+/**
  * 트리거 / 메뉴 어느 컨텍스트에서도 안전하게 스프레드시트를 엽니다.
  */
 function getArchiveSpreadsheet_() {
@@ -468,7 +519,25 @@ function shiftSheetBlocksRight_(sheet) {
     // 과거 이력 열(G열)에 불필요한 드롭다운 유효성 검사 제거 (값은 그대로 유지)
     if (blk.dataEndRow >= blk.dataStartRow) {
       const dataRows = blk.dataEndRow - blk.dataStartRow + 1;
+      const histDataRange = sheet.getRange(blk.dataStartRow, newHistValCol, dataRows, 2);
       sheet.getRange(blk.dataStartRow, newHistValCol, dataRows, 1).clearDataValidations();
+
+      // 시트에서 직접 입력해 날짜 헤더가 '미점검'/빈칸인 채로 넘어간 블록은 마감 일시를 자동 표기
+      const copiedHeaderText = String(sheet.getRange(blk.dateHeaderRow, newHistValCol).getDisplayValue() || '').trim();
+      if (!copiedHeaderText || copiedHeaderText === '미점검') {
+        const histVals = histDataRange.getDisplayValues();
+        let hasAnyData = false;
+        for (let r = 0; r < histVals.length; r++) {
+          if (String(histVals[r][0] || '').trim() !== '' || String(histVals[r][1] || '').trim() !== '') {
+            hasAnyData = true;
+            break;
+          }
+        }
+        if (hasAnyData) {
+          const fallbackDateLabel = Utilities.formatDate(new Date(), ARCHIVE_TIMEZONE, 'yyyy년 M월 d일 HH:mm');
+          sheet.getRange(blk.dateHeaderRow, newHistValCol).setValue(fallbackDateLabel);
+        }
+      }
 
       // 2. 현재 입력칸 E:F 데이터 비우기 (드롭다운과 서식은 그대로 유지)
       const clearTarget = sheet.getRange(blk.dataStartRow, valCol, dataRows, 2);

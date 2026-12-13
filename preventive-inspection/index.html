@@ -2197,6 +2197,23 @@
 
                 const metaHeaders = block.metaHeaders || ['사양'];
                 const metaCount = metaHeaders.length;
+                const prevDateObj = block.dates && block.dates.length >= 2 ? block.dates[1] : null;
+                const hasPrevCol = Boolean(prevDateObj);
+                const prevColBaseTitle = String(sheetData.activeSheet || '').includes('주간') ? '전주' : '직전';
+                const prevRawLabel = prevDateObj ? String(prevDateObj.rawLabel || prevDateObj.label || '').trim() : '';
+                const prevShortFull = (prevRawLabel && !prevRawLabel.startsWith('__EMPTY_DATE_') && !prevRawLabel.startsWith('미점검'))
+                    ? formatShortSavedDate(prevRawLabel)
+                    : '';
+                const prevShortDate = prevShortFull ? prevShortFull.split(' ')[0] : '';
+
+                const desktopNoIdx = metaHeaders.findIndex(h => {
+                    const s = String(h || '').replace(/\s+/g, '').toLowerCase();
+                    return s === 'no' || s.includes('번호') || s.includes('순번');
+                });
+                const desktopGridTemplate = metaHeaders
+                    .map((_, cIdx) => cIdx === desktopNoIdx ? '46px' : 'minmax(0, 1fr)')
+                    .concat(hasPrevCol ? ['88px'] : [])
+                    .join(' ');
 
                 let rowsHtml = '';
                 let prevSubSection = block.title;
@@ -2214,6 +2231,18 @@
                     const cur = workingValues[item.key] || { value: '', note: '' };
                     const isDirty = dirtyKeys.has(item.key);
                     const hasIssue = isIssueValue(cur.value);
+
+                    const prevEntry = (hasPrevCol && item.valuesByDate && item.valuesByDate[prevDateObj.label])
+                        ? item.valuesByDate[prevDateObj.label]
+                        : { value: '', note: '' };
+                    const prevValText = String(prevEntry.value || '').trim();
+                    const prevNoteText = String(prevEntry.note || '').trim();
+                    const prevValCls = !prevValText
+                        ? 'text-slate-300 font-medium'
+                        : (isIssueValue(prevValText)
+                            ? 'text-rose-600 font-extrabold'
+                            : (isNormalValue(prevValText) ? 'text-emerald-700 font-bold' : 'text-slate-700 font-extrabold'));
+                    const prevTooltip = prevNoteText ? `직전 메모: ${prevNoteText}` : (prevShortFull ? `${prevColBaseTitle}(${prevShortFull})` : prevColBaseTitle);
 
                     let rowBg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50';
                     if (hasIssue) rowBg = 'bg-rose-50/60';
@@ -2244,7 +2273,15 @@
                             </div>`;
                     }).join('');
 
-                    // 모바일용 사양 표시: 굵은 글씨 = 기기명, 연한 글씨 = 점검항목 / 기준값
+                    const desktopPrevCol = hasPrevCol
+                        ? `<div title="${escapeAttr(prevTooltip)}"
+                               class="px-2 py-2.5 bg-slate-100/75 flex flex-col items-center justify-center text-center text-xs leading-tight break-all tabular-nums ${prevValCls}">
+                               <span>${escapeHtml(prevValText || '-')}</span>
+                               ${prevNoteText ? `<span class="mt-0.5 text-[9.5px] font-semibold text-slate-400 truncate max-w-full">${escapeHtml(prevNoteText)}</span>` : ''}
+                           </div>`
+                        : '';
+
+                    // 모바일용 사양 표시: 굵은 글씨 = 기기명, 연한 글씨 = 점검항목 / 기준값 + 전주 비교 칩
                     const noText = noIdx >= 0 ? (metaArr[noIdx] || '') : '';
                     const equipText = equipIdx >= 0 ? (metaArr[equipIdx] || item.label) : item.label;
                     const detailParts = [];
@@ -2253,6 +2290,12 @@
                     const detailText = detailParts.length > 0
                         ? detailParts.join(' / ')
                         : metaArr.filter((_, cIdx) => cIdx !== noIdx && cIdx !== equipIdx).filter(Boolean).join(' / ');
+                    const mobilePrevBadge = (hasPrevCol && prevValText)
+                        ? `<div class="mt-1 inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200/90 text-[10px] leading-tight">
+                               <span class="font-bold text-slate-400 shrink-0">${escapeHtml(prevColBaseTitle)}</span>
+                               <span class="truncate tabular-nums ${prevValCls}">${escapeHtml(prevValText)}</span>
+                           </div>`
+                        : '';
 
                     let valControl = '';
                     if (item.options && item.options.length > 0) {
@@ -2287,7 +2330,7 @@
 
                     rowsHtml += `
                         <div id="row-${item._idx}" class="grid grid-cols-12 border-b border-slate-200 last:border-b-0 ${rowBg} transition-colors">
-                            <!-- 왼쪽: 사양 (굵은 글씨: 기기명 / 연한 글씨: 점검항목 / 기준값) -->
+                            <!-- 왼쪽: 사양 + 기준값 + 전주(직전) 비교값 -->
                             <div class="col-span-5 md:col-span-6 border-r-2 border-slate-300 flex items-stretch">
                                 <div class="md:hidden w-full px-2.5 py-2.5 flex flex-col justify-center min-w-0">
                                     <div class="flex items-start gap-1.5 mb-1">
@@ -2297,9 +2340,10 @@
                                         </div>
                                     </div>
                                     ${detailText ? `<div class="text-[11px] font-medium text-slate-500 leading-snug break-words">${escapeHtml(detailText)}</div>` : ''}
+                                    ${mobilePrevBadge}
                                 </div>
-                                <div class="hidden md:grid w-full" style="grid-template-columns: ${metaHeaders.map((_, cIdx) => cIdx === noIdx ? '52px' : 'minmax(0, 1fr)').join(' ')};">
-                                    ${desktopMetaCols}
+                                <div class="hidden md:grid w-full" style="grid-template-columns: ${desktopGridTemplate};">
+                                    ${desktopMetaCols}${desktopPrevCol}
                                 </div>
                             </div>
 
@@ -2328,13 +2372,11 @@
                     <div class="px-2.5 py-2 border-r border-blue-200/80 text-xs font-extrabold text-slate-700 truncate flex items-center ${isNoHeader ? 'justify-center' : ''}">
                         ${escapeHtml(h)}
                     </div>`;
-                }).join('');
-
-                const desktopNoIdx = metaHeaders.findIndex(h => {
-                    const s = String(h || '').replace(/\s+/g, '').toLowerCase();
-                    return s === 'no' || s.includes('번호') || s.includes('순번');
-                });
-                const desktopGridTemplate = metaHeaders.map((_, cIdx) => cIdx === desktopNoIdx ? '52px' : 'minmax(0, 1fr)').join(' ');
+                }).join('') + (hasPrevCol ? `
+                    <div class="px-1.5 py-1.5 bg-slate-200/80 text-slate-700 flex flex-col items-center justify-center text-center leading-tight" title="${escapeAttr(prevShortFull || prevColBaseTitle)}">
+                        <span class="text-[11px] font-black">${escapeHtml(prevColBaseTitle)}</span>
+                        ${prevShortDate ? `<span class="text-[9.5px] font-bold text-slate-500 mt-0.5">${escapeHtml(prevShortDate)}</span>` : ''}
+                    </div>` : '');
 
                 const valHeaderText = block.valHeader || (block.dates && block.dates[0] && block.dates[0].valHeader) || '점검값';
                 const noteHeaderText = block.noteHeader || (block.dates && block.dates[0] && block.dates[0].noteHeader) || '점검내용';

@@ -415,8 +415,9 @@ function parseInspectionSheet(sheet) {
       metaHeaders.push(lbl || ('열 ' + columnToLetter(c + 1)));
     }
 
-    // 날짜 열 쌍 추출
+    // 날짜 열 쌍 추출 (같은 블록 안에 '미점검' 등 동일 헤더가 중복되어도 과거 열이 현재 E열을 덮어쓰지 않도록 고유 라벨 부여)
     const blockDates = [];
+    const usedBlockLabels = {};
     for (let c = bm.firstValColIdx; c < lastCol; c++) {
       const subText = String(allDisplay[subRowIdx][c] || '').replace(/\s+/g, '');
       if (subText.indexOf('점검값') !== -1) {
@@ -428,11 +429,18 @@ function parseInspectionSheet(sheet) {
           }
         }
         const rawDateLabel = getCellText(dateRowIdx, c);
-        const dateLabel = rawDateLabel || ('__EMPTY_DATE_' + columnToLetter(c + 1));
+        const colLetter = columnToLetter(c + 1);
+        let dateLabel = rawDateLabel || ('__EMPTY_DATE_' + colLetter);
+        if (usedBlockLabels[dateLabel]) {
+          dateLabel = dateLabel + ' (' + colLetter + '열)';
+        }
+        usedBlockLabels[dateLabel] = true;
+
         const valHeader = String(allDisplay[subRowIdx][c] || '').trim() || '점검값';
         const noteHeader = noteCol ? (String(allDisplay[subRowIdx][noteCol - 1] || '').trim() || '점검내용') : '점검내용';
         const dObj = {
           label: dateLabel,
+          rawLabel: rawDateLabel,
           hasRealLabel: rawDateLabel !== '',
           valCol: c + 1,
           noteCol: noteCol,
@@ -512,10 +520,16 @@ function parseInspectionSheet(sheet) {
       const options = extractDropdownOptions(rule);
 
       const valuesByDate = {};
+      let currentValue = '';
+      let currentNote = '';
       for (let d = 0; d < blockDates.length; d++) {
         const bd = blockDates[d];
         const v = String(allDisplay[r][bd.valCol - 1] || '').trim();
         const n = bd.noteCol ? String(allDisplay[r][bd.noteCol - 1] || '').trim() : '';
+        if (d === 0) {
+          currentValue = v;
+          currentNote = n;
+        }
         valuesByDate[bd.label] = { value: v, note: n };
       }
 
@@ -528,6 +542,8 @@ function parseInspectionSheet(sheet) {
         label: label,
         meta: metaValues,
         options: options,
+        currentValue: currentValue,
+        currentNote: currentNote,
         valuesByDate: valuesByDate
       });
     }
