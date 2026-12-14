@@ -370,7 +370,7 @@
     </main>
 
     <!-- 하단 고정 저장 바 -->
-    <div class="op-safe-bottom-bar fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 md:px-6 shadow-[0_-8px_20px_-8px_rgba(15,23,42,0.1)]">
+    <div id="bottom-save-bar" class="op-safe-bottom-bar fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 md:px-6 shadow-[0_-8px_20px_-8px_rgba(15,23,42,0.1)]">
         <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
             <div class="min-w-0">
                 <p class="text-xs md:text-sm font-bold text-slate-800 truncate" id="bottom-summary">점검 대기 중</p>
@@ -390,10 +390,10 @@
         </div>
     </div>
 
-    <!-- 점검값 입력용 플로팅 키보드 보조 바 (스크롤 위치와 무관하게 키보드 바로 위에 자동 표시) -->
+    <!-- 점검값 입력용 플로팅 키보드 보조 바 (스크롤 위치와 무관하게 하단 저장 바/키보드 바로 위에 빈틈없이 밀착) -->
     <div id="kbd-assist-bar"
-        class="hidden fixed left-0 right-0 z-[60] bg-slate-900/95 backdrop-blur-md border-t border-slate-700/80 px-2.5 py-2 shadow-[0_-6px_20px_rgba(15,23,42,0.28)]"
-        style="bottom: 64px;">
+        class="hidden fixed left-0 right-0 z-[60] bg-slate-900/95 backdrop-blur-md border-t border-slate-700/80 px-2.5 py-2 shadow-[0_-6px_18px_rgba(15,23,42,0.22)]"
+        style="bottom: 56px;">
         <div class="max-w-7xl mx-auto flex items-center justify-between gap-1.5">
             <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 <button type="button" onmousedown="event.preventDefault()" onclick="insertQuickValueToken('/')"
@@ -686,12 +686,14 @@
         function positionKbdAssistBar() {
             const bar = document.getElementById('kbd-assist-bar');
             if (!bar || bar.classList.contains('hidden')) return;
+            const saveBar = document.getElementById('bottom-save-bar');
+            const saveBarH = saveBar ? Math.max(0, Math.round(saveBar.getBoundingClientRect().height) - 1) : 56;
             const vv = window.visualViewport;
-            let bottomPx = 64;
+            let bottomPx = saveBarH;
             if (vv) {
                 const kbHeight = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
-                // 소프트 키보드가 올라왔으면 키보드 바로 위에 밀착, PC/하드웨어 키보드 환경이면 하단 저장 바 위에 표시
-                bottomPx = kbHeight > 80 ? kbHeight : 64;
+                // iOS처럼 visualViewport만 줄어드는 경우 키보드 바로 위, 안드로이드/PC처럼 저장 바가 보이는 경우 저장 바 상단에 빈틈없이 밀착
+                bottomPx = kbHeight > 80 ? kbHeight : saveBarH;
             }
             bar.style.bottom = `${bottomPx}px`;
         }
