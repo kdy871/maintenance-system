@@ -329,6 +329,77 @@
     if (el) el.remove();
   });
 
+  // 5. 원클릭 앱 캐시 · 서비스워커 · 임시저장 완전 초기화 (구글 시트 원본 데이터는 100% 안전)
+  window.resetOnePlantAppCache = async function (askConfirm) {
+    if (askConfirm !== false) {
+      const ok = window.confirm(
+        '앱 캐시와 브라우저 임시 데이터를 초기화하고 최신 버전으로 다시 불러올까요?\n(구글 시트에 저장된 점검·작업지시서 데이터는 안전하게 유지됩니다.)'
+      );
+      if (!ok) return;
+    }
+
+    // 초기화 진행 오버레이 표시
+    try {
+      const overlay = document.createElement('div');
+      overlay.id = 'op-reset-overlay';
+      overlay.style.cssText =
+        'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.72);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:24px;font-family:Pretendard,-apple-system,sans-serif;';
+      overlay.innerHTML =
+        '<div style="background:#fff;border-radius:20px;padding:24px 28px;text-align:center;max-width:300px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,0.25);">' +
+        '<div style="width:36px;height:36px;border:4px solid #e2e8f0;border-top-color:#2563eb;border-radius:9999px;margin:0 auto 12px;animation:opSpin 0.8s linear infinite;"></div>' +
+        '<p style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">앱 캐시 초기화 중...</p>' +
+        '<p style="margin:6px 0 0;font-size:12px;font-weight:600;color:#64748b;">최신 버전을 새로 불러옵니다.</p>' +
+        '</div>' +
+        '<style>@keyframes opSpin{to{transform:rotate(360deg)}}</style>';
+      if (document.body) document.body.appendChild(overlay);
+    } catch {}
+
+    // 1) 모든 Service Worker 등록 해제
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      }
+    } catch {}
+
+    // 2) 모든 Cache Storage 삭제
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+    } catch {}
+
+    // 3) 로컬/세션 임시 캐시 삭제
+    try { localStorage.clear(); } catch {}
+    try { sessionStorage.clear(); } catch {}
+
+    // 4) 캐시 무효화 쿼리로 깔끔하게 새로고침
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('reset');
+      nextUrl.searchParams.set('_fresh', String(Date.now()));
+      window.location.replace(nextUrl.toString());
+    } catch {
+      window.location.reload();
+    }
+  };
+
+  // 긴급 복구 URL 지원: 어느 페이지든 주소 뒤에 ?reset=1 을 붙여 접속하면 자동 초기화 후 재시작
+  try {
+    const curParams = new URLSearchParams(window.location.search);
+    if (curParams.get('reset') === '1') {
+      window.resetOnePlantAppCache(false);
+      return;
+    }
+    // 초기화 직후 붙은 임시 _fresh 파라미터를 주소창에서 깔끔하게 정리
+    if (curParams.has('_fresh') && window.history && window.history.replaceState) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('_fresh');
+      window.history.replaceState({}, '', cleanUrl.toString());
+    }
+  } catch {}
+
   document.addEventListener('DOMContentLoaded', () => {
     initOfflineBanner();
     initBottomNav();

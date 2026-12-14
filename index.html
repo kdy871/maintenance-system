@@ -76,18 +76,26 @@
     <!-- Main Container -->
     <div class="max-w-7xl mx-auto px-4 py-6 md:px-12 md:py-16 min-h-screen flex flex-col">
 
-        <!-- Top-Right Compact Controls (앱 설치 · 통합 검색) -->
-        <div class="flex items-center justify-end gap-2 mb-4 md:mb-6">
-            <button type="button" onclick="openSearchModal()" title="통합 검색"
-                class="h-9 px-3 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-white shadow-sm flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all">
-                <i data-lucide="search" class="w-3.5 h-3.5"></i>
-                <span class="hidden sm:inline">검색</span>
+        <!-- Top Compact Controls (좌: 캐시 초기화 · 우: 통합 검색 / 앱 설치) -->
+        <div class="flex items-center justify-between gap-2 mb-4 md:mb-6">
+            <button type="button" id="reset-cache-btn" onclick="window.resetOnePlantAppCache && window.resetOnePlantAppCache(true)"
+                title="화면 오류·업데이트 미반영 시 앱 캐시 및 임시데이터 초기화 (구글 시트 데이터 안전)"
+                class="h-9 px-3 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-white shadow-sm flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>캐시 초기화</span>
             </button>
-            <button type="button" id="install-app-btn" onclick="window.openOnePlantInstallGuide && window.openOnePlantInstallGuide()"
-                class="h-9 px-3.5 rounded-full bg-slate-900 text-white hover:bg-slate-800 shadow-sm flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all">
-                <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
-                <span>앱 설치</span>
-            </button>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="openSearchModal()" title="통합 검색"
+                    class="h-9 px-3 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-white shadow-sm flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all">
+                    <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">검색</span>
+                </button>
+                <button type="button" id="install-app-btn" onclick="window.openOnePlantInstallGuide && window.openOnePlantInstallGuide()"
+                    class="h-9 px-3.5 rounded-full bg-slate-900 text-white hover:bg-slate-800 shadow-sm flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all">
+                    <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                    <span>앱 설치</span>
+                </button>
+            </div>
         </div>
 
         <!-- Header Section (Original Style) -->
