@@ -13,9 +13,9 @@
     <link rel="stylesheet" href="../shared/pwa.css">
     <title>설비 예방점검 시트</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
     <link rel="stylesheet" as="style" crossorigin
-        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
     <style>
         html {
             scrollbar-gutter: stable;
@@ -278,7 +278,8 @@
             <div class="flex flex-col lg:flex-row lg:items-center gap-2 pt-2 border-t border-slate-100">
                 <div class="relative flex-1 min-w-0 lg:max-w-[270px] xl:max-w-[310px]">
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-                    <input type="text" id="search-input" oninput="renderSheetTable()"
+                    <input type="text" id="search-input" oninput="debouncedSearchRender()"
+                        onkeydown="if (event.key === 'Enter') { flushSearchRender(); }"
                         placeholder="사양/항목명 또는 점검내용 검색..."
                         class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white">
                 </div>
@@ -1228,6 +1229,7 @@
         }
 
         async function loadFromSheet(forceRefresh, targetSheetName) {
+            flushPendingDraftSync();
             const loadingBox = document.getElementById('loading-box');
             const errorBox = document.getElementById('error-box');
             const sheetContainer = document.getElementById('sheet-container');
@@ -2461,6 +2463,51 @@
             if (typeof resetSheetCellSelection === 'function') resetSheetCellSelection();
         }
 
+        let searchRenderTimer = null;
+        function debouncedSearchRender() {
+            const q = (document.getElementById('search-input')?.value || '').trim();
+            if (searchRenderTimer) clearTimeout(searchRenderTimer);
+            if (!q) {
+                searchRenderTimer = null;
+                renderSheetTable();
+                return;
+            }
+            searchRenderTimer = setTimeout(() => {
+                searchRenderTimer = null;
+                renderSheetTable();
+            }, 150);
+        }
+
+        function flushSearchRender() {
+            if (searchRenderTimer) {
+                clearTimeout(searchRenderTimer);
+                searchRenderTimer = null;
+                renderSheetTable();
+            }
+        }
+
+        let draftSyncTimer = null;
+        function scheduleDraftSync() {
+            if (draftSyncTimer) clearTimeout(draftSyncTimer);
+            draftSyncTimer = setTimeout(() => {
+                draftSyncTimer = null;
+                persistDraft();
+            }, 250);
+        }
+
+        function flushPendingDraftSync() {
+            if (draftSyncTimer) {
+                clearTimeout(draftSyncTimer);
+                draftSyncTimer = null;
+                persistDraft();
+            }
+        }
+
+        window.addEventListener('beforeunload', flushPendingDraftSync);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) flushPendingDraftSync();
+        });
+
         function updateValue(itemIdx, val, isSelect) {
             const item = sheetData.items[itemIdx];
             if (!item) return;
@@ -2468,8 +2515,8 @@
             if (!workingValues[key]) workingValues[key] = { value: '', note: '' };
             workingValues[key].value = val;
 
-            markDirtyState(key);
-            persistDraft();
+            markDirtyState(key, item);
+            scheduleDraftSync();
 
             if (isSelect) {
                 const el = document.getElementById(`val-${itemIdx}`);
@@ -2488,8 +2535,8 @@
             if (!workingValues[key]) workingValues[key] = { value: '', note: '' };
             workingValues[key].note = note;
 
-            markDirtyState(key);
-            persistDraft();
+            markDirtyState(key, item);
+            scheduleDraftSync();
             refreshRowHighlight(itemIdx, key);
         }
 
@@ -2506,8 +2553,8 @@
             else rowEl.classList.add('bg-white');
         }
 
-        function markDirtyState(key) {
-            const item = sheetData.items.find(i => i.key === key);
+        function markDirtyState(key, itemObj) {
+            const item = itemObj || sheetData.items.find(i => i.key === key);
             const orig = getSheetSavedEntry(item);
             const cur = workingValues[key] || { value: '', note: '' };
             if ((cur.value || '') !== orig.value || (cur.note || '') !== orig.note) {
@@ -3250,6 +3297,7 @@ ${sectionsHtml}
         }
 
         function openBulkFillModal() {
+            flushPendingDraftSync();
             const allEmpty = getBulkFillCandidateItems('all');
             if (allEmpty.length === 0) {
                 showToast('현재 채울 수 있는 미입력 항목이 없습니다.');
@@ -3542,6 +3590,7 @@ ${sectionsHtml}
         }
 
         async function saveToSheet() {
+            flushPendingDraftSync();
             const saveBtn = document.getElementById('save-btn');
             const entries = [];
 
