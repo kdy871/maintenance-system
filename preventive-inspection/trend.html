@@ -256,7 +256,7 @@
                         <span class="w-px h-3.5 bg-slate-300 mx-0.5 shrink-0" aria-hidden="true"></span>
                         <button type="button" id="order-toggle-btn" onclick="toggleDateOrder()" title="날짜 정렬 방향 전환"
                             class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold shrink-0 whitespace-nowrap transition-colors">
-                            과거→최신
+                            최신→과거
                         </button>
                     </div>
                 </div>
@@ -401,7 +401,7 @@
         let sheetData = { sheetNames: [], activeSheet: '', blocks: [], dates: [], items: [] };
         let selectedBlockTitle = 'ALL'; // 기본 'ALL'(전체 블록 접힌 목록) 또는 특정 블록명
         let rangeLimit = 8; // 4 | 8 | 12 | 0(전체)
-        let chronologicalOrder = true; // true: 과거 → 최신(왼쪽→오른쪽), false: 최신 → 과거
+        let chronologicalOrder = false; // false: 최신 → 과거(기본, 왼쪽이 최신), true: 과거 → 최신
         let selectedItemKeys = []; // 최대 6개 항목 동시 그래프 비교
         let soloSeriesKey = ''; // 그래프 왼쪽 카드 클릭 시 단독 확대할 항목 키
         let hiddenSeriesKeys = new Set(); // 눈 아이콘으로 개별 숨김 처리한 항목 키
@@ -961,7 +961,7 @@
 
             // 최신순(colIdx=0이 최신)에서 기간 제한 적용
             const limited = rangeLimit > 0 ? activeCols.slice(0, rangeLimit) : activeCols;
-            // 화면 표시 순서: 과거 → 최신 (기본) 또는 최신 → 과거
+            // 화면 표시 순서: 최신 → 과거 (기본, 왼쪽이 최신) 또는 과거 → 최신
             return chronologicalOrder ? limited.slice().reverse() : limited;
         }
 
