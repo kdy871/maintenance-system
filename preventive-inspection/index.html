@@ -40,12 +40,11 @@
         /* 시트 느낌의 셀 테두리 및 입력 포커스 */
         .sheet-cell-input {
             width: 100%;
-            height: 100%;
-            min-height: 36px;
+            height: 36px;
             background: transparent;
             border: 1px solid #cbd5e1;
             border-radius: 8px;
-            padding: 6px 8px;
+            padding: 5px 8px;
             font-size: 12px;
             font-weight: 600;
             color: #0f172a;
@@ -80,10 +79,24 @@
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
         }
 
+        @media (max-width: 767px) {
+            .sheet-cell-input.has-mobile-last {
+                height: 40px;
+                padding-top: 14px;
+                padding-bottom: 2px;
+            }
+            .sheet-select-pill.has-mobile-last {
+                min-height: 40px;
+                padding-top: 14px;
+                padding-bottom: 2px;
+            }
+        }
+
         @media (min-width: 768px) {
             .sheet-cell-input,
             .sheet-select-pill {
                 font-size: 13px;
+                height: 38px;
                 min-height: 38px;
             }
         }
@@ -1065,7 +1078,8 @@
                 if (valEl && valEl !== activeEl && valEl.value !== saved.value) {
                     valEl.value = saved.value;
                     if (valEl.tagName === 'SELECT') {
-                        valEl.className = `sheet-select-pill val-nav-control ${getSelectStyleClass(saved.value)}`;
+                        const keepLastCls = valEl.classList.contains('has-mobile-last') ? 'has-mobile-last ' : '';
+                        valEl.className = `sheet-select-pill val-nav-control ${keepLastCls}${getSelectStyleClass(saved.value)}`;
                     }
                 }
                 const noteEl = document.getElementById(`note-${idx}`);
@@ -2199,7 +2213,7 @@
                 const metaCount = metaHeaders.length;
                 const prevDateObj = block.dates && block.dates.length >= 2 ? block.dates[1] : null;
                 const hasPrevCol = Boolean(prevDateObj);
-                const prevColBaseTitle = String(sheetData.activeSheet || '').includes('주간') ? '전주' : '직전';
+                const prevColBaseTitle = 'Last';
                 const prevRawLabel = prevDateObj ? String(prevDateObj.rawLabel || prevDateObj.label || '').trim() : '';
                 const prevShortFull = (prevRawLabel && !prevRawLabel.startsWith('__EMPTY_DATE_') && !prevRawLabel.startsWith('미점검'))
                     ? formatShortSavedDate(prevRawLabel)
@@ -2268,20 +2282,20 @@
                         const isEquip = cIdx === equipIdx || (equipIdx === -1 && cIdx === 0);
                         const isNo = cIdx === noIdx;
                         return `
-                            <div class="px-2.5 py-2.5 border-r border-slate-200 flex items-center ${isNo ? 'justify-center text-slate-400 font-semibold' : (isEquip ? 'font-extrabold text-slate-900' : 'text-slate-600 font-medium')} text-xs leading-snug break-words">
+                            <div class="px-2.5 py-1.5 border-r border-slate-200 flex items-center ${isNo ? 'justify-center text-slate-400 font-semibold' : (isEquip ? 'font-extrabold text-slate-900' : 'text-slate-600 font-medium')} text-xs leading-snug break-words">
                                 ${escapeHtml(val)}
                             </div>`;
                     }).join('');
 
                     const desktopPrevCol = hasPrevCol
                         ? `<div title="${escapeAttr(prevTooltip)}"
-                               class="px-2 py-2.5 bg-slate-100/75 flex flex-col items-center justify-center text-center text-xs leading-tight break-all tabular-nums ${prevValCls}">
+                               class="px-2 py-1.5 bg-slate-100/75 flex flex-col items-center justify-center text-center text-xs md:text-[13px] leading-tight break-all tabular-nums ${prevValCls}">
                                <span>${escapeHtml(prevValText || '-')}</span>
-                               ${prevNoteText ? `<span class="mt-0.5 text-[9.5px] font-semibold text-slate-400 truncate max-w-full">${escapeHtml(prevNoteText)}</span>` : ''}
+                               ${prevNoteText ? `<span class="mt-0.5 text-[10px] font-semibold text-slate-400 truncate max-w-full">${escapeHtml(prevNoteText)}</span>` : ''}
                            </div>`
                         : '';
 
-                    // 모바일용 사양 표시: 굵은 글씨 = 기기명, 연한 글씨 = 점검항목 / 기준값 + 전주 비교 칩
+                    // 모바일용 사양 표시: 왼쪽은 순수 사양/기준값만 유지해 행 높이를 최소화
                     const noText = noIdx >= 0 ? (metaArr[noIdx] || '') : '';
                     const equipText = equipIdx >= 0 ? (metaArr[equipIdx] || item.label) : item.label;
                     const detailParts = [];
@@ -2290,12 +2304,11 @@
                     const detailText = detailParts.length > 0
                         ? detailParts.join(' / ')
                         : metaArr.filter((_, cIdx) => cIdx !== noIdx && cIdx !== equipIdx).filter(Boolean).join(' / ');
-                    const mobilePrevBadge = (hasPrevCol && prevValText)
-                        ? `<div class="mt-1 inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200/90 text-[10px] leading-tight">
-                               <span class="font-bold text-slate-400 shrink-0">${escapeHtml(prevColBaseTitle)}</span>
-                               <span class="truncate tabular-nums ${prevValCls}">${escapeHtml(prevValText)}</span>
-                           </div>`
+                    const hasMobileLast = hasPrevCol && Boolean(prevValText);
+                    const mobilePrevCornerTag = hasMobileLast
+                        ? `<span class="md:hidden pointer-events-none select-none absolute top-[3px] left-2 z-10 bg-transparent text-[9.5px] leading-none font-semibold text-slate-400 max-w-[calc(100%-16px)] truncate tabular-nums">${escapeHtml(prevColBaseTitle)} ${escapeHtml(prevValText)}</span>`
                         : '';
+                    const mobileLastPadCls = hasMobileLast ? 'has-mobile-last' : '';
 
                     let valControl = '';
                     if (item.options && item.options.length > 0) {
@@ -2312,7 +2325,7 @@
                             <select id="val-${item._idx}"
                                 onchange="updateValue(${item._idx}, this.value, true)"
                                 onkeydown="handleValueEnterKey(event, ${item._idx})"
-                                class="sheet-select-pill val-nav-control ${getSelectStyleClass(cur.value)}">
+                                class="sheet-select-pill val-nav-control ${mobileLastPadCls} ${getSelectStyleClass(cur.value)}">
                                 ${opts}
                             </select>`;
                     } else {
@@ -2325,22 +2338,21 @@
                                 oninput="updateValue(${item._idx}, this.value, false)"
                                 onkeydown="handleValueEnterKey(event, ${item._idx})"
                                 placeholder="값 입력"
-                                class="sheet-cell-input val-text-input val-nav-control">`;
+                                class="sheet-cell-input val-text-input val-nav-control ${mobileLastPadCls}">`;
                     }
 
                     rowsHtml += `
                         <div id="row-${item._idx}" class="grid grid-cols-12 border-b border-slate-200 last:border-b-0 ${rowBg} transition-colors">
-                            <!-- 왼쪽: 사양 + 기준값 + 전주(직전) 비교값 -->
+                            <!-- 왼쪽: 사양 + 기준값 (+ PC 전용 전주 비교 열) -->
                             <div class="col-span-5 md:col-span-6 border-r-2 border-slate-300 flex items-stretch">
-                                <div class="md:hidden w-full px-2.5 py-2.5 flex flex-col justify-center min-w-0">
-                                    <div class="flex items-start gap-1.5 mb-1">
+                                <div class="md:hidden w-full px-2 py-1.5 flex flex-col justify-center min-w-0">
+                                    <div class="flex items-start gap-1 mb-0.5">
                                         ${noText ? `<span class="text-[10px] font-bold text-slate-400 mt-0.5 shrink-0">${escapeHtml(noText)}.</span>` : ''}
-                                        <div class="text-xs font-extrabold text-slate-900 leading-snug break-words">
+                                        <div class="text-[11.5px] font-extrabold text-slate-900 leading-tight break-words">
                                             ${escapeHtml(equipText)}
                                         </div>
                                     </div>
-                                    ${detailText ? `<div class="text-[11px] font-medium text-slate-500 leading-snug break-words">${escapeHtml(detailText)}</div>` : ''}
-                                    ${mobilePrevBadge}
+                                    ${detailText ? `<div class="text-[10.5px] font-medium text-slate-500 leading-tight break-words">${escapeHtml(detailText)}</div>` : ''}
                                 </div>
                                 <div class="hidden md:grid w-full" style="grid-template-columns: ${desktopGridTemplate};">
                                     ${desktopMetaCols}${desktopPrevCol}
@@ -2349,11 +2361,14 @@
 
                             <!-- 오른쪽: 데이터 기입 영역 (점검값(+) | 점검내용(*)) -->
                             <div class="col-span-7 md:col-span-6 grid grid-cols-2">
-                                <div class="sheet-cell-box p-1.5 md:p-2 border-r border-slate-200 flex items-center"
+                                <div class="sheet-cell-box p-1.5 md:px-2 md:py-1.5 border-r border-slate-200 flex items-center"
                                     data-cell-field="val" data-cell-idx="${item._idx}" data-cell-block="${escapeAttr(block.id)}">
-                                    ${valControl}
+                                    <div class="relative w-full">
+                                        ${mobilePrevCornerTag}
+                                        ${valControl}
+                                    </div>
                                 </div>
-                                <div class="sheet-cell-box p-1.5 md:p-2 flex items-center"
+                                <div class="sheet-cell-box p-1.5 md:px-2 md:py-1.5 flex items-center"
                                     data-cell-field="note" data-cell-idx="${item._idx}" data-cell-block="${escapeAttr(block.id)}">
                                     <input type="text" id="note-${item._idx}"
                                         inputmode="text"
@@ -2374,8 +2389,8 @@
                     </div>`;
                 }).join('') + (hasPrevCol ? `
                     <div class="px-1.5 py-1.5 bg-slate-200/80 text-slate-700 flex flex-col items-center justify-center text-center leading-tight" title="${escapeAttr(prevShortFull || prevColBaseTitle)}">
-                        <span class="text-[11px] font-black">${escapeHtml(prevColBaseTitle)}</span>
-                        ${prevShortDate ? `<span class="text-[9.5px] font-bold text-slate-500 mt-0.5">${escapeHtml(prevShortDate)}</span>` : ''}
+                        <span class="text-xs font-black">${escapeHtml(prevColBaseTitle)}</span>
+                        ${prevShortDate ? `<span class="text-[10px] font-bold text-slate-500 mt-0.5">${escapeHtml(prevShortDate)}</span>` : ''}
                     </div>` : '');
 
                 const valHeaderText = block.valHeader || (block.dates && block.dates[0] && block.dates[0].valHeader) || '점검값';
@@ -2458,7 +2473,10 @@
 
             if (isSelect) {
                 const el = document.getElementById(`val-${itemIdx}`);
-                if (el) el.className = `sheet-select-pill val-nav-control ${getSelectStyleClass(val)}`;
+                if (el) {
+                    const keepLastCls = el.classList.contains('has-mobile-last') ? 'has-mobile-last ' : '';
+                    el.className = `sheet-select-pill val-nav-control ${keepLastCls}${getSelectStyleClass(val)}`;
+                }
             }
             refreshRowHighlight(itemIdx, key);
         }
