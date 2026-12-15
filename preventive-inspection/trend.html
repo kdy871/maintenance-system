@@ -248,11 +248,17 @@
                         class="inline-flex items-center bg-white p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold"></div>
 
                     <!-- 기간 선택 + 순서 토글: 하나의 테두리 안쪽에 통합 (특정 블록 진입 시 표시) -->
-                    <div id="trend-range-controls" class="hidden inline-flex items-center bg-white p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold max-w-full">
-                        <button type="button" onclick="setRangeLimit(4)" data-range="4" class="range-btn px-2 py-1 rounded-md text-slate-600">4회</button>
-                        <button type="button" onclick="setRangeLimit(8)" data-range="8" class="range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">8회</button>
-                        <button type="button" onclick="setRangeLimit(12)" data-range="12" class="range-btn px-2 py-1 rounded-md text-slate-600">12회</button>
-                        <button type="button" onclick="setRangeLimit(0)" data-range="0" class="range-btn px-2 py-1 rounded-md text-slate-600">전체</button>
+                    <div id="trend-range-controls" class="hidden inline-flex items-center bg-white p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold max-w-full overflow-x-auto no-scrollbar">
+                        <button type="button" onclick="setRangeLimit(4)" data-range="4" class="range-btn px-2 py-1 rounded-md text-slate-600 whitespace-nowrap">4회</button>
+                        <button type="button" onclick="setRangeLimit(8)" data-range="8" class="range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm whitespace-nowrap">8회</button>
+                        <button type="button" onclick="setRangeLimit(12)" data-range="12" class="range-btn px-2 py-1 rounded-md text-slate-600 whitespace-nowrap">12회</button>
+                        <button type="button" onclick="setRangeLimit(0)" data-range="0" class="range-btn px-2 py-1 rounded-md text-slate-600 whitespace-nowrap">전체</button>
+                        <button type="button" id="range-custom-btn" onclick="toggleCustomDateRangeBar()"
+                            class="px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap inline-flex items-center gap-0.5 transition-colors"
+                            title="원하는 시작~종료 날짜 구간만 선택 조회">
+                            <i data-lucide="calendar-range" class="w-3 h-3"></i>
+                            <span>기간</span>
+                        </button>
                         <span class="w-px h-3.5 bg-slate-300 mx-0.5 shrink-0" aria-hidden="true"></span>
                         <button type="button" id="order-toggle-btn" onclick="toggleDateOrder()" title="날짜 정렬 방향 전환"
                             class="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold shrink-0 whitespace-nowrap transition-colors">
@@ -260,6 +266,26 @@
                         </button>
                     </div>
                 </div>
+            </div>
+
+            <!-- 선택 기간(시작일~종료일) 바: 데이터가 수십~100회 이상 쌓였을 때 원하는 구간만 정밀 조회 -->
+            <div id="trend-custom-date-bar" class="hidden rounded-xl bg-indigo-50/75 border border-indigo-200/80 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span class="text-[11px] font-extrabold text-indigo-800 shrink-0 inline-flex items-center gap-1">
+                        <i data-lucide="calendar-range" class="w-3.5 h-3.5"></i>
+                        <span>조회 기간</span>
+                    </span>
+                    <select id="trend-date-from" onchange="applyCustomDateRange()"
+                        class="op-compact-select px-2 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500"></select>
+                    <span class="text-slate-400 font-extrabold">~</span>
+                    <select id="trend-date-to" onchange="applyCustomDateRange()"
+                        class="op-compact-select px-2 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500"></select>
+                    <span id="trend-date-range-count" class="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-[10.5px] font-black text-indigo-700 whitespace-nowrap"></span>
+                </div>
+                <button type="button" onclick="clearCustomDateRange()"
+                    class="px-2 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold shrink-0 transition-colors">
+                    기간 해제
+                </button>
             </div>
 
             <!-- 2줄: 블록 선택 + 전체 복귀 + 검색 + 수치 항목만 토글 -->
@@ -294,21 +320,39 @@
             </div>
         </section>
 
-        <!-- 2. 선택 항목 꺾은선 추세 그래프 패널 (PC: 좌측 정렬 카드 + 우측 그래프 / 클릭=단독확대 · 눈=개별숨김) -->
+        <!-- 2. 선택 항목 꺾은선 추세 그래프 패널 (이중축/상하분할/단일축 + 가로 스케일 줌 + 중복 비교) -->
         <section id="chart-panel" class="hidden bg-white rounded-2xl border border-indigo-200/90 p-2.5 md:p-3.5 shadow-sm space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
                     <span class="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black shrink-0">추세 그래프</span>
                     <h2 id="chart-title" class="text-xs md:text-sm font-black text-slate-900 truncate">선택 항목 비교</h2>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <span class="text-[10px] font-bold text-slate-400 hidden xl:inline">항목 클릭: 중복 선택 비교 · 눈 아이콘: 개별 표시</span>
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <!-- 스케일 모드 전환 (① 이중축 / ② 상하분할 / 단일축) -->
+                    <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10.5px] font-bold" title="단위/크기가 다른 항목 비교 방식 선택">
+                        <button type="button" data-scale-mode="dual" onclick="setChartScaleMode('dual')"
+                            class="chart-scale-btn px-2 py-0.5 rounded-md bg-white text-indigo-700 font-extrabold shadow-sm whitespace-nowrap">이중축</button>
+                        <button type="button" data-scale-mode="stacked" onclick="setChartScaleMode('stacked')"
+                            class="chart-scale-btn px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap">상하분할</button>
+                        <button type="button" data-scale-mode="single" onclick="setChartScaleMode('single')"
+                            class="chart-scale-btn px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap">단일축</button>
+                    </div>
+
+                    <!-- 좌우 가로 스케일(줌) 조정 -->
+                    <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10.5px] font-bold" title="그래프 가로 폭 축소·확대 (데이터가 많을 때 조절)">
+                        <button type="button" onclick="stepChartZoom(-1)" class="px-1.5 py-0.5 rounded-md text-slate-700 hover:bg-white transition-colors font-black" title="가로 축소">－</button>
+                        <button type="button" id="chart-zoom-label" onclick="resetChartZoom()" class="px-1.5 py-0.5 rounded-md text-slate-700 hover:bg-white transition-colors tabular-nums min-w-[38px] text-center" title="클릭 시 기본(100%)으로 복원">100%</button>
+                        <button type="button" onclick="stepChartZoom(1)" class="px-1.5 py-0.5 rounded-md text-slate-700 hover:bg-white transition-colors font-black" title="가로 확대">＋</button>
+                        <span class="w-px h-3 bg-slate-300 mx-0.5" aria-hidden="true"></span>
+                        <button type="button" id="chart-fit-btn" onclick="toggleChartFitWidth()" class="px-1.5 py-0.5 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors" title="모든 날짜를 한 화면 가로폭에 맞춤">맞춤</button>
+                    </div>
+
                     <button type="button" id="chart-reset-focus-btn" onclick="resetChartFocus()"
-                        class="hidden px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold">
+                        class="hidden px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold">
                         전체 보기
                     </button>
                     <button type="button" onclick="clearSelectedTrendItems()"
-                        class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-extrabold">
+                        class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-extrabold">
                         선택 해제
                     </button>
                 </div>
@@ -410,7 +454,14 @@
         let sheetData = { sheetNames: [], activeSheet: '', blocks: [], dates: [], items: [] };
         let selectedBlockTitle = 'ALL'; // 기본 'ALL'(전체 블록 접힌 목록) 또는 특정 블록명
         let rangeLimit = 8; // 4 | 8 | 12 | 0(전체)
+        let customDateRangeOpen = false;
+        let customDateFromColIdx = null; // 시작(과거쪽) colIdx
+        let customDateToColIdx = null;   // 종료(최신쪽) colIdx
         let chronologicalOrder = false; // false: 최신 → 과거(기본, 왼쪽이 최신), true: 과거 → 최신
+        let chartScaleMode = 'dual'; // 'dual'(자동 이중축) | 'stacked'(상하 분할) | 'single'(단일축)
+        const CHART_ZOOM_STEPS = [40, 60, 80, 100, 140, 180, 240];
+        let chartZoomPct = 100;
+        let chartFitWidth = false;
         let selectedItemKeys = []; // 개수 제한 없이 다수 항목 동시 그래프 비교
         let focusedSeriesKeys = new Set(); // 그래프 왼쪽 카드 중복 클릭 시 선택한 항목끼리만 비교
         let hiddenSeriesKeys = new Set(); // 눈 아이콘으로 개별 숨김 처리한 항목 키
@@ -731,20 +782,95 @@
                 searchInput.placeholder = isAllMode ? '블록·설비 검색...' : '설비/항목 검색...';
             }
 
+            const isCustomRangeActive = customDateFromColIdx !== null && customDateToColIdx !== null;
             document.querySelectorAll('.range-btn').forEach(btn => {
                 const r = Number(btn.dataset.range);
-                const active = r === rangeLimit;
+                const active = !isCustomRangeActive && r === rangeLimit;
                 btn.className = active
                     ? 'range-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm whitespace-nowrap'
                     : 'range-btn px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap';
             });
+
+            const customRangeBtn = document.getElementById('range-custom-btn');
+            if (customRangeBtn) {
+                const active = customDateRangeOpen || isCustomRangeActive;
+                customRangeBtn.className = active
+                    ? 'px-2 py-1 rounded-md bg-indigo-600 text-white font-extrabold shadow-sm whitespace-nowrap inline-flex items-center gap-0.5 transition-colors'
+                    : 'px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap inline-flex items-center gap-0.5 transition-colors';
+            }
+
+            const customBar = document.getElementById('trend-custom-date-bar');
+            if (customBar) {
+                customBar.classList.toggle('hidden', isAllMode || !customDateRangeOpen);
+            }
 
             const orderBtn = document.getElementById('order-toggle-btn');
             if (orderBtn) {
                 orderBtn.textContent = chronologicalOrder ? '과거→최신' : '최신→과거';
             }
 
+            syncChartToolbarUI();
             lucide.createIcons();
+        }
+
+        function syncChartToolbarUI() {
+            document.querySelectorAll('.chart-scale-btn').forEach(btn => {
+                const active = btn.dataset.scaleMode === chartScaleMode;
+                btn.className = active
+                    ? 'chart-scale-btn px-2 py-0.5 rounded-md bg-white text-indigo-700 font-extrabold shadow-sm whitespace-nowrap transition-colors'
+                    : 'chart-scale-btn px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors';
+            });
+            const zoomLbl = document.getElementById('chart-zoom-label');
+            if (zoomLbl) {
+                zoomLbl.textContent = chartFitWidth ? '자동' : `${chartZoomPct}%`;
+                zoomLbl.className = chartFitWidth
+                    ? 'px-1.5 py-0.5 rounded-md text-slate-400 hover:bg-white transition-colors tabular-nums min-w-[38px] text-center'
+                    : 'px-1.5 py-0.5 rounded-md text-slate-800 font-extrabold hover:bg-white transition-colors tabular-nums min-w-[38px] text-center';
+            }
+            const fitBtn = document.getElementById('chart-fit-btn');
+            if (fitBtn) {
+                fitBtn.className = chartFitWidth
+                    ? 'px-1.5 py-0.5 rounded-md bg-indigo-600 text-white font-extrabold shadow-sm whitespace-nowrap transition-colors'
+                    : 'px-1.5 py-0.5 rounded-md text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors';
+            }
+        }
+
+        function setChartScaleMode(mode) {
+            if (!['dual', 'stacked', 'single'].includes(mode)) return;
+            chartScaleMode = mode;
+            syncChartToolbarUI();
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
+        }
+
+        function stepChartZoom(dir) {
+            chartFitWidth = false;
+            const curIdx = CHART_ZOOM_STEPS.indexOf(chartZoomPct);
+            const baseIdx = curIdx >= 0 ? curIdx : CHART_ZOOM_STEPS.indexOf(100);
+            const nextIdx = Math.max(0, Math.min(CHART_ZOOM_STEPS.length - 1, baseIdx + (dir > 0 ? 1 : -1)));
+            chartZoomPct = CHART_ZOOM_STEPS[nextIdx];
+            syncChartToolbarUI();
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
+        }
+
+        function resetChartZoom() {
+            chartFitWidth = false;
+            chartZoomPct = 100;
+            syncChartToolbarUI();
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
+        }
+
+        function toggleChartFitWidth() {
+            chartFitWidth = !chartFitWidth;
+            syncChartToolbarUI();
+            if (lastRenderedBlock) {
+                renderMultiSeriesChart(lastRenderedBlock, lastRenderedBlockItems, lastRenderedDisplayCols);
+            }
         }
 
         function selectPart(partId) {
@@ -779,6 +905,9 @@
             focusedSeriesKeys.clear();
             hiddenSeriesKeys.clear();
             focusedItemKey = '';
+            customDateRangeOpen = false;
+            customDateFromColIdx = null;
+            customDateToColIdx = null;
             loadSheetData(false, sheetName, '');
         }
 
@@ -788,6 +917,9 @@
             focusedSeriesKeys.clear();
             hiddenSeriesKeys.clear();
             focusedItemKey = '';
+            customDateRangeOpen = false;
+            customDateFromColIdx = null;
+            customDateToColIdx = null;
             renderControls();
             renderTrendView();
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -800,6 +932,98 @@
 
         function setRangeLimit(limit) {
             rangeLimit = Number(limit || 0);
+            customDateFromColIdx = null;
+            customDateToColIdx = null;
+            customDateRangeOpen = false;
+            renderControls();
+            renderTrendView();
+        }
+
+        function toggleCustomDateRangeBar() {
+            customDateRangeOpen = !customDateRangeOpen;
+            if (customDateRangeOpen && lastRenderedBlock) {
+                populateCustomDateRangeSelects(lastRenderedBlock, lastRenderedBlockItems);
+            }
+            renderControls();
+        }
+
+        function formatOptionDateLabel(col) {
+            const raw = String(col.label || '').trim();
+            const m = raw.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/);
+            if (m) {
+                const yy = m[1].slice(2);
+                return `${yy}.${String(m[2]).padStart(2, '0')}.${String(m[3]).padStart(2, '0')}${col.isCurrent ? ' (최신)' : ''}`;
+            }
+            const m2 = raw.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
+            if (m2) {
+                const yy = m2[1].slice(2);
+                return `${yy}.${String(m2[2]).padStart(2, '0')}.${String(m2[3]).padStart(2, '0')}${col.isCurrent ? ' (최신)' : ''}`;
+            }
+            return `${col.shortLabel}${col.isCurrent ? ' (최신)' : ''}`;
+        }
+
+        function populateCustomDateRangeSelects(block, blockItems) {
+            const fromEl = document.getElementById('trend-date-from');
+            const toEl = document.getElementById('trend-date-to');
+            const cntEl = document.getElementById('trend-date-range-count');
+            if (!fromEl || !toEl) return;
+
+            const allNewestFirst = getAllActiveBlockDateColumns(block, blockItems);
+            if (allNewestFirst.length === 0) {
+                fromEl.innerHTML = '<option value="">날짜 없음</option>';
+                toEl.innerHTML = '<option value="">날짜 없음</option>';
+                if (cntEl) cntEl.textContent = '0회';
+                return;
+            }
+            // 드롭다운은 과거 → 최신 순으로 나열해야 시작일 ~ 종료일 선택이 직관적
+            const chronoAll = allNewestFirst.slice().reverse();
+            const curFrom = customDateFromColIdx !== null
+                ? customDateFromColIdx
+                : (rangeLimit > 0 && allNewestFirst.length > rangeLimit
+                    ? allNewestFirst[rangeLimit - 1].colIdx
+                    : chronoAll[0].colIdx);
+            const curTo = customDateToColIdx !== null
+                ? customDateToColIdx
+                : chronoAll[chronoAll.length - 1].colIdx;
+
+            const optsHtml = chronoAll.map(c =>
+                `<option value="${c.colIdx}">${escapeHtml(formatOptionDateLabel(c))}</option>`
+            ).join('');
+            fromEl.innerHTML = optsHtml;
+            toEl.innerHTML = optsHtml;
+            fromEl.value = String(curFrom);
+            toEl.value = String(curTo);
+
+            const minIdx = Math.min(curFrom, curTo);
+            const maxIdx = Math.max(curFrom, curTo);
+            const inRangeCount = allNewestFirst.filter(c => c.colIdx >= minIdx && c.colIdx <= maxIdx).length;
+            if (cntEl) cntEl.textContent = `${inRangeCount}회 선택 / 전체 ${allNewestFirst.length}회`;
+        }
+
+        function applyCustomDateRange() {
+            const fromEl = document.getElementById('trend-date-from');
+            const toEl = document.getElementById('trend-date-to');
+            if (!fromEl || !toEl || fromEl.value === '' || toEl.value === '') return;
+            let f = Number(fromEl.value);
+            let t = Number(toEl.value);
+            // colIdx는 0이 최신, 숫자가 클수록 과거 → 시작일(f)이 종료일(t)보다 최신(f < t)이면 자동 정렬
+            if (f < t) {
+                const tmp = f;
+                f = t;
+                t = tmp;
+                fromEl.value = String(f);
+                toEl.value = String(t);
+            }
+            customDateFromColIdx = f;
+            customDateToColIdx = t;
+            renderControls();
+            renderTrendView();
+        }
+
+        function clearCustomDateRange() {
+            customDateFromColIdx = null;
+            customDateToColIdx = null;
+            customDateRangeOpen = false;
             renderControls();
             renderTrendView();
         }
@@ -941,7 +1165,7 @@
             }
         }
 
-        function getActiveBlockDateColumns(block, blockItems) {
+        function getAllActiveBlockDateColumns(block, blockItems) {
             const rawDates = Array.isArray(block && block.dates) ? block.dates : [];
             const activeCols = [];
 
@@ -965,9 +1189,21 @@
                     });
                 }
             }
+            return activeCols;
+        }
 
-            // 최신순(colIdx=0이 최신)에서 기간 제한 적용
-            const limited = rangeLimit > 0 ? activeCols.slice(0, rangeLimit) : activeCols;
+        function getActiveBlockDateColumns(block, blockItems) {
+            const activeCols = getAllActiveBlockDateColumns(block, blockItems);
+            let limited;
+            if (customDateFromColIdx !== null && customDateToColIdx !== null) {
+                const minIdx = Math.min(customDateFromColIdx, customDateToColIdx);
+                const maxIdx = Math.max(customDateFromColIdx, customDateToColIdx);
+                limited = activeCols.filter(c => c.colIdx >= minIdx && c.colIdx <= maxIdx);
+                if (limited.length === 0) limited = activeCols;
+            } else {
+                // 최신순(colIdx=0이 최신)에서 기간 제한 적용
+                limited = rangeLimit > 0 ? activeCols.slice(0, rangeLimit) : activeCols;
+            }
             // 화면 표시 순서: 최신 → 과거 (기본, 왼쪽이 최신) 또는 과거 → 최신
             return chronologicalOrder ? limited.slice().reverse() : limited;
         }
@@ -1032,6 +1268,94 @@
             };
         }
 
+        function computePaddedYRange(vals) {
+            let minY = Math.min(...vals);
+            let maxY = Math.max(...vals);
+            if (maxY === minY) {
+                const pad = Math.max(2, Math.abs(maxY) * 0.05);
+                minY -= pad;
+                maxY += pad;
+            } else {
+                const margin = (maxY - minY) * 0.14;
+                minY -= margin;
+                maxY += margin;
+            }
+            return { minY, maxY, span: maxY - minY || 1 };
+        }
+
+        function formatAxisTickVal(v) {
+            if (Math.abs(v) >= 100) return Math.round(v);
+            if (Math.abs(v) >= 10) return Number(v.toFixed(1));
+            return Number(v.toFixed(2));
+        }
+
+        function getSeriesScaleMagnitude(s) {
+            if (!s || !s.stats) return 0;
+            return Math.max(Math.abs(s.stats.max), Math.abs(s.stats.min), 0.001);
+        }
+
+        // 자동 이중 Y축 분리: 자릿수/스케일이 크게 다른 항목(예: 출력 529MW vs 온도 58~66℃)이 섞이면 좌/우축 분리
+        function splitDualAxisGroups(seriesList) {
+            const numeric = seriesList.filter(s => s.validPrim && s.validPrim.length > 0);
+            if (numeric.length < 2) {
+                return { isDual: false, left: numeric, right: [] };
+            }
+            const sorted = numeric.slice().sort((a, b) => getSeriesScaleMagnitude(a) - getSeriesScaleMagnitude(b));
+            let bestRatio = 1;
+            let bestSplitIdx = -1;
+            for (let i = 0; i < sorted.length - 1; i++) {
+                const r = getSeriesScaleMagnitude(sorted[i + 1]) / Math.max(getSeriesScaleMagnitude(sorted[i]), 0.001);
+                if (r > bestRatio) {
+                    bestRatio = r;
+                    bestSplitIdx = i;
+                }
+            }
+            const allVals = numeric.reduce((acc, s) => acc.concat(s.validPrim), []);
+            const overallSpan = Math.max(...allVals) - Math.min(...allVals);
+            let shouldSplit = bestRatio >= 2.6;
+            if (!shouldSplit && bestSplitIdx >= 0 && overallSpan > 0) {
+                const low = sorted.slice(0, bestSplitIdx + 1);
+                const high = sorted.slice(bestSplitIdx + 1);
+                const lowMax = Math.max(...low.reduce((a, s) => a.concat(s.validPrim), []));
+                const lowMin = Math.min(...low.reduce((a, s) => a.concat(s.validPrim), []));
+                const highMax = Math.max(...high.reduce((a, s) => a.concat(s.validPrim), []));
+                const highMin = Math.min(...high.reduce((a, s) => a.concat(s.validPrim), []));
+                const disjoint = lowMax < highMin;
+                const narrowSpan = Math.min(lowMax - lowMin, highMax - highMin);
+                if (disjoint && bestRatio >= 1.8 && narrowSpan < overallSpan * 0.22) {
+                    shouldSplit = true;
+                }
+            }
+            if (!shouldSplit || bestSplitIdx < 0) {
+                return { isDual: false, left: numeric, right: [] };
+            }
+            const lowGroup = sorted.slice(0, bestSplitIdx + 1);
+            const highGroup = sorted.slice(bestSplitIdx + 1);
+            // 항목 수가 많은 쪽(동률이면 낮은 스케일)을 좌축, 반대쪽을 우축으로 배치
+            if (highGroup.length > lowGroup.length) {
+                return { isDual: true, left: highGroup, right: lowGroup };
+            }
+            return { isDual: true, left: lowGroup, right: highGroup };
+        }
+
+        // 상하 분할 그룹화: 큰 스케일(출력 등)부터 작은 스케일(온도/진동 등) 순으로 자동 그룹 분리
+        function buildStackedScaleGroups(seriesList) {
+            const numeric = seriesList.filter(s => s.validPrim && s.validPrim.length > 0);
+            if (numeric.length === 0) return [];
+            const sortedDesc = numeric.slice().sort((a, b) => getSeriesScaleMagnitude(b) - getSeriesScaleMagnitude(a));
+            const groups = [];
+            sortedDesc.forEach(s => {
+                const mag = getSeriesScaleMagnitude(s);
+                const lastGrp = groups[groups.length - 1];
+                if (!lastGrp || (lastGrp.anchorMag / Math.max(mag, 0.001)) >= 2.3) {
+                    groups.push({ anchorMag: mag, series: [s] });
+                } else {
+                    lastGrp.series.push(s);
+                }
+            });
+            return groups;
+        }
+
         function renderMultiSeriesChart(block, blockItems, displayCols) {
             const panel = document.getElementById('chart-panel');
             const titleEl = document.getElementById('chart-title');
@@ -1039,6 +1363,8 @@
             const svgWrap = document.getElementById('chart-svg-wrap');
             const resetFocusBtn = document.getElementById('chart-reset-focus-btn');
             if (!panel || !legendEl || !svgWrap) return;
+
+            syncChartToolbarUI();
 
             // 차트는 항상 과거 → 최신(왼쪽 → 오른쪽) 시간 흐름으로 그려야 직관적
             const chronoCols = chronologicalOrder ? displayCols : displayCols.slice().reverse();
@@ -1111,27 +1437,11 @@
                 ? baseSeries.filter(s => focusedSeriesKeys.has(s.key))
                 : baseSeries.filter(s => !hiddenSeriesKeys.has(s.key));
 
-            const plotSeries = [];
-            let allNumericValues = [];
-
-            visibleBaseSeries.forEach((s) => {
-                allNumericValues = allNumericValues.concat(s.validPrim);
-                plotSeries.push(s);
-
-                // 현재 단독 표시(1개)이고 최고/최저(2값) 형태이면 최저선도 점선으로 함께 표시
-                if (visibleBaseSeries.length === 1 && s.validSec.length > 0) {
-                    allNumericValues = allNumericValues.concat(s.validSec);
-                    plotSeries.push({
-                        key: `${s.key}__sec`,
-                        name: `${s.name} (최저)`,
-                        std: '',
-                        color: '#0284c7',
-                        dashed: true,
-                        pts: s.parsedPts.map(p => ({ col: p.col, val: p.secondary, rawVal: p.rawVal, note: p.note })),
-                        stats: null
-                    });
-                }
-            });
+            // 이중축 모드일 때 우축에 배치된 항목 키 맵 생성 (좌측 카드에 [우축] 배지 표시용)
+            const dualInfo = chartScaleMode === 'dual'
+                ? splitDualAxisGroups(visibleBaseSeries)
+                : { isDual: false, left: visibleBaseSeries, right: [] };
+            const rightAxisKeySet = new Set(dualInfo.isDual ? dualInfo.right.map(s => s.key) : []);
 
             if (hasFocusFilter && visibleBaseSeries.length === 1) {
                 titleEl.textContent = `${visibleBaseSeries[0].name} (단독 확대)`;
@@ -1146,13 +1456,6 @@
             if (resetFocusBtn) {
                 resetFocusBtn.classList.toggle('hidden', !hasFocusFilter && hiddenSeriesKeys.size === 0);
             }
-
-            // 기준선 (현재 표시 항목이 1개일 때 기준값 상한/하한 자동 표시)
-            const threshold = visibleBaseSeries.length === 1
-                ? parseThresholdLimits(visibleBaseSeries[0].std)
-                : { min: null, max: null };
-            if (threshold.max !== null) allNumericValues.push(threshold.max);
-            if (threshold.min !== null) allNumericValues.push(threshold.min);
 
             // 좌측 동일폭 클릭 카드 목록 (중복 클릭: 선택한 항목끼리만 비교 / 눈 아이콘: 개별 표시 ON·OFF)
             renderedSeriesKeys = baseSeries.map(s => s.key);
@@ -1169,6 +1472,7 @@
                 const isFocusedSeries = focusedSeriesKeys.has(s.key);
                 const isHidden = hasFocusFilter ? !isFocusedSeries : hiddenSeriesKeys.has(s.key);
                 const isDimmed = Boolean((hasFocusFilter && !isFocusedSeries) || (!hasFocusFilter && hiddenSeriesKeys.has(s.key)));
+                const isRightAxis = rightAxisKeySet.has(s.key);
 
                 const cardStyle = isFocusedSeries
                     ? `border-color:${s.color}; background-color:#f8faff; box-shadow: 0 0 0 1px ${s.color}33;`
@@ -1188,6 +1492,7 @@
                                 <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${s.color};"></span>
                                 <span class="text-[11px] font-black text-slate-800 truncate">${escapeHtml(s.name)}</span>
                                 ${isFocusedSeries ? `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-black shrink-0">${focusBadgeLabel}</span>` : ''}
+                                ${isRightAxis ? `<span class="px-1 py-0.5 rounded border text-[9px] font-black shrink-0" style="color:${s.color}; border-color:${s.color}55; background:${s.color}12;">우축</span>` : ''}
                             </div>
                             <div class="flex items-center gap-1 shrink-0">
                                 <span class="text-[10px] font-black ${diffCls} whitespace-nowrap">${diffTxt}</span>
@@ -1212,97 +1517,249 @@
                 return;
             }
 
-            if (allNumericValues.length === 0) {
+            const hasAnyNumeric = visibleBaseSeries.some(s => s.validPrim.length > 0);
+            if (!hasAnyNumeric) {
                 svgWrap.innerHTML = `<div class="w-full py-10 text-center text-xs font-bold text-slate-400">선택한 항목에 그래프로 그릴 수치 데이터가 없습니다.</div>`;
                 lucide.createIcons();
                 return;
             }
 
-            const svgW = Math.max(520, chronoCols.length * 76 + 80);
-            const svgH = baseSeries.length >= 4 ? 250 : 215;
-            const padL = 48;
-            const padR = 24;
-            const padT = 20;
-            const padB = 34;
-            const plotW = svgW - padL - padR;
-            const plotH = svgH - padT - padB;
-
-            let minY = Math.min(...allNumericValues);
-            let maxY = Math.max(...allNumericValues);
-            if (maxY === minY) {
-                minY -= 2;
-                maxY += 2;
+            // 가로 폭 계산 (줌 % / 화면 맞춤 지원)
+            const padL = 50;
+            const padR = dualInfo.isDual ? 54 : 28;
+            const wrapAvailW = Math.max(440, (svgWrap.clientWidth || 640) - 20);
+            let svgW;
+            if (chartFitWidth) {
+                svgW = wrapAvailW;
             } else {
-                const margin = (maxY - minY) * 0.14;
-                minY -= margin;
-                maxY += margin;
+                const pxPerCol = Math.max(14, Math.round(76 * (chartZoomPct / 100)));
+                const minScaledW = Math.round(Math.min(wrapAvailW, 520) * Math.max(0.75, chartZoomPct / 100));
+                svgW = Math.max(minScaledW, chronoCols.length * pxPerCol + padL + padR + 24);
             }
-            const ySpan = maxY - minY;
+            const plotW = Math.max(120, svgW - padL - padR);
             const toX = (i) => chronoCols.length <= 1 ? padL + plotW / 2 : padL + (i / (chronoCols.length - 1)) * plotW;
-            const toY = (v) => padT + plotH - ((v - minY) / ySpan) * plotH;
 
-            // 가로 눈금선 4개
-            let gridHtml = '';
-            for (let g = 0; g <= 4; g++) {
-                const ratio = g / 4;
-                const yVal = minY + ySpan * (1 - ratio);
-                const yPos = (padT + plotH * ratio).toFixed(1);
-                const labelVal = Math.abs(yVal) >= 100 ? Math.round(yVal) : Number(yVal.toFixed(1));
-                gridHtml += `
-                    <line x1="${padL}" y1="${yPos}" x2="${svgW - padR}" y2="${yPos}" stroke="#e2e8f0" stroke-width="1" />
-                    <text x="${padL - 6}" y="${Number(yPos) + 3.5}" text-anchor="end" font-size="10" font-weight="700" fill="#64748b">${labelVal}</text>`;
-            }
-
-            // 기준선 (상한/하한)
-            let limitHtml = '';
-            if (threshold.max !== null) {
-                const ly = toY(threshold.max).toFixed(1);
-                limitHtml += `
-                    <line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#e11d48" stroke-width="1.4" stroke-dasharray="5 4" />
-                    <text x="${svgW - padR}" y="${Number(ly) - 4}" text-anchor="end" font-size="10" font-weight="800" fill="#e11d48">기준 상한 ${threshold.max}</text>`;
-            }
-            if (threshold.min !== null) {
-                const ly = toY(threshold.min).toFixed(1);
-                limitHtml += `
-                    <line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="5 4" />
-                    <text x="${svgW - padR}" y="${Number(ly) - 4}" text-anchor="end" font-size="10" font-weight="800" fill="#0284c7">기준 하한 ${threshold.min}</text>`;
-            }
-
-            // X축 날짜 라벨
-            const xLabelsHtml = chronoCols.map((c, idx) => {
+            // 날짜가 많거나 축소했을 때 X축 라벨 겹침 자동 방지
+            const colSpacing = chronoCols.length > 1 ? plotW / (chronoCols.length - 1) : plotW;
+            const xLabelStep = Math.max(1, Math.ceil(46 / Math.max(colSpacing, 1)));
+            const buildXLabels = (yPos) => chronoCols.map((c, idx) => {
+                const isLast = idx === chronoCols.length - 1;
+                const isFirst = idx === 0;
+                const tooCloseToLast = !isLast && ((chronoCols.length - 1 - idx) * colSpacing < 34);
+                if (!isFirst && !isLast && (idx % xLabelStep !== 0 || tooCloseToLast)) return '';
                 const x = toX(idx).toFixed(1);
-                return `<text x="${x}" y="${svgH - 10}" text-anchor="middle" font-size="10" font-weight="${c.isCurrent ? '800' : '700'}" fill="${c.isCurrent ? '#4338ca' : '#64748b'}">${escapeHtml(c.shortLabel)}</text>`;
+                return `<text x="${x}" y="${yPos}" text-anchor="middle" font-size="10" font-weight="${c.isCurrent ? '800' : '700'}" fill="${c.isCurrent ? '#4338ca' : '#64748b'}">${escapeHtml(c.shortLabel)}</text>`;
             }).join('');
 
-            // 시리즈별 꺾은선 + 데이터 포인트
             renderedChartTips = [];
-            const linesHtml = plotSeries.map((s) => {
+            const drawSeriesLines = (seriesArr, toYFn, totalLinesCount) => seriesArr.map((s) => {
                 const validCoords = [];
                 s.pts.forEach((p, idx) => {
                     if (p.val === null || isNaN(p.val)) return;
-                    validCoords.push({ x: Number(toX(idx).toFixed(1)), y: Number(toY(p.val).toFixed(1)), p });
+                    validCoords.push({ x: Number(toX(idx).toFixed(1)), y: Number(toYFn(p.val).toFixed(1)), p });
                 });
                 if (validCoords.length === 0) return '';
                 const polyStr = validCoords.map(c => `${c.x},${c.y}`).join(' ');
+                const dotR = colSpacing < 18 ? 2.8 : 4.2;
                 const dots = validCoords.map((c, ci) => {
                     const tip = `${s.name} (${c.p.col.shortLabel}): ${c.p.rawVal}${c.p.note ? ' · 메모: ' + c.p.note : ''}`;
                     const tipIdx = renderedChartTips.push(tip) - 1;
-                    const showText = plotSeries.length <= 2 || ci === validCoords.length - 1;
+                    const showText = (totalLinesCount <= 2 && colSpacing >= 34) || ci === validCoords.length - 1;
                     return `
                         <g class="cursor-pointer" onclick="showIndexedToast('chart', ${tipIdx}, 4000)">
-                            <circle cx="${c.x}" cy="${c.y}" r="4.2" fill="#ffffff" stroke="${s.color}" stroke-width="2.2">
+                            <circle cx="${c.x}" cy="${c.y}" r="${dotR}" fill="#ffffff" stroke="${s.color}" stroke-width="2.2">
                                 <title>${escapeHtml(tip)}</title>
                             </circle>
                             ${showText ? `<text x="${c.x}" y="${c.y - 8}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${s.color}">${c.p.val}</text>` : ''}
                         </g>`;
                 }).join('');
+                const dashAttr = s.dashed ? 'stroke-dasharray="5 3"' : (s.isRightAxisDash ? 'stroke-dasharray="6 3"' : '');
                 return `
-                    ${validCoords.length >= 2 ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" ${s.dashed ? 'stroke-dasharray="5 3"' : ''} stroke-linecap="round" stroke-linejoin="round" points="${polyStr}" />` : ''}
+                    ${validCoords.length >= 2 ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" ${dashAttr} stroke-linecap="round" stroke-linejoin="round" points="${polyStr}" />` : ''}
                     ${dots}`;
             }).join('');
 
+            const svgSizeStyle = chartFitWidth
+                ? `width:100%; height:auto;`
+                : `width:${svgW}px; min-width:${svgW}px;`;
+
+            // [모드 2] 상하 분할 그래프 (스케일별 위·아래 자동 분리, X축 날짜 동일 정렬)
+            if (chartScaleMode === 'stacked') {
+                const groups = buildStackedScaleGroups(visibleBaseSeries);
+                const bandH = groups.length >= 3 ? 112 : (groups.length === 2 ? 128 : 210);
+                const bandGap = 24;
+                const topHeaderOffset = 18;
+                const padB = 28;
+                const svgH = topHeaderOffset + groups.length * bandH + Math.max(0, groups.length - 1) * bandGap + padB;
+
+                let bandsHtml = '';
+                groups.forEach((grp, gIdx) => {
+                    const yTop = topHeaderOffset + gIdx * (bandH + bandGap);
+                    const yBot = yTop + bandH - 12;
+                    const plotH = Math.max(50, yBot - yTop);
+                    const grpSeries = grp.series.slice();
+
+                    let grpVals = [];
+                    grpSeries.forEach(s => {
+                        grpVals = grpVals.concat(s.validPrim);
+                        if (grpSeries.length === 1 && s.validSec.length > 0) {
+                            grpVals = grpVals.concat(s.validSec);
+                            grpSeries.push({
+                                key: `${s.key}__sec`,
+                                name: `${s.name} (최저)`,
+                                std: '',
+                                color: '#0284c7',
+                                dashed: true,
+                                pts: s.parsedPts.map(p => ({ col: p.col, val: p.secondary, rawVal: p.rawVal, note: p.note }))
+                            });
+                        }
+                    });
+                    const grpThreshold = grp.series.length === 1 ? parseThresholdLimits(grp.series[0].std) : { min: null, max: null };
+                    if (grpThreshold.max !== null) grpVals.push(grpThreshold.max);
+                    if (grpThreshold.min !== null) grpVals.push(grpThreshold.min);
+
+                    const yr = computePaddedYRange(grpVals);
+                    const toY = (v) => yTop + plotH - ((v - yr.minY) / yr.span) * plotH;
+
+                    if (gIdx > 0) {
+                        const sepY = (yTop - bandGap / 2 - 4).toFixed(1);
+                        bandsHtml += `<line x1="${padL}" y1="${sepY}" x2="${svgW - padR}" y2="${sepY}" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4" />`;
+                    }
+
+                    const grpTitle = grp.series.length === 1
+                        ? grp.series[0].name
+                        : `${grp.series[0].name} 외 ${grp.series.length - 1}개`;
+                    const titleColor = grp.series.length === 1 ? grp.series[0].color : '#475569';
+                    bandsHtml += `<text x="${padL}" y="${yTop - 6}" font-size="10" font-weight="800" fill="${titleColor}">[${gIdx + 1}] ${escapeHtml(grpTitle)}</text>`;
+
+                    const ticks = groups.length >= 2 ? 2 : 4;
+                    for (let t = 0; t <= ticks; t++) {
+                        const ratio = t / ticks;
+                        const yVal = yr.minY + yr.span * (1 - ratio);
+                        const yPos = (yTop + plotH * ratio).toFixed(1);
+                        bandsHtml += `
+                            <line x1="${padL}" y1="${yPos}" x2="${svgW - padR}" y2="${yPos}" stroke="#e2e8f0" stroke-width="1" />
+                            <text x="${padL - 6}" y="${Number(yPos) + 3.5}" text-anchor="end" font-size="9.5" font-weight="700" fill="#64748b">${formatAxisTickVal(yVal)}</text>`;
+                    }
+
+                    if (grpThreshold.max !== null) {
+                        const ly = toY(grpThreshold.max).toFixed(1);
+                        bandsHtml += `<line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="5 4" />
+                            <text x="${svgW - padR}" y="${Number(ly) - 3}" text-anchor="end" font-size="9.5" font-weight="800" fill="#e11d48">상한 ${grpThreshold.max}</text>`;
+                    }
+                    if (grpThreshold.min !== null) {
+                        const ly = toY(grpThreshold.min).toFixed(1);
+                        bandsHtml += `<line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="5 4" />
+                            <text x="${svgW - padR}" y="${Number(ly) - 3}" text-anchor="end" font-size="9.5" font-weight="800" fill="#0284c7">하한 ${grpThreshold.min}</text>`;
+                    }
+
+                    bandsHtml += drawSeriesLines(grpSeries, toY, grpSeries.length);
+                });
+
+                const xLabelsHtml = buildXLabels(svgH - 8);
+                svgWrap.innerHTML = `
+                    <svg id="trend-main-svg" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="${svgSizeStyle}">
+                        ${bandsHtml}
+                        ${xLabelsHtml}
+                    </svg>`;
+                lucide.createIcons();
+                return;
+            }
+
+            // [모드 1: 자동 이중 Y축 / 모드 3: 단일 Y축]
+            const leftSeries = [];
+            const rightSeries = [];
+            let leftVals = [];
+            let rightVals = [];
+
+            const srcLeft = dualInfo.isDual ? dualInfo.left : visibleBaseSeries;
+            const srcRight = dualInfo.isDual ? dualInfo.right : [];
+
+            srcLeft.forEach((s) => {
+                leftVals = leftVals.concat(s.validPrim);
+                leftSeries.push(s);
+                if (!dualInfo.isDual && visibleBaseSeries.length === 1 && s.validSec.length > 0) {
+                    leftVals = leftVals.concat(s.validSec);
+                    leftSeries.push({
+                        key: `${s.key}__sec`,
+                        name: `${s.name} (최저)`,
+                        std: '',
+                        color: '#0284c7',
+                        dashed: true,
+                        pts: s.parsedPts.map(p => ({ col: p.col, val: p.secondary, rawVal: p.rawVal, note: p.note })),
+                        stats: null
+                    });
+                }
+            });
+            srcRight.forEach((s) => {
+                rightVals = rightVals.concat(s.validPrim);
+                rightSeries.push(Object.assign({}, s, { isRightAxisDash: true }));
+            });
+
+            // 기준선 (현재 표시 항목이 1개일 때 기준값 상한/하한 자동 표시)
+            const threshold = visibleBaseSeries.length === 1
+                ? parseThresholdLimits(visibleBaseSeries[0].std)
+                : { min: null, max: null };
+            if (threshold.max !== null) leftVals.push(threshold.max);
+            if (threshold.min !== null) leftVals.push(threshold.min);
+
+            const svgH = baseSeries.length >= 4 ? 250 : 215;
+            const padT = dualInfo.isDual ? 26 : 20;
+            const padB = 34;
+            const plotH = svgH - padT - padB;
+
+            const leftRange = computePaddedYRange(leftVals);
+            const toYLeft = (v) => padT + plotH - ((v - leftRange.minY) / leftRange.span) * plotH;
+
+            let rightRange = null;
+            let toYRight = null;
+            const rightAccentColor = rightSeries.length > 0 ? rightSeries[0].color : '#4f46e5';
+            if (dualInfo.isDual && rightVals.length > 0) {
+                rightRange = computePaddedYRange(rightVals);
+                toYRight = (v) => padT + plotH - ((v - rightRange.minY) / rightRange.span) * plotH;
+            }
+
+            // 가로 눈금선 4개 + 좌측(및 우측) Y축 라벨
+            let gridHtml = '';
+            if (dualInfo.isDual && rightRange) {
+                gridHtml += `<text x="${padL - 6}" y="14" text-anchor="end" font-size="9.5" font-weight="800" fill="#64748b">좌축</text>`;
+                gridHtml += `<text x="${svgW - padR + 6}" y="14" text-anchor="start" font-size="9.5" font-weight="800" fill="${rightAccentColor}">우축(점선)</text>`;
+            }
+            for (let g = 0; g <= 4; g++) {
+                const ratio = g / 4;
+                const yPos = (padT + plotH * ratio).toFixed(1);
+                const lVal = leftRange.minY + leftRange.span * (1 - ratio);
+                gridHtml += `
+                    <line x1="${padL}" y1="${yPos}" x2="${svgW - padR}" y2="${yPos}" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="${padL - 6}" y="${Number(yPos) + 3.5}" text-anchor="end" font-size="10" font-weight="700" fill="#64748b">${formatAxisTickVal(lVal)}</text>`;
+                if (dualInfo.isDual && rightRange) {
+                    const rVal = rightRange.minY + rightRange.span * (1 - ratio);
+                    gridHtml += `<text x="${svgW - padR + 6}" y="${Number(yPos) + 3.5}" text-anchor="start" font-size="10" font-weight="800" fill="${rightAccentColor}">${formatAxisTickVal(rVal)}</text>`;
+                }
+            }
+
+            // 기준선 (상한/하한)
+            let limitHtml = '';
+            if (threshold.max !== null) {
+                const ly = toYLeft(threshold.max).toFixed(1);
+                limitHtml += `
+                    <line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#e11d48" stroke-width="1.4" stroke-dasharray="5 4" />
+                    <text x="${svgW - padR}" y="${Number(ly) - 4}" text-anchor="end" font-size="10" font-weight="800" fill="#e11d48">기준 상한 ${threshold.max}</text>`;
+            }
+            if (threshold.min !== null) {
+                const ly = toYLeft(threshold.min).toFixed(1);
+                limitHtml += `
+                    <line x1="${padL}" y1="${ly}" x2="${svgW - padR}" y2="${ly}" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="5 4" />
+                    <text x="${svgW - padR}" y="${Number(ly) - 4}" text-anchor="end" font-size="10" font-weight="800" fill="#0284c7">기준 하한 ${threshold.min}</text>`;
+            }
+
+            const xLabelsHtml = buildXLabels(svgH - 10);
+            const totalLines = leftSeries.length + rightSeries.length;
+            const linesHtml = drawSeriesLines(leftSeries, toYLeft, totalLines)
+                + (toYRight ? drawSeriesLines(rightSeries, toYRight, totalLines) : '');
+
             svgWrap.innerHTML = `
-                <svg id="trend-main-svg" width="100%" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="min-width:${Math.min(svgW, 520)}px;">
+                <svg id="trend-main-svg" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="${svgSizeStyle}">
                     ${gridHtml}
                     ${limitHtml}
                     ${xLabelsHtml}
@@ -1434,6 +1891,7 @@
             const allBlockItems = (sheetData.items || []).filter(it => it.blockId === block.id);
             const displayCols = getActiveBlockDateColumns(block, allBlockItems);
             const chronoCols = chronologicalOrder ? displayCols : displayCols.slice().reverse();
+            populateCustomDateRangeSelects(block, allBlockItems);
 
             const q = (document.getElementById('trend-search-input').value || '').trim().toLowerCase();
             const numericOnly = Boolean(document.getElementById('numeric-only-chk') && document.getElementById('numeric-only-chk').checked);
