@@ -21,6 +21,19 @@ const ARCHIVE_TIMEZONE = 'Asia/Seoul';
 const ARCHIVE_SHIFTED_MAP_KEY = 'ARCHIVE_LAST_SHIFTED_BY_SHEET_V2';
 const ARCHIVE_LAST_RUN_LOG_KEY = 'ARCHIVE_LAST_AUTO_RUN_LOG_V2';
 const ARCHIVE_EXCLUDED_SHEETS = ['점검이력_DB', 'OCR_대기열', '검토확인_이력'];
+const ARCHIVE_WEEKLY_EXTRA_SHEETS = ['기타']; // 시트명에 '주간'이 없어도 매주 금요일 18시 마감에 포함할 시트
+
+function isWeeklyArchiveSheet_(sheetName) {
+  const name = String(sheetName || '').trim();
+  if (name.indexOf('주간') !== -1) return true;
+  return ARCHIVE_WEEKLY_EXTRA_SHEETS.indexOf(name) !== -1;
+}
+
+function matchesArchiveWindow_(sheetName, win) {
+  if (!win) return false;
+  if (win.cycle === 'WEEK') return isWeeklyArchiveSheet_(sheetName);
+  return String(sheetName || '').indexOf(win.keyword) !== -1;
+}
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
@@ -173,7 +186,7 @@ function manualShiftAllWeekly() {
       const s = sheets[i];
       const name = s.getName();
       if (s.isSheetHidden() || ARCHIVE_EXCLUDED_SHEETS.indexOf(name) !== -1) continue;
-      if (name.indexOf('주간') === -1) continue;
+      if (!isWeeklyArchiveSheet_(name)) continue;
 
       try {
         const blockCount = shiftSheetBlocksRight_(s);
@@ -237,7 +250,7 @@ function autoShiftBySchedule() {
         const s = sheets[i];
         const sheetName = s.getName();
         if (s.isSheetHidden() || ARCHIVE_EXCLUDED_SHEETS.indexOf(sheetName) !== -1) continue;
-        if (sheetName.indexOf(win.keyword) === -1) continue;
+        if (!matchesArchiveWindow_(sheetName, win)) continue;
 
         const sheetKey = win.cycle + '|' + sheetName;
         if (shiftedMap[sheetKey] === win.periodKey) {
@@ -353,7 +366,7 @@ function markManualShiftIfInWindow_(sheetName) {
 
   for (let i = 0; i < activeWindows.length; i++) {
     const win = activeWindows[i];
-    if (sheetName.indexOf(win.keyword) !== -1) {
+    if (matchesArchiveWindow_(sheetName, win)) {
       shiftedMap[win.cycle + '|' + sheetName] = win.periodKey;
       changed = true;
     }

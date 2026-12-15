@@ -2908,12 +2908,14 @@
   }
   .insp-table th {
     border: 1px solid #374151;
-    background: #e5e7eb;
+    background: #d5dce4;
     color: #111827;
     font-weight: 800;
     text-align: center;
     padding: 5px 4px;
     line-height: 1.25;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .insp-table td {
     border: 1px solid #4b5563;
@@ -2923,10 +2925,13 @@
     line-height: 1.25;
     word-break: keep-all;
     overflow-wrap: break-word;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  .insp-table tbody tr:nth-child(even) td { background: #fafafa; }
+  .insp-table tbody tr:nth-child(odd) td { background: #ffffff; }
+  .insp-table tbody tr:nth-child(even) td { background: #e9edf3; }
   .insp-table tr.sub-row td {
-    background: #f3f4f6 !important;
+    background: #dde3ec !important;
     font-weight: 800;
     font-size: 8.5pt;
     padding: 4px 6px;
@@ -2935,9 +2940,9 @@
   .c-equip { font-weight: 700; }
   .c-item { color: #1f2937; }
   .c-std { text-align: center; font-size: 8pt; color: #374151; }
-  .c-prev { text-align: center; font-size: 8pt; color: #6b7280; background: #f9fafb; }
-  .c-val { text-align: center; background: #ffffff !important; }
-  .c-note { background: #ffffff !important; }
+  .c-prev { text-align: center; font-size: 8pt; color: #6b7280; }
+  .c-val { text-align: center; }
+  .c-note { color: #374151; }
   .filled-val { font-weight: 800; color: #111827; font-size: 9pt; }
   .opt-guide {
     color: #9ca3af;

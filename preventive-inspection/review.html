@@ -217,52 +217,71 @@
                 </button>
             </div>
 
-            <!-- 상단 컴팩트 1줄 관리자 확인 이력 (이름만 깔끔하게 바로 표시) -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <span id="confirm-status-icon" class="inline-flex items-center gap-1 text-[11px] font-black text-slate-700 shrink-0">
-                        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-600"></i>
-                        <span>관리자 확인</span>
-                    </span>
-                    <div id="confirmed-reviewers-inline" class="flex flex-wrap items-center gap-1">
-                        <span class="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-400 text-[11px] font-bold">미확인</span>
+            <!-- 하단 통합 바: PC는 [블록 선택] + [관리자 확인] 1줄 병렬 배치, 모바일은 2줄 컴팩트 스택 -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-stretch">
+                <!-- 블록 선택 (읽기 전용 커스텀 드롭다운 · 제외 블록/체크박스 미표시) -->
+                <div class="order-2 md:order-1 md:col-span-6 flex items-center gap-1.5 min-w-0">
+                    <div class="relative flex-1 min-w-0" id="review-dropdown-wrap">
+                        <button type="button" id="review-dropdown-btn" onclick="toggleReviewBlockDropdown(event)"
+                            aria-haspopup="listbox" aria-expanded="false"
+                            class="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-indigo-500 flex items-center justify-between gap-2 transition-colors">
+                            <span class="flex items-center gap-1.5 min-w-0">
+                                <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
+                                <span id="review-trigger-text" class="truncate text-left">블록 불러오는 중...</span>
+                            </span>
+                            <span class="flex items-center gap-1.5 shrink-0">
+                                <span id="review-trigger-badges" class="flex items-center gap-1"></span>
+                                <i data-lucide="chevron-down" id="review-dropdown-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200"></i>
+                            </span>
+                        </button>
+
+                        <!-- 커스텀 블록 이동 패널 (읽기 전용 · 활성 블록만 표시) -->
+                        <div id="review-dropdown-panel"
+                            class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+                            <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                                <button type="button" id="review-dropdown-show-all-btn" onclick="selectAllReviewBlocks()"
+                                    class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white hover:bg-blue-700 transition-colors">
+                                    전체 블록 보기
+                                </button>
+                                <span id="review-dropdown-summary" class="text-[11px] font-bold text-slate-500"></span>
+                            </div>
+                            <div id="review-dropdown-list" class="max-h-[56vh] overflow-y-auto divide-y divide-slate-100">
+                                <!-- Dynamic Active Block List -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" id="review-filter-reset-btn" onclick="setReviewFilter('all')"
+                        class="hidden px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold shrink-0 transition-colors">
+                        ✕ 해제
+                    </button>
+                    <button type="button" id="review-block-reset-btn" onclick="selectReviewBlock('ALL')"
+                        class="hidden px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold shrink-0 transition-colors">
+                        ← 전체
+                    </button>
+                </div>
+
+                <!-- 관리자 확인 이력 (이름만 깔끔하게 바로 표시) -->
+                <div class="order-1 md:order-2 md:col-span-6 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 min-h-[40px] flex flex-wrap items-center justify-between gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span id="confirm-status-icon" class="inline-flex items-center gap-1 text-[11px] font-black text-slate-700 shrink-0">
+                            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-600"></i>
+                            <span>관리자 확인</span>
+                        </span>
+                        <div id="confirmed-reviewers-inline" class="flex flex-wrap items-center gap-1">
+                            <span class="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-400 text-[11px] font-bold">미확인</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span id="period-badge-top" class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-black">
+                            -
+                        </span>
+                        <a href="#confirm-card"
+                            class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[10px] font-extrabold">
+                            확인 입력 ↓
+                        </a>
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <span id="period-badge-top" class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-black">
-                        -
-                    </span>
-                    <a href="#confirm-card"
-                        class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[10px] font-extrabold">
-                        확인 입력 ↓
-                    </a>
-                </div>
-            </div>
-        </section>
-
-        <!-- 2. 블록별 빠른 선택 바 (선택 시 해당 블록의 날짜별 이력 카드를 접힌 상태로 표시) -->
-        <section class="bg-white rounded-2xl border border-slate-200 px-2.5 sm:px-3 py-2 shadow-sm flex items-center justify-between gap-1.5 sm:gap-2">
-            <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                <span class="text-[11px] sm:text-xs font-extrabold text-slate-600 flex items-center gap-1 shrink-0">
-                    <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-600"></i>
-                    <span class="hidden sm:inline">블록 선택</span>
-                    <span class="sm:hidden">블록</span>
-                </span>
-                <select id="review-block-select" onchange="selectReviewBlock(this.value)"
-                    class="op-compact-select flex-1 min-w-0 max-w-md px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-[12px] font-extrabold text-slate-800 focus:outline-none focus:border-indigo-500 focus:bg-white">
-                    <option value="ALL">전체 블록 보기</option>
-                </select>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-                <button type="button" id="review-filter-reset-btn" onclick="setReviewFilter('all')"
-                    class="hidden px-2 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[10px] sm:text-[11px] font-extrabold shrink-0 transition-colors">
-                    ✕ 해제
-                </button>
-                <button type="button" id="review-block-reset-btn" onclick="selectReviewBlock('ALL')"
-                    class="hidden px-2 sm:px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[10px] sm:text-[11px] font-extrabold shrink-0 transition-colors">
-                    <span class="sm:hidden">← 전체</span>
-                    <span class="hidden sm:inline">← 전체 블록 보기</span>
-                </button>
             </div>
         </section>
 
@@ -1309,6 +1328,212 @@
             return entries;
         }
 
+        let isReviewBlockDropdownOpen = false;
+        let reviewDropdownBlocksCache = [];
+
+        function getBlockSectionKeys(block) {
+            const keys = new Set();
+            if (block && block.title) keys.add(block.title);
+            (sheetData.items || []).forEach(it => {
+                if (it.blockId === block.id) {
+                    const st = it.sectionTitle || it.blockTitle;
+                    if (st) keys.add(st);
+                }
+            });
+            return Array.from(keys);
+        }
+
+        function getReviewBlockDropdownStats() {
+            const items = sheetData.items || [];
+            const blocks = sheetData.blocks || [];
+            const hiddenSet = getHiddenSectionsForSheet(sheetData.activeSheet);
+            const colIdx = selectedColIdx;
+            const list = [];
+
+            blocks.forEach((block) => {
+                const secKeys = getBlockSectionKeys(block);
+                if (secKeys.some(k => hiddenSet.has(k))) return;
+
+                const bItems = items.filter(it => it.blockId === block.id);
+                let done = 0;
+                let issueCount = 0;
+                bItems.forEach(it => {
+                    const entry = getEntryAtCol(it, colIdx);
+                    if (entry.value !== '') {
+                        done++;
+                        if (isIssueValue(entry.value)) issueCount++;
+                    }
+                });
+                const total = bItems.length;
+                const remaining = Math.max(0, total - done);
+                list.push({
+                    idx: list.length,
+                    block,
+                    title: block.title,
+                    total,
+                    done,
+                    remaining,
+                    issueCount,
+                    isComplete: total > 0 && remaining === 0
+                });
+            });
+
+            return list;
+        }
+
+        function toggleReviewBlockDropdown(ev) {
+            if (ev) ev.stopPropagation();
+            isReviewBlockDropdownOpen = !isReviewBlockDropdownOpen;
+            const panel = document.getElementById('review-dropdown-panel');
+            const btn = document.getElementById('review-dropdown-btn');
+            const chevron = document.getElementById('review-dropdown-chevron');
+            if (panel) panel.classList.toggle('hidden', !isReviewBlockDropdownOpen);
+            if (btn) btn.setAttribute('aria-expanded', isReviewBlockDropdownOpen ? 'true' : 'false');
+            if (chevron) chevron.style.transform = isReviewBlockDropdownOpen ? 'rotate(180deg)' : '';
+            if (isReviewBlockDropdownOpen) {
+                renderReviewBlockDropdownUI();
+            }
+        }
+
+        function closeReviewBlockDropdown() {
+            if (!isReviewBlockDropdownOpen) return;
+            isReviewBlockDropdownOpen = false;
+            const panel = document.getElementById('review-dropdown-panel');
+            const btn = document.getElementById('review-dropdown-btn');
+            const chevron = document.getElementById('review-dropdown-chevron');
+            if (panel) panel.classList.add('hidden');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+            if (chevron) chevron.style.transform = '';
+        }
+
+        function focusReviewBlockByIndex(idx) {
+            const entry = reviewDropdownBlocksCache[idx];
+            if (!entry) return;
+            closeReviewBlockDropdown();
+            selectReviewBlock(entry.title);
+        }
+
+        function selectAllReviewBlocks() {
+            closeReviewBlockDropdown();
+            selectReviewBlock('ALL');
+        }
+
+        function renderReviewBlockDropdownUI() {
+            const stats = getReviewBlockDropdownStats();
+            reviewDropdownBlocksCache = stats;
+            const totalBlocks = stats.length;
+            const incompleteList = stats.filter(s => !s.isComplete);
+            const completeCount = totalBlocks - incompleteList.length;
+
+            const triggerTextEl = document.getElementById('review-trigger-text');
+            const triggerBadgesEl = document.getElementById('review-trigger-badges');
+            const triggerBtnEl = document.getElementById('review-dropdown-btn');
+
+            if (triggerTextEl) {
+                if (totalBlocks === 0) {
+                    triggerTextEl.textContent = '표시할 블록 없음';
+                } else if (selectedBlockTitle === 'ALL') {
+                    triggerTextEl.textContent = `전체 블록 (${totalBlocks}개)`;
+                } else {
+                    const curStat = stats.find(s => s.title === selectedBlockTitle);
+                    triggerTextEl.textContent = curStat
+                        ? `${curStat.idx + 1}. ${curStat.title}`
+                        : selectedBlockTitle;
+                }
+            }
+
+            if (triggerBadgesEl) {
+                const badges = [];
+                if (selectedBlockTitle === 'ALL') {
+                    if (incompleteList.length > 0) {
+                        badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black">미완료 ${incompleteList.length}</span>`);
+                    } else if (totalBlocks > 0) {
+                        badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black">✓ 완료</span>`);
+                    }
+                } else {
+                    const curStat = stats.find(s => s.title === selectedBlockTitle);
+                    if (curStat) {
+                        if (curStat.issueCount > 0) {
+                            badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black">이상 ${curStat.issueCount}</span>`);
+                        }
+                        if (curStat.isComplete) {
+                            badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-black">✓ ${curStat.done}/${curStat.total}</span>`);
+                        } else {
+                            badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black">${curStat.done}/${curStat.total}</span>`);
+                        }
+                    }
+                }
+                triggerBadgesEl.innerHTML = badges.join('');
+            }
+
+            if (triggerBtnEl) {
+                const hasRedAlert = (selectedBlockTitle === 'ALL' && incompleteList.length > 0)
+                    || (selectedBlockTitle !== 'ALL' && stats.some(s => s.title === selectedBlockTitle && !s.isComplete));
+                triggerBtnEl.classList.toggle('border-rose-300', hasRedAlert);
+                triggerBtnEl.classList.toggle('bg-rose-50/40', hasRedAlert);
+                triggerBtnEl.classList.toggle('border-slate-200', !hasRedAlert);
+                triggerBtnEl.classList.toggle('bg-slate-50', !hasRedAlert);
+            }
+
+            const showAllBtn = document.getElementById('review-dropdown-show-all-btn');
+            if (showAllBtn) {
+                showAllBtn.textContent = `전체 블록 보기 (${totalBlocks}개)`;
+                showAllBtn.className = selectedBlockTitle === 'ALL'
+                    ? 'px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white shadow-sm transition-colors'
+                    : 'px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 transition-colors';
+            }
+
+            const summaryEl = document.getElementById('review-dropdown-summary');
+            if (summaryEl) {
+                summaryEl.textContent = totalBlocks > 0
+                    ? `완료 ${completeCount} · 미완료 ${incompleteList.length}`
+                    : '';
+            }
+
+            const listEl = document.getElementById('review-dropdown-list');
+            if (listEl) {
+                if (stats.length === 0) {
+                    listEl.innerHTML = `<div class="p-4 text-center text-xs font-bold text-slate-400">표시할 블록이 없습니다.</div>`;
+                } else {
+                    listEl.innerHTML = stats.map(s => {
+                        const isFocused = selectedBlockTitle === s.title;
+                        const rowBg = isFocused
+                            ? 'bg-blue-50/90'
+                            : (!s.isComplete ? 'bg-rose-50/35 hover:bg-rose-50/70' : 'bg-white hover:bg-slate-50');
+                        const titleCls = !s.isComplete ? 'text-rose-600 font-black' : 'text-slate-800 font-bold';
+                        const issueBadge = s.issueCount > 0
+                            ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black shrink-0">이상 ${s.issueCount}</span>`
+                            : '';
+                        const statusPill = s.isComplete
+                            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black shrink-0">✓ ${s.done}/${s.total}</span>`
+                            : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black shrink-0">${s.done}/${s.total} · 미입력 ${s.remaining}</span>`;
+
+                        return `
+                            <button type="button" onclick="focusReviewBlockByIndex(${s.idx})"
+                                class="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors ${rowBg}">
+                                <span class="text-xs truncate ${titleCls}">
+                                    ${!s.isComplete ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 mr-1 align-middle"></span>' : ''}${s.idx + 1}. ${escapeHtml(s.title)}
+                                </span>
+                                <span class="flex items-center gap-1 shrink-0">${issueBadge}${statusPill}</span>
+                            </button>`;
+                    }).join('');
+                }
+            }
+        }
+
+        document.addEventListener('click', (e) => {
+            const wrap = document.getElementById('review-dropdown-wrap');
+            if (isReviewBlockDropdownOpen && wrap && !wrap.contains(e.target)) {
+                closeReviewBlockDropdown();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && isReviewBlockDropdownOpen) {
+                closeReviewBlockDropdown();
+            }
+        });
+
         function selectReviewBlock(blockTitle) {
             selectedBlockTitle = blockTitle || 'ALL';
             expandedHistoryKeys.clear();
@@ -1397,13 +1622,34 @@
             renderKpiAndBlocks();
         }
 
-        function renderBlockDetailTableHtml(block, visibleRows) {
+        function formatCompactReviewColDate(rawLabel) {
+            const s = String(rawLabel || '').trim();
+            if (!s || s === '미점검' || s.startsWith('미점검') || s.startsWith('__EMPTY_DATE_')) return '';
+            const kr = s.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/);
+            if (kr) return `${String(kr[2]).padStart(2, '0')}/${String(kr[3]).padStart(2, '0')}`;
+            const num = s.match(/(\d{4})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})/);
+            if (num) return `${String(num[2]).padStart(2, '0')}/${String(num[3]).padStart(2, '0')}`;
+            const d = parseKoreanDateLabel(s);
+            if (d) return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+            return '';
+        }
+
+        function renderBlockDetailTableHtml(block, visibleRows, targetColIdx) {
             const metaHeaders = block.metaHeaders || ['사양'];
             const normHeaders = metaHeaders.map(h => String(h || '').replace(/\s+/g, ''));
             let noIdx = normHeaders.findIndex(h => h.toLowerCase() === 'no' || h.includes('번호') || h.includes('순번'));
             let equipIdx = normHeaders.findIndex(h => h.includes('기기명') || h.includes('설비명'));
             let itemIdx = normHeaders.findIndex(h => h.includes('점검항목') || h.includes('항목'));
             let stdIdx = normHeaders.findIndex(h => h.includes('기준'));
+
+            const curColIdx = typeof targetColIdx === 'number' ? targetColIdx : selectedColIdx;
+            const prevColIdx = curColIdx + 1;
+            const curDateObj = block.dates && block.dates[curColIdx] ? block.dates[curColIdx] : null;
+            const prevDateObj = block.dates && block.dates[prevColIdx] ? block.dates[prevColIdx] : null;
+            const hasPrevCol = Boolean(prevDateObj);
+
+            const curShortDate = curDateObj ? formatCompactReviewColDate(curDateObj.rawLabel || curDateObj.label) : '';
+            const prevShortDate = prevDateObj ? formatCompactReviewColDate(prevDateObj.rawLabel || prevDateObj.label) : '';
 
             const rowsHtml = visibleRows.map((r, rIdx) => {
                 const metaArr = r.item.meta && r.item.meta.length > 0 ? r.item.meta : [r.item.label];
@@ -1413,41 +1659,67 @@
                 const stTxt = stdIdx >= 0 ? (metaArr[stdIdx] || '') : (metaArr.length >= 4 ? metaArr[3] : '');
 
                 const rowBg = r.isIssue
-                    ? 'bg-rose-50/80'
-                    : (r.hasNote ? 'bg-amber-50/45' : (!r.hasVal ? 'bg-slate-50/70' : (rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/35')));
+                    ? 'bg-rose-50/75'
+                    : (r.hasNote ? 'bg-amber-50/35' : (!r.hasVal ? 'bg-slate-50/60' : (rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/30')));
 
-                const valBadge = !r.hasVal
-                    ? `<span class="inline-block px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-500 text-[11px] font-bold">미입력</span>`
+                const curValCellBg = r.isIssue ? 'bg-rose-100/60' : 'bg-blue-50/25';
+                const curValHtml = !r.hasVal
+                    ? `<span class="text-[11px] font-semibold text-slate-300">-</span>`
                     : (r.isIssue
-                        ? `<span class="inline-block px-2.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 text-xs font-black">${escapeHtml(r.value)}</span>`
+                        ? `<span class="text-xs font-black text-rose-600">${escapeHtml(r.value)}</span>`
                         : (r.isNormal
-                            ? `<span class="inline-block px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black">${escapeHtml(r.value)}</span>`
-                            : `<span class="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-900 border border-blue-200 text-xs font-extrabold">${escapeHtml(r.value)}</span>`));
+                            ? `<span class="text-xs font-extrabold text-emerald-700">${escapeHtml(r.value)}</span>`
+                            : `<span class="text-xs font-extrabold text-slate-900 tabular-nums">${escapeHtml(r.value)}</span>`));
+
+                let prevColTdHtml = '';
+                if (hasPrevCol) {
+                    const prevEntry = getEntryAtCol(r.item, prevColIdx);
+                    const prevVal = String(prevEntry.value || '').trim();
+                    const prevNote = String(prevEntry.note || '').trim();
+                    const prevIsIssue = prevVal && isIssueValue(prevVal);
+                    const prevIsNormal = prevVal && isNormalValue(prevVal);
+                    const prevTextCls = !prevVal
+                        ? 'text-slate-300 font-medium'
+                        : (prevIsIssue
+                            ? 'text-rose-500 font-extrabold'
+                            : (prevIsNormal ? 'text-emerald-700/80 font-bold' : 'text-slate-600 font-bold tabular-nums'));
+                    const prevTitleAttr = prevNote ? ` title="직전 메모: ${escapeHtml(prevNote)}"` : '';
+                    prevColTdHtml = `<td class="px-2 py-2 border-r border-slate-200 bg-slate-50/70 text-center text-xs whitespace-nowrap ${prevTextCls}"${prevTitleAttr}>${prevVal ? escapeHtml(prevVal) : '-'}</td>`;
+                }
 
                 return `
-                    <tr class="border-t border-slate-100 ${rowBg}">
-                        <td class="px-2.5 py-2 text-center text-[11px] font-bold text-slate-400 w-10">${escapeHtml(noTxt)}</td>
-                        <td class="px-2.5 py-2 text-xs font-extrabold text-slate-800">
+                    <tr class="border-t border-slate-200 ${rowBg}">
+                        <td class="px-2 py-2 border-r border-slate-200 text-center text-[11px] font-bold text-slate-400 w-10">${escapeHtml(noTxt)}</td>
+                        <td class="px-2.5 py-2 border-r border-slate-200 text-xs font-extrabold text-slate-800 break-words">
                             <div>${escapeHtml(eqTxt)}</div>
                             <div class="sm:hidden text-[11px] font-medium text-slate-500 mt-0.5">${escapeHtml(itTxt)}${stTxt ? ` · ${escapeHtml(stTxt)}` : ''}</div>
                         </td>
-                        <td class="hidden sm:table-cell px-2.5 py-2 text-xs font-medium text-slate-700">${escapeHtml(itTxt)}</td>
-                        <td class="hidden md:table-cell px-2.5 py-2 text-[11px] font-medium text-slate-500">${escapeHtml(stTxt)}</td>
-                        <td class="px-2.5 py-2 text-center whitespace-nowrap">${valBadge}</td>
-                        <td class="px-2.5 py-2 text-xs ${r.hasNote ? 'font-extrabold text-amber-900' : 'text-slate-300'}">${r.hasNote ? escapeHtml(r.note) : '-'}</td>
+                        <td class="hidden sm:table-cell px-2.5 py-2 border-r border-slate-200 text-xs font-medium text-slate-700 break-words">${escapeHtml(itTxt)}</td>
+                        <td class="hidden md:table-cell px-2.5 py-2 border-r-2 border-slate-300 text-[11px] font-medium text-slate-500 break-words">${escapeHtml(stTxt)}</td>
+                        <td class="px-2.5 py-2 border-r border-slate-200 ${curValCellBg} text-center whitespace-nowrap">${curValHtml}</td>
+                        ${prevColTdHtml}
+                        <td class="px-2.5 py-2 text-xs break-words ${r.hasNote ? 'font-extrabold text-amber-900' : 'text-slate-300'}">${r.hasNote ? escapeHtml(r.note) : '-'}</td>
                     </tr>`;
             }).join('');
 
             return `
                 <div class="border-t border-slate-200 overflow-x-auto">
-                    <table class="w-full text-left border-collapse">
+                    <table class="w-full md:table-fixed text-left border-collapse">
                         <thead>
-                            <tr class="bg-slate-100 text-[11px] font-extrabold text-slate-600">
-                                <th class="px-2.5 py-2 text-center w-10">No</th>
-                                <th class="px-2.5 py-2">기기명</th>
-                                <th class="hidden sm:table-cell px-2.5 py-2">점검항목</th>
-                                <th class="hidden md:table-cell px-2.5 py-2">기준값</th>
-                                <th class="px-2.5 py-2 text-center">점검값</th>
+                            <tr class="bg-slate-100 border-b border-slate-300 text-[11px] font-extrabold text-slate-700">
+                                <th class="px-2 py-2 border-r border-slate-200 text-center w-10">No</th>
+                                <th class="px-2.5 py-2 border-r border-slate-200 md:w-[22%]">기기명</th>
+                                <th class="hidden sm:table-cell px-2.5 py-2 border-r border-slate-200 sm:w-[20%] md:w-[19%]">점검항목</th>
+                                <th class="hidden md:table-cell px-2.5 py-2 border-r-2 border-slate-300 md:w-[13%]">기준값</th>
+                                <th class="px-2.5 py-1.5 border-r border-slate-200 bg-blue-50/90 text-blue-900 text-center whitespace-nowrap w-24 md:w-[11%]">
+                                    <div>점검값</div>
+                                    ${curShortDate ? `<div class="text-[9.5px] font-bold text-blue-600/80">${escapeHtml(curShortDate)}</div>` : ''}
+                                </th>
+                                ${hasPrevCol ? `
+                                <th class="px-2 py-1.5 border-r border-slate-200 bg-slate-200/70 text-slate-600 text-center whitespace-nowrap w-20 md:w-[10%]">
+                                    <div>Last</div>
+                                    ${prevShortDate ? `<div class="text-[9.5px] font-bold text-slate-500">${escapeHtml(prevShortDate)}</div>` : ''}
+                                </th>` : ''}
                                 <th class="px-2.5 py-2">점검내용</th>
                             </tr>
                         </thead>
@@ -1487,9 +1759,7 @@
             }
             const sheetNameEl = document.getElementById('kpi-sheet-name');
             if (sheetNameEl) {
-                sheetNameEl.textContent = summary.excludedBlocks > 0
-                    ? `제외 ${summary.excludedBlocks}개`
-                    : (sheetData.activeSheet || '-');
+                sheetNameEl.textContent = sheetData.activeSheet || '-';
             }
 
             const issueEl = document.getElementById('kpi-issue-count');
@@ -1500,25 +1770,13 @@
 
             updateKpiFilterCardStyles();
 
-            // 블록 선택 드롭다운 최신화 (현재 회차에 해당 블록이 없으면 전체로 복귀)
-            const blockSelectEl = document.getElementById('review-block-select');
+            // 커스텀 블록 드롭다운 최신화 (현재 회차에 해당 블록이 없으면 전체로 복귀)
             const blockResetBtn = document.getElementById('review-block-reset-btn');
             const validTitles = summary.blockSummaries.map(bs => bs.block.title);
             if (selectedBlockTitle !== 'ALL' && !validTitles.includes(selectedBlockTitle)) {
                 selectedBlockTitle = 'ALL';
             }
-            if (blockSelectEl) {
-                const opts = [`<option value="ALL">전체 블록 보기 (${summary.blockSummaries.length}개 블록)</option>`].concat(
-                    summary.blockSummaries.map((bs, idx) => {
-                        const statusTag = bs.issueCount > 0
-                            ? `이상 ${bs.issueCount}`
-                            : (bs.isComplete ? `완료 ${bs.done}/${bs.total}` : `${bs.done}/${bs.total}`);
-                        return `<option value="${escapeHtml(bs.block.title)}">${idx + 1}. ${escapeHtml(bs.block.title)} (${statusTag})</option>`;
-                    })
-                );
-                blockSelectEl.innerHTML = opts.join('');
-                blockSelectEl.value = selectedBlockTitle;
-            }
+            renderReviewBlockDropdownUI();
             const isSingleBlockMode = selectedBlockTitle !== 'ALL';
             if (blockResetBtn) blockResetBtn.classList.toggle('hidden', !isSingleBlockMode);
 
@@ -1583,7 +1841,7 @@
                         ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black shrink-0">현재</span>`
                         : `<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700 text-[10px] font-black shrink-0">과거</span>`;
 
-                    const tableHtml = isOpen ? renderBlockDetailTableHtml(h.block, visibleRows) : '';
+                    const tableHtml = isOpen ? renderBlockDetailTableHtml(h.block, visibleRows, h.snap.colIdx) : '';
 
                     return `
                         <div class="bg-white rounded-2xl border ${borderCls} shadow-sm overflow-hidden">
@@ -1667,7 +1925,7 @@
                     ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-black shrink-0">메모 ${bs.noteCount}</span>`
                     : '';
 
-                const tableHtml = isOpen ? renderBlockDetailTableHtml(bs.block, visibleRows) : '';
+                const tableHtml = isOpen ? renderBlockDetailTableHtml(bs.block, visibleRows, selectedColIdx) : '';
 
                 return `
                     <div class="bg-white rounded-2xl border ${borderCls} shadow-sm overflow-hidden">
@@ -2069,11 +2327,11 @@
                             <thead>
                                 <tr>
                                     ${noIdx >= 0 ? `<th style="width:34px;">${escapeHtml(metaHeaders[noIdx] || 'No')}</th>` : ''}
-                                    <th style="width:25%;">${escapeHtml(equipIdx >= 0 ? (metaHeaders[equipIdx] || '기기명') : '설비명')}</th>
-                                    ${itemIdx >= 0 ? `<th style="width:23%;">${escapeHtml(metaHeaders[itemIdx] || '점검항목')}</th>` : ''}
+                                    <th style="width:24%;">${escapeHtml(equipIdx >= 0 ? (metaHeaders[equipIdx] || '기기명') : '설비명')}</th>
+                                    ${itemIdx >= 0 ? `<th style="width:18%;">${escapeHtml(metaHeaders[itemIdx] || '점검항목')}</th>` : ''}
                                     ${stdIdx >= 0 ? `<th style="width:14%;">${escapeHtml(metaHeaders[stdIdx] || '기준값')}</th>` : ''}
-                                    <th style="width:16%;">${escapeHtml(valHeader)}</th>
-                                    <th style="width:18%;">${escapeHtml(noteHeader)}</th>
+                                    <th style="width:15%;">${escapeHtml(valHeader)}</th>
+                                    <th style="width:24%;">${escapeHtml(noteHeader)}</th>
                                 </tr>
                             </thead>
                             <tbody>${rowsHtml}</tbody>
@@ -2180,47 +2438,49 @@
     break-inside: avoid;
   }
   .insp-table th {
-    border: 1px solid #374151;
-    background: #e5e7eb;
-    color: #111827;
+    border: 1px solid #262626;
+    background: #dcdcdc;
+    color: #111111;
     font-weight: 800;
     text-align: center;
     padding: 5px 4px;
     line-height: 1.25;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .insp-table td {
-    border: 1px solid #4b5563;
+    border: 1px solid #404040;
     padding: 4px 5px;
     height: 23px;
     vertical-align: middle;
     line-height: 1.25;
     word-break: keep-all;
     overflow-wrap: break-word;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  .insp-table tbody tr:nth-child(even) td { background: #fafafa; }
-  .insp-table tr.row-issue td { background: #fff1f2 !important; }
-  .insp-table tr.row-note td { background: #fffbeb !important; }
+  .insp-table tbody tr:nth-child(odd) td { background: #ffffff; }
+  .insp-table tbody tr:nth-child(even) td { background: #efefef; }
   .insp-table tr.sub-row td {
-    background: #f3f4f6 !important;
+    background: #e2e2e2 !important;
     font-weight: 800;
     font-size: 8.5pt;
     padding: 4px 6px;
   }
-  .c-no { text-align: center; font-weight: 700; color: #374151; }
-  .c-equip { font-weight: 700; }
-  .c-item { color: #1f2937; }
-  .c-std { text-align: center; font-size: 8pt; color: #374151; }
+  .c-no { text-align: center; font-weight: 700; color: #333333; }
+  .c-equip { font-weight: 700; color: #111111; }
+  .c-item { color: #1f1f1f; }
+  .c-std { text-align: center; font-size: 8pt; color: #333333; }
   .c-val { text-align: center; }
-  .c-note { color: #374151; }
-  .note-bold { font-weight: 700; color: #111827; }
-  .val-normal { font-weight: 800; color: #111827; font-size: 8.8pt; }
+  .c-note { color: #262626; }
+  .note-bold { font-weight: 700; color: #111111; }
+  .val-normal { font-weight: 800; color: #111111; font-size: 8.8pt; }
   .val-issue {
     display: inline-block;
-    padding: 1px 5px;
-    border-radius: 4px;
-    border: 1px solid #e11d48;
-    background: #ffe4e6;
-    color: #be123c;
+    padding: 0px 4px;
+    border-radius: 3px;
+    border: 1px solid #111111;
+    color: #111111;
     font-weight: 800;
     font-size: 8.5pt;
   }
