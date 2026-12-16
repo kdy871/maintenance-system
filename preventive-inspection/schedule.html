@@ -1,0 +1,1946 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0369a1">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="apple-touch-icon" href="../icons/icon-180.png">
+    <link rel="stylesheet" href="../shared/pwa.css">
+    <title>연간 예방점검 주기표 · ONE PLANT</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
+    <style>
+        html {
+            scrollbar-gutter: stable;
+        }
+
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .sched-table-wrap {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .sched-table {
+            border-collapse: separate;
+            border-spacing: 0;
+            width: 100%;
+            min-width: 960px;
+        }
+
+        .sched-sticky-col {
+            position: sticky;
+            left: 0;
+            z-index: 15;
+            box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.08);
+        }
+
+        .sched-cell {
+            position: relative;
+            width: 28px;
+            min-width: 26px;
+            height: 30px;
+            text-align: center;
+            vertical-align: middle;
+            cursor: default;
+            user-select: none;
+            transition: background-color 0.12s ease;
+        }
+
+        .sched-edit-mode .sched-cell {
+            cursor: pointer;
+        }
+
+        .sched-edit-mode .sched-cell:hover {
+            box-shadow: inset 0 0 0 2px #f59e0b;
+            z-index: 5;
+        }
+
+        .sched-mark-solid {
+            background-color: #1e293b !important;
+            color: #ffffff;
+        }
+
+        .sched-mark-monthly {
+            background-color: #1d4ed8 !important;
+            color: #ffffff;
+        }
+
+        .sched-mark-quarterly {
+            background-color: #047857 !important;
+            color: #ffffff;
+        }
+
+        .sched-removed-hint {
+            box-shadow: inset 0 0 0 1.5px dashed #cbd5e1;
+        }
+
+        .sched-manual-dot {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 5px;
+            height: 5px;
+            border-radius: 9999px;
+            background: #f59e0b;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 고정 헤더 -->
+    <header class="bg-gradient-to-r from-cyan-600 via-sky-700 to-blue-800 text-white border-b border-sky-800/60 sticky top-0 z-40 shadow-sm">
+        <div class="max-w-7xl w-full mx-auto px-3 md:px-6 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a id="back-to-input-link" href="./index.html"
+                    class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white flex items-center justify-center transition-colors shrink-0"
+                    title="예방점검 입력으로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <h1 class="text-base md:text-lg font-black text-white tracking-tight truncate">연간 예방점검 주기표</h1>
+                        <span id="header-part-badge"
+                            class="px-2 py-0.5 rounded-full bg-white/20 border border-white/30 text-white text-[10px] font-black shrink-0">터빈전기</span>
+                        <span id="schedule-sync-badge"
+                            class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-sky-100 text-[10px] font-bold shrink-0">
+                            동기화 확인중…
+                        </span>
+                    </div>
+                    <p class="text-[10px] md:text-xs text-sky-100/90 font-semibold truncate">연도별 1~12월 자동 생성 · 공휴일 자동 순연 · A4 인쇄 & 엑셀 출력</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="schedule-sync-btn" onclick="syncScheduleFromServer(true)"
+                    class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white transition-colors active:scale-95"
+                    title="구글 시트 서버에서 최신 주기표 불러오기 (전 기기 동기화)">
+                    <i data-lucide="refresh-cw" id="schedule-sync-icon" class="w-4 h-4"></i>
+                </button>
+                <button type="button" id="email-alert-btn" onclick="openEmailAlertModal()"
+                    class="relative inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold shadow-sm transition-colors active:scale-95"
+                    title="부서별 예방점검 누락 자동 이메일 알림 설정">
+                    <i data-lucide="mail" class="w-3.5 h-3.5"></i>
+                    <span class="hidden md:inline">알림 메일</span>
+                    <span id="email-alert-active-dot" class="hidden w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-sky-900"></span>
+                </button>
+                <button type="button" onclick="openPrintModal()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-sky-50 text-sky-900 text-xs font-extrabold shadow-sm transition-colors active:scale-95"
+                    title="월간(1장) 또는 연간(12장) A4 가로 인쇄">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span>인쇄</span>
+                </button>
+                <button type="button" onclick="downloadAnnualExcelXml()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm transition-colors active:scale-95"
+                    title="1~12월 전체 시트가 포함된 엑셀 파일 다운로드">
+                    <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">엑셀 다운</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨텐츠 -->
+    <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-24 space-y-3 flex-1">
+
+        <!-- 1. 담당 파트 선택 + 연도/월 선택 + 관리 도구 -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
+            <!-- 1단계: 담당 파트 선택 (예방점검과 동일 6버튼) -->
+            <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
+                    <span id="part-status-caption" class="text-[10px] font-bold text-slate-400">터빈전기과 24개 주기 규칙 자동 적용</span>
+                </div>
+                <div id="part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 md:gap-2">
+                    <!-- Dynamic Part Buttons -->
+                </div>
+            </div>
+
+            <!-- 2단계: 연도 선택 + 관리 버튼 + 1~12월 빠른 전환 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-extrabold text-slate-500 flex items-center gap-1 mr-1">
+                            <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-sky-700"></i>
+                            <span>계획 연도</span>
+                        </span>
+                        <button type="button" onclick="changeYear(-1)"
+                            class="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-black text-xs flex items-center justify-center active:scale-95">◀</button>
+                        <select id="year-select" onchange="selectYear(Number(this.value))"
+                            class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs md:text-sm font-black text-slate-900 focus:outline-none focus:border-sky-600">
+                            <!-- 2025 ~ 2032 -->
+                        </select>
+                        <button type="button" onclick="changeYear(1)"
+                            class="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-black text-xs flex items-center justify-center active:scale-95">▶</button>
+                        <button type="button" onclick="jumpToCurrentMonth()"
+                            class="ml-1 px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] font-extrabold transition-colors">
+                            오늘
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onclick="openRulesModal()"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-extrabold transition-colors">
+                            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-sky-600"></i>
+                            <span>항목 · 규칙 편집</span>
+                        </button>
+                        <button type="button" onclick="openHolidayModal()"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-extrabold transition-colors">
+                            <i data-lucide="calendar-heart" class="w-3.5 h-3.5 text-rose-500"></i>
+                            <span>공휴일 관리</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 1월 ~ 12월 버튼 그리드 -->
+                <div id="month-grid" class="grid grid-cols-6 sm:grid-cols-12 gap-1">
+                    <!-- 1월 ~ 12월 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. 미등록 파트 안내 카드 (타 과 선택 시 표시) -->
+        <section id="empty-part-card" class="hidden bg-white rounded-2xl border border-slate-200 p-8 md:p-12 text-center shadow-sm space-y-4">
+            <div class="w-14 h-14 rounded-2xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center mx-auto">
+                <i data-lucide="calendar-clock" class="w-7 h-7"></i>
+            </div>
+            <div class="space-y-1.5 max-w-md mx-auto">
+                <h2 id="empty-part-title" class="text-base md:text-lg font-black text-slate-900">주기표 등록 대기 중</h2>
+                <p class="text-xs md:text-sm font-medium text-slate-500 leading-relaxed">
+                    아직 해당 파트의 연간 예방점검 주기표 파일이 등록되지 않았습니다.<br>
+                    추후 주기표 엑셀 파일을 전달받아 기본 규칙을 반영하거나, 아래 버튼으로 지금 직접 항목을 등록해 바로 사용하실 수 있습니다.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button type="button" onclick="openRulesModal(true)"
+                    class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs md:text-sm font-black shadow-sm active:scale-95 transition-all">
+                    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    <span>직접 설비 항목 추가하기</span>
+                </button>
+                <button type="button" onclick="selectPart('turbine')"
+                    class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs md:text-sm font-extrabold transition-colors">
+                    <span>터빈전기 예시 주기표 보기</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 3. 월간 예방점검 계획표 메인 카드 -->
+        <section id="schedule-board-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <!-- 상단 타이틀 & 기간/공휴일/분기 안내 바 -->
+            <div class="px-3.5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0 space-y-0.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 id="board-title" class="text-sm md:text-base font-black tracking-tight">(01)월 TBN 예방점검 계획표</h2>
+                        <span id="board-count-badge" class="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/40 text-sky-100 text-[10px] font-black">-</span>
+                    </div>
+                    <p id="board-period-meta" class="text-[11px] font-semibold text-slate-300 leading-snug">-</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button type="button" id="toggle-edit-mode-btn" onclick="toggleEditMode()"
+                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold transition-colors">
+                        <i data-lucide="lock" class="w-3 h-3"></i>
+                        <span>편집 모드</span>
+                    </button>
+                    <button type="button" id="reset-month-overrides-btn" onclick="resetCurrentMonthOverrides()"
+                        class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold transition-colors">
+                        <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                        <span>이번 달 자동값 복원</span>
+                    </button>
+                    <button type="button" onclick="changeMonth(-1)"
+                        class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold">◀ 이전달</button>
+                    <button type="button" onclick="changeMonth(1)"
+                        class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold">다음달 ▶</button>
+                </div>
+            </div>
+
+            <!-- 범례 & 모드 상태 안내 -->
+            <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold text-slate-600">
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="w-4 h-3.5 rounded bg-slate-800 inline-block"></span>
+                        <span>주간·정기점검</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded bg-blue-700 text-white text-[9.5px] font-black leading-none">월간</span>
+                        <span>월간점검</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9.5px] font-black leading-none">분기</span>
+                        <span>분기점검</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span>
+                        <span>수동 수정됨</span>
+                    </span>
+                </div>
+                <span id="board-mode-hint" class="text-[10.5px] font-bold text-slate-500">
+                    🔒 읽기 전용 · 수정하려면 상단 [편집 모드] 클릭
+                </span>
+            </div>
+
+            <!-- 편집 모드 전용 브러시 선택 바 (기본 숨김) -->
+            <div id="edit-brush-bar" class="hidden px-3.5 py-2 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="inline-flex items-center gap-1 text-amber-900 font-black mr-1">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-700"></i>
+                        <span>편집 도구:</span>
+                    </span>
+                    <button type="button" data-brush="solid" onclick="setEditBrush('solid')"
+                        class="edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all">
+                        ● 정기점검
+                    </button>
+                    <button type="button" data-brush="monthly" onclick="setEditBrush('monthly')"
+                        class="edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all">
+                        월간
+                    </button>
+                    <button type="button" data-brush="quarterly" onclick="setEditBrush('quarterly')"
+                        class="edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all">
+                        분기
+                    </button>
+                    <button type="button" data-brush="erase" onclick="setEditBrush('erase')"
+                        class="edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all">
+                        지우개
+                    </button>
+                </div>
+                <span class="text-[10.5px] font-bold text-amber-800">
+                    원하는 도구를 고른 뒤 칸 클릭 (같은 표시 다시 클릭 시 해제)
+                </span>
+            </div>
+
+            <!-- 1~31일 달력 매트릭스 -->
+            <div class="sched-table-wrap">
+                <table class="sched-table text-xs" id="schedule-table">
+                    <thead id="schedule-thead"></thead>
+                    <tbody id="schedule-tbody"></tbody>
+                </table>
+            </div>
+
+            <!-- 하단 요약 스트립 (일별 업무량/공휴일 표시) -->
+            <div id="board-holiday-strip" class="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 font-semibold">
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 모달 1: 설비 항목 · 주기 규칙 편집 -->
+    <div id="rules-modal" onclick="if (event.target === this) closeRulesModal()"
+        class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 md:p-4">
+        <div class="w-full max-w-3xl max-h-[88vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div class="min-w-0">
+                    <h3 id="rules-modal-title" class="text-sm font-black truncate">설비 항목 · 주기 규칙 편집</h3>
+                    <p class="text-[11px] text-slate-300 font-semibold mt-0.5">설비 추가·삭제 및 요일/주차 규칙을 바꾸면 1~12월 달력이 즉시 재계산됩니다.</p>
+                </div>
+                <button type="button" onclick="closeRulesModal()"
+                    class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">✕</button>
+            </div>
+
+            <!-- 새 항목 추가 폼 -->
+            <div class="p-3 bg-sky-50/70 border-b border-sky-200/80 space-y-2 shrink-0">
+                <div class="text-[11px] font-black text-sky-900">+ 새 점검 항목 추가</div>
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+                    <input type="text" id="new-rule-name" placeholder="설비 분류명 (예: 보일러 급수펌프 (주간))"
+                        class="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500">
+                    <select id="new-rule-type" onchange="syncNewRuleInputs()"
+                        class="sm:col-span-3 px-2 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-800">
+                        <option value="weekly">매주 (요일 고정)</option>
+                        <option value="monthly_nth">매월 (N주차 요일)</option>
+                        <option value="monthly_last">매월 마지막주 요일</option>
+                        <option value="quarterly_25811">분기 (2·5·8·11월)</option>
+                        <option value="quarterly_36912">분기 (3·6·9·12월)</option>
+                        <option value="biweekly">격주 (14일 간격)</option>
+                        <option value="winter_weekly">동절기 주간 (11~2월)</option>
+                    </select>
+                    <select id="new-rule-weekday"
+                        class="sm:col-span-2 px-2 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-800">
+                        <option value="1">월요일</option>
+                        <option value="2">화요일</option>
+                        <option value="3">수요일</option>
+                        <option value="4">목요일</option>
+                        <option value="5">금요일</option>
+                    </select>
+                    <select id="new-rule-week"
+                        class="sm:col-span-2 px-2 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-800">
+                        <option value="1">1주차</option>
+                        <option value="2">2주차</option>
+                        <option value="3">3주차</option>
+                        <option value="4">4주차</option>
+                    </select>
+                </div>
+                <div class="flex justify-end">
+                    <button type="button" onclick="addNewRuleItem()"
+                        class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm active:scale-95 transition-all">
+                        + 항목 추가
+                    </button>
+                </div>
+            </div>
+
+            <!-- 기존 항목 목록 -->
+            <div id="rules-list-wrap" class="flex-1 overflow-y-auto divide-y divide-slate-100 p-2">
+                <!-- Dynamic Rule Rows -->
+            </div>
+
+            <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <button type="button" onclick="resetPartRulesToDefault()"
+                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-700 text-xs font-bold transition-colors">
+                    기본 규칙으로 초기화
+                </button>
+                <button type="button" onclick="closeRulesModal()"
+                    class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">
+                    닫기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모달 2: 공휴일 · 임시공휴일 관리 -->
+    <div id="holiday-modal" onclick="if (event.target === this) closeHolidayModal()"
+        class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 md:p-4">
+        <div class="w-full max-w-lg max-h-[85vh] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div class="min-w-0">
+                    <h3 id="holiday-modal-title" class="text-sm font-black truncate">2026년 공휴일 · 임시공휴일 관리</h3>
+                    <p class="text-[11px] text-slate-300 font-semibold mt-0.5">임시공휴일·선거일을 추가하면 전체 일정이 자동으로 평일로 순연됩니다.</p>
+                </div>
+                <button type="button" onclick="closeHolidayModal()"
+                    class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">✕</button>
+            </div>
+
+            <div class="p-3 bg-rose-50/60 border-b border-rose-200/80 flex flex-wrap items-center gap-1.5 shrink-0">
+                <input type="date" id="custom-holiday-date"
+                    class="px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-bold text-slate-800">
+                <input type="text" id="custom-holiday-name" placeholder="휴일명 (예: 임시공휴일, 창립기념일)"
+                    class="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-bold text-slate-800">
+                <button type="button" onclick="addCustomHoliday()"
+                    class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shrink-0">
+                    + 추가
+                </button>
+            </div>
+
+            <div id="holiday-list-wrap" class="flex-1 overflow-y-auto divide-y divide-slate-100 p-2">
+                <!-- Dynamic Holiday List -->
+            </div>
+
+            <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+                <button type="button" onclick="closeHolidayModal()"
+                    class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모달 3: A4 가로 인쇄 옵션 -->
+    <div id="print-modal" onclick="if (event.target === this) closePrintModal()"
+        class="hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="printer" class="w-4 h-4 text-sky-300 shrink-0"></i>
+                    <h3 class="text-sm font-black truncate">예방점검 주기표 A4 가로 인쇄</h3>
+                </div>
+                <button type="button" onclick="closePrintModal()"
+                    class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">✕</button>
+            </div>
+            <div class="p-4 space-y-4">
+                <div>
+                    <div class="text-xs font-extrabold text-slate-700 mb-1.5">인쇄 범위</div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="print-scope" value="month" checked class="peer hidden">
+                            <div class="p-2.5 rounded-xl border border-slate-200 bg-white peer-checked:bg-sky-50 peer-checked:border-sky-600 peer-checked:ring-2 peer-checked:ring-sky-500/15 transition-all">
+                                <div class="text-xs font-black text-slate-900" id="print-opt-month-label">이번 달만 (1장)</div>
+                                <div class="text-[10px] font-medium text-slate-500 mt-0.5">게시판 부착용 A4 가로 1장</div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="print-scope" value="year" class="peer hidden">
+                            <div class="p-2.5 rounded-xl border border-slate-200 bg-white peer-checked:bg-sky-50 peer-checked:border-sky-600 peer-checked:ring-2 peer-checked:ring-sky-500/15 transition-all">
+                                <div class="text-xs font-black text-slate-900" id="print-opt-year-label">연간 전체 (12장)</div>
+                                <div class="text-[10px] font-medium text-slate-500 mt-0.5">1월~12월 월별 1장씩 일괄 출력</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-xs font-extrabold text-slate-700 mb-1.5">표 스타일</div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="print-theme" value="excel" checked class="peer hidden">
+                            <div class="p-2.5 rounded-xl border border-slate-200 bg-white peer-checked:bg-sky-50 peer-checked:border-sky-600 transition-all">
+                                <div class="text-xs font-black text-slate-900">기존 엑셀 스타일</div>
+                                <div class="text-[10px] font-medium text-slate-500 mt-0.5">노란 헤더 · 검은 칸 채우기</div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="print-theme" value="mono" class="peer hidden">
+                            <div class="p-2.5 rounded-xl border border-slate-200 bg-white peer-checked:bg-sky-50 peer-checked:border-sky-600 transition-all">
+                                <div class="text-xs font-black text-slate-900">흑백 깔끔 스타일</div>
+                                <div class="text-[10px] font-medium text-slate-500 mt-0.5">연회색 헤더 · 검은 칸 (토너 절약)</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button type="button" onclick="closePrintModal()"
+                    class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold">취소</button>
+                <button type="button" onclick="executeSchedulePrint()"
+                    class="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black shadow-sm flex items-center gap-1.5 active:scale-95">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span>인쇄 / PDF 저장</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 모달 4: 부서별 예방점검 누락 자동 이메일 알림 설정 -->
+    <div id="email-alert-modal" onclick="if (event.target === this) closeEmailAlertModal()"
+        class="hidden fixed inset-0 z-[75] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-5 py-3.5 bg-gradient-to-r from-sky-900 to-cyan-800 text-white flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="mail-warning" class="w-4 h-4 text-amber-300 shrink-0"></i>
+                    <h3 class="text-sm font-black truncate">예방점검 누락 자동 이메일 알림 설정</h3>
+                    <span id="email-trigger-status-pill"
+                        class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-extrabold text-sky-100 shrink-0">
+                        확인중
+                    </span>
+                </div>
+                <button type="button" onclick="closeEmailAlertModal()"
+                    class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold shrink-0">✕</button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+                <!-- 상단 공통 자동 발송 옵션 -->
+                <div class="rounded-xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <input type="checkbox" id="email-auto-enabled" class="w-4 h-4 rounded accent-sky-700">
+                            <span class="text-xs font-black text-slate-900">매일 지정 시각에 누락 알림 자동 발송 (주말·공휴일 제외)</span>
+                        </label>
+                        <span id="email-trigger-status-mobile" class="sm:hidden text-[10px] font-extrabold text-sky-800"></span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-sky-200/80">
+                            <span class="text-[11px] font-extrabold text-slate-600 shrink-0">자동 발송 시각</span>
+                            <select id="email-send-hour" class="text-xs font-black text-slate-900 bg-transparent focus:outline-none">
+                                <option value="8">매일 08:00 (오전 출근)</option>
+                                <option value="9">매일 09:00 (오전 점검)</option>
+                                <option value="15">매일 15:00 (오후 중간)</option>
+                                <option value="16">매일 16:00 (오후 마감전)</option>
+                                <option value="17" selected>매일 17:00 (일과 마감 · 추천)</option>
+                                <option value="18">매일 18:00 (퇴근 시점)</option>
+                            </select>
+                        </label>
+                        <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-sky-200/80">
+                            <span class="text-[11px] font-extrabold text-slate-600 shrink-0">누락 판정 기준</span>
+                            <select id="email-check-mode" class="text-xs font-black text-slate-900 bg-transparent focus:outline-none">
+                                <option value="week_cum">이번 주 누적 미완료 (월~오늘 · 추천)</option>
+                                <option value="today_only">오늘 예정 항목만 미완료 체크</option>
+                                <option value="prev_workday">직전 평일 예정 미완료 체크</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p class="text-[11px] text-sky-900/80 leading-relaxed">
+                        작업지시서 자동 알림과 동일한 방식으로, 주기표 예정일에 구글 시트 점검값이 비어있는 항목만 추출해 해당 과 이메일로 자동 발송합니다. (제외된 블록 및 시트 미연동 항목은 오알람 방지 차원에서 자동 제외)
+                    </p>
+                </div>
+
+                <!-- 부서별 수신자 목록 -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-xs font-black text-slate-800">부서별 알림 수신 이메일 (쉼표로 여러 명 지정 가능)</div>
+                        <span class="text-[10.5px] font-bold text-slate-400">예: a@komipo.co.kr, b@komipo.co.kr</span>
+                    </div>
+                    <div id="email-parts-list" class="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden bg-white">
+                        <!-- Dynamic 6 Part Rows -->
+                    </div>
+                </div>
+
+                <!-- 실시간 누락 현황 미리보기 -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-xs font-black text-slate-800">현재 시트 기준 누락 점검 미리보기</div>
+                        <button type="button" id="email-preview-btn" onclick="runOverduePreview()"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold transition-colors active:scale-95">
+                            <i data-lucide="search-check" class="w-3.5 h-3.5"></i>
+                            <span>지금 누락 조회</span>
+                        </button>
+                    </div>
+                    <div id="overdue-preview-box" class="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-500 font-semibold">
+                        [지금 누락 조회] 버튼을 누르면 실제 구글 시트 입력 현황과 주기표를 대조해 현재 발송될 누락 항목을 미리 확인할 수 있습니다.
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <span id="email-modal-hint" class="text-[11px] font-bold text-slate-500">저장 시 구글 시트(전 기기)와 자동 발송 트리거에 즉시 반영됩니다.</span>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" onclick="closeEmailAlertModal()"
+                        class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold">닫기</button>
+                    <button type="button" id="email-save-btn" onclick="saveEmailAlertConfig()"
+                        class="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black shadow-sm flex items-center gap-1.5 active:scale-95">
+                        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                        <span>설정 저장</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 토스트 -->
+    <div id="toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
+    </div>
+
+    <script src="./schedule-engine.js"></script>
+    <script>
+        const SCHED_ENGINE = window.OnePlantScheduleEngine;
+        const STORAGE_RULES_KEY = SCHED_ENGINE.STORAGE_RULES_KEY;
+        const STORAGE_OVERRIDES_KEY = SCHED_ENGINE.STORAGE_OVERRIDES_KEY;
+        const STORAGE_HOLIDAYS_KEY = SCHED_ENGINE.STORAGE_HOLIDAYS_KEY;
+        const PARTS = SCHED_ENGINE.PARTS;
+        const WEEKDAYS_KO = SCHED_ENGINE.WEEKDAYS_KO;
+        const DEFAULT_PART_RULES = SCHED_ENGINE.DEFAULT_PART_RULES;
+        const KR_VARIABLE_HOLIDAYS = SCHED_ENGINE.KR_VARIABLE_HOLIDAYS;
+        const FIXED_SOLAR_HOLIDAYS = SCHED_ENGINE.FIXED_SOLAR_HOLIDAYS;
+
+        const todayObj = new Date();
+        let activePartId = 'turbine';
+        let selectedYear = todayObj.getFullYear();
+        if (selectedYear < 2025 || selectedYear > 2032) selectedYear = 2026;
+        let selectedMonth = todayObj.getMonth() + 1;
+
+        let partRulesMap = {};
+        let overridesMap = {};       // key: `${partId}::${year}-${mm}::${ruleId}::${day}` -> 'off' | 'solid' | 'monthly' | 'quarterly'
+        let customHolidaysMap = {};  // key: 'YYYY-MM-DD' -> '임시공휴일'
+        let emailConfig = SCHED_ENGINE.normalizeEmailConfig(null);
+        let alertTriggerActive = false;
+        let isEditMode = false;      // 기본 읽기 전용(잠금) - 실수 클릭 방지
+        let editBrush = 'solid';     // 'solid' | 'monthly' | 'quarterly' | 'erase'
+
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function pad2(n) {
+            return String(n).padStart(2, '0');
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('opacity-0');
+            el.classList.add('opacity-100');
+            clearTimeout(window.__schedToastTimer);
+            window.__schedToastTimer = setTimeout(() => {
+                el.classList.remove('opacity-100');
+                el.classList.add('opacity-0');
+            }, 2400);
+        }
+
+        function setScheduleSyncBadge(state, detail) {
+            const el = document.getElementById('schedule-sync-badge');
+            const icon = document.getElementById('schedule-sync-icon');
+            if (icon) icon.classList.toggle('animate-spin', state === 'loading' || state === 'saving');
+            if (!el) return;
+
+            if (state === 'loading') {
+                el.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-sky-100 text-[10px] font-bold shrink-0';
+                el.textContent = '동기화 확인중…';
+            } else if (state === 'saving') {
+                el.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/50 text-amber-100 text-[10px] font-black shrink-0';
+                el.textContent = '☁️ 서버 저장 중…';
+            } else if (state === 'saved' || state === 'synced') {
+                el.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-300/50 text-emerald-100 text-[10px] font-black shrink-0';
+                el.textContent = state === 'saved' ? '☁️ 전 기기 저장 완료' : '☁️ 전 기기 동기화됨';
+            } else if (state === 'not_deployed') {
+                el.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/30 border border-amber-300/50 text-amber-100 text-[10px] font-bold shrink-0';
+                el.textContent = '💾 로컬 저장 (스크립트 재배포 필요)';
+            } else {
+                el.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/30 border border-rose-300/50 text-rose-100 text-[10px] font-bold shrink-0';
+                el.textContent = '💾 오프라인 · 이 기기 임시저장';
+                if (detail) el.title = String(detail);
+            }
+        }
+
+        function updateEmailAlertHeaderIndicator() {
+            const dot = document.getElementById('email-alert-active-dot');
+            if (!dot) return;
+            const anyPartActive = PARTS.some(p => {
+                const pc = emailConfig && emailConfig.parts && emailConfig.parts[p.id];
+                return pc && pc.enabled && pc.emails;
+            });
+            dot.classList.toggle('hidden', !(emailConfig && emailConfig.autoEnabled && anyPartActive));
+        }
+
+        function persistAndSyncToServer() {
+            SCHED_ENGINE.scheduleServerSave(
+                { partRulesMap, overridesMap, customHolidaysMap, emailConfig },
+                (status, res) => {
+                    if (status === 'saving') {
+                        setScheduleSyncBadge('saving');
+                    } else if (status === 'saved') {
+                        setScheduleSyncBadge('saved');
+                    } else if (res && res.reason === 'not_deployed') {
+                        setScheduleSyncBadge('not_deployed');
+                    } else {
+                        setScheduleSyncBadge('error', res && res.reason);
+                        showToast('서버 동기화에 실패했습니다. (이 기기에는 임시 저장됨)');
+                    }
+                }
+            );
+        }
+
+        async function syncScheduleFromServer(showFeedback) {
+            setScheduleSyncBadge('loading');
+            const res = await SCHED_ENGINE.fetchServerState();
+            if (!res.synced) {
+                if (res.reason === 'not_deployed') {
+                    setScheduleSyncBadge('not_deployed');
+                    if (showFeedback) showToast('Apps Script 재배포 후 전 기기 동기화가 활성화됩니다.');
+                } else {
+                    setScheduleSyncBadge('error', res.reason);
+                    if (showFeedback) showToast('서버에 연결할 수 없어 이 기기 저장본을 표시합니다.');
+                }
+                return;
+            }
+
+            alertTriggerActive = Boolean(res.triggerActive);
+            if (res.hasServerData && res.state) {
+                partRulesMap = res.state.partRulesMap;
+                overridesMap = res.state.overridesMap;
+                customHolidaysMap = res.state.customHolidaysMap;
+                emailConfig = SCHED_ENGINE.normalizeEmailConfig(res.state.emailConfig);
+                updateEmailAlertHeaderIndicator();
+                renderAll();
+                if (res.didMigrate) {
+                    // 신규 부서 기본 주기표가 병합된 경우 서버에도 자동 반영
+                    SCHED_ENGINE.pushServerState(res.state);
+                }
+            }
+            setScheduleSyncBadge('synced');
+            if (showFeedback) {
+                showToast(res.hasServerData
+                    ? '구글 시트 서버에서 최신 주기표를 불러왔습니다.'
+                    : '서버 연결 확인 완료 (수정 시 모든 기기에 자동 동기화됩니다.)');
+            }
+        }
+
+        function loadPersistedState() {
+            const state = SCHED_ENGINE.loadPersistedState();
+            partRulesMap = state.partRulesMap;
+            overridesMap = state.overridesMap;
+            customHolidaysMap = state.customHolidaysMap;
+            emailConfig = SCHED_ENGINE.normalizeEmailConfig(state.emailConfig);
+            updateEmailAlertHeaderIndicator();
+        }
+
+        function saveRulesState() {
+            persistAndSyncToServer();
+        }
+
+        function saveOverridesState() {
+            persistAndSyncToServer();
+        }
+
+        function saveCustomHolidaysState() {
+            persistAndSyncToServer();
+        }
+
+        function getHolidaysForYear(year) {
+            return SCHED_ENGINE.getHolidaysForYear(year, customHolidaysMap);
+        }
+
+        function getDaysInMonth(year, month) {
+            return SCHED_ENGINE.getDaysInMonth(year, month);
+        }
+
+        function computeAutoMarksForRule(rule, year, month, holidayMap) {
+            return SCHED_ENGINE.computeAutoMarksForRule(rule, year, month, holidayMap);
+        }
+
+        function getOverrideKey(partId, year, month, ruleId, day) {
+            return SCHED_ENGINE.getOverrideKey(partId, year, month, ruleId, day);
+        }
+
+        function getEffectiveMonthMatrix(partId, year, month) {
+            return SCHED_ENGINE.getEffectiveMonthMatrix(partId, year, month, {
+                partRulesMap,
+                overridesMap,
+                customHolidaysMap
+            });
+        }
+
+        function syncEditModeUI() {
+            const btn = document.getElementById('toggle-edit-mode-btn');
+            const bar = document.getElementById('edit-brush-bar');
+            const hint = document.getElementById('board-mode-hint');
+            const table = document.getElementById('schedule-table');
+
+            if (table) table.classList.toggle('sched-edit-mode', isEditMode);
+            if (bar) bar.classList.toggle('hidden', !isEditMode);
+
+            if (btn) {
+                if (isEditMode) {
+                    btn.className = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 text-[11px] font-black shadow-sm transition-colors';
+                    btn.innerHTML = `<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>편집 완료</span>`;
+                } else {
+                    btn.className = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-extrabold transition-colors';
+                    btn.innerHTML = `<i data-lucide="lock" class="w-3 h-3"></i><span>편집 모드</span>`;
+                }
+            }
+
+            if (hint) {
+                if (isEditMode) {
+                    hint.className = 'text-[10.5px] font-extrabold text-amber-700';
+                    hint.textContent = '✏️ 편집 모드 활성화됨 · 완료 후 [편집 완료]를 눌러 잠그세요';
+                } else {
+                    hint.className = 'text-[10.5px] font-bold text-slate-500';
+                    hint.textContent = '🔒 읽기 전용 · 수정하려면 상단 [편집 모드] 클릭';
+                }
+            }
+
+            document.querySelectorAll('.edit-brush-btn').forEach(b => {
+                const type = b.getAttribute('data-brush');
+                const active = type === editBrush;
+                if (type === 'solid') {
+                    b.className = active
+                        ? 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-black bg-slate-900 text-white border-slate-900 shadow-sm transition-all'
+                        : 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold bg-white text-slate-700 border-slate-300 hover:bg-slate-100 transition-all';
+                } else if (type === 'monthly') {
+                    b.className = active
+                        ? 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-black bg-blue-700 text-white border-blue-700 shadow-sm transition-all'
+                        : 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold bg-white text-blue-700 border-blue-200 hover:bg-blue-50 transition-all';
+                } else if (type === 'quarterly') {
+                    b.className = active
+                        ? 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-black bg-emerald-700 text-white border-emerald-700 shadow-sm transition-all'
+                        : 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50 transition-all';
+                } else {
+                    b.className = active
+                        ? 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-black bg-rose-600 text-white border-rose-600 shadow-sm transition-all'
+                        : 'edit-brush-btn px-2.5 py-1 rounded-lg border text-[11px] font-extrabold bg-white text-rose-600 border-rose-200 hover:bg-rose-50 transition-all';
+                }
+            });
+        }
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            renderScheduleBoard();
+            if (isEditMode) {
+                showToast('편집 모드가 켜졌습니다. 도구를 선택해 칸을 클릭하세요.');
+            } else {
+                showToast('편집이 완료되어 읽기 전용으로 잠겼습니다.');
+            }
+        }
+
+        function setEditBrush(brush) {
+            if (!['solid', 'monthly', 'quarterly', 'erase'].includes(brush)) return;
+            editBrush = brush;
+            syncEditModeUI();
+        }
+
+        function getMarkLabel(val) {
+            if (val === 'solid') return '주간·정기점검';
+            if (val === 'monthly') return '월간점검';
+            if (val === 'quarterly') return '분기점검';
+            return '일정 없음';
+        }
+
+        function handleCellClick(ruleId, day) {
+            const rules = partRulesMap[activePartId] || [];
+            const rule = rules.find(r => r.id === ruleId);
+            if (!rule) return;
+
+            const holidayMap = getHolidaysForYear(selectedYear);
+            const autoMarks = computeAutoMarksForRule(rule, selectedYear, selectedMonth, holidayMap);
+            const autoVal = autoMarks[day] || '';
+            const oKey = getOverrideKey(activePartId, selectedYear, selectedMonth, ruleId, day);
+            const curVal = Object.prototype.hasOwnProperty.call(overridesMap, oKey)
+                ? (overridesMap[oKey] === 'off' ? '' : overridesMap[oKey])
+                : autoVal;
+
+            // 읽기 전용(기본 잠금) 상태에서는 절대 수정하지 않고 상세 안내만 표시
+            if (!isEditMode) {
+                const wdIdx = new Date(selectedYear, selectedMonth - 1, day).getDay();
+                const iso = `${selectedYear}-${pad2(selectedMonth)}-${pad2(day)}`;
+                const holName = holidayMap[iso] ? ` [${holidayMap[iso]}]` : '';
+                const statusTxt = curVal ? `${getMarkLabel(curVal)} 예정` : '일정 없음';
+                showToast(`${selectedMonth}/${day}(${WEEKDAYS_KO[wdIdx]})${holName} · ${rule.name} : ${statusTxt} (수정하려면 [편집 모드])`);
+                return;
+            }
+
+            // 편집 모드: 선택한 브러시로 1클릭 적용 (같은 브러시 칸을 다시 누르면 해제)
+            let nextVal = '';
+            if (editBrush === 'erase') {
+                nextVal = '';
+            } else {
+                nextVal = (curVal === editBrush) ? '' : editBrush;
+            }
+
+            if (nextVal === autoVal) {
+                delete overridesMap[oKey];
+            } else {
+                overridesMap[oKey] = nextVal || 'off';
+            }
+            saveOverridesState();
+            renderScheduleBoard();
+        }
+
+        function resetCurrentMonthOverrides() {
+            const prefix = `${activePartId}::${selectedYear}-${pad2(selectedMonth)}::`;
+            let removed = 0;
+            Object.keys(overridesMap).forEach(k => {
+                if (k.startsWith(prefix)) {
+                    delete overridesMap[k];
+                    removed++;
+                }
+            });
+            if (removed > 0) {
+                saveOverridesState();
+                renderScheduleBoard();
+                showToast(`${selectedYear}년 ${selectedMonth}월 수동 수정 ${removed}건을 자동 계산값으로 복원했습니다.`);
+            }
+        }
+
+        function selectPart(partId) {
+            activePartId = partId;
+            isEditMode = false;
+            renderAll();
+        }
+
+        function selectYear(year) {
+            selectedYear = Math.max(2025, Math.min(2032, Number(year) || 2026));
+            renderAll();
+        }
+
+        function changeYear(delta) {
+            selectYear(selectedYear + delta);
+        }
+
+        function selectMonth(month) {
+            selectedMonth = Math.max(1, Math.min(12, Number(month) || 1));
+            renderAll();
+        }
+
+        function changeMonth(delta) {
+            let m = selectedMonth + delta;
+            let y = selectedYear;
+            if (m < 1) { m = 12; y = Math.max(2025, y - 1); }
+            if (m > 12) { m = 1; y = Math.min(2032, y + 1); }
+            selectedYear = y;
+            selectedMonth = m;
+            renderAll();
+        }
+
+        function jumpToCurrentMonth() {
+            const now = new Date();
+            selectedYear = Math.max(2025, Math.min(2032, now.getFullYear()));
+            selectedMonth = now.getMonth() + 1;
+            renderAll();
+        }
+
+        function renderControls() {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const headerBadge = document.getElementById('header-part-badge');
+            if (headerBadge) headerBadge.textContent = activePart.label;
+
+            const backLink = document.getElementById('back-to-input-link');
+            if (backLink) backLink.href = `./index.html?part=${encodeURIComponent(activePart.id)}`;
+
+            const rules = partRulesMap[activePart.id] || [];
+            const statusCap = document.getElementById('part-status-caption');
+            if (statusCap) {
+                statusCap.textContent = rules.length > 0
+                    ? `${activePart.label} · ${rules.length}개 설비 주기 규칙 활성`
+                    : `${activePart.label} · 주기표 등록 대기 중`;
+            }
+
+            const partBar = document.getElementById('part-buttons-bar');
+            if (partBar) {
+                partBar.innerHTML = PARTS.map(p => {
+                    const isSelected = p.id === activePartId;
+                    const cnt = (partRulesMap[p.id] || []).length;
+                    const pillHtml = cnt > 0
+                        ? `<span class="text-[9.5px] font-black px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-sky-50 text-sky-700'}">${cnt}</span>`
+                        : `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-400'}">대기</span>`;
+                    return `
+                        <button type="button" onclick="selectPart('${p.id}')"
+                            class="flex items-center justify-between gap-1 px-2.5 py-2 rounded-xl border text-xs md:text-sm font-extrabold transition-all active:scale-95 ${isSelected
+                                ? p.activeCls
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'}">
+                            <span class="flex items-center gap-1.5 min-w-0">
+                                <i data-lucide="${p.icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span class="truncate">${escapeHtml(p.label)}</span>
+                            </span>
+                            ${pillHtml}
+                        </button>`;
+                }).join('');
+            }
+
+            const yearSel = document.getElementById('year-select');
+            if (yearSel) {
+                let opts = '';
+                for (let y = 2025; y <= 2032; y++) {
+                    opts += `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}년</option>`;
+                }
+                yearSel.innerHTML = opts;
+            }
+
+            const monthGrid = document.getElementById('month-grid');
+            if (monthGrid) {
+                const nowY = todayObj.getFullYear();
+                const nowM = todayObj.getMonth() + 1;
+                let mHtml = '';
+                for (let m = 1; m <= 12; m++) {
+                    const isSel = m === selectedMonth;
+                    const isTodayM = selectedYear === nowY && m === nowM;
+                    const cls = isSel
+                        ? 'bg-sky-700 text-white border-sky-700 shadow-sm font-black'
+                        : (isTodayM
+                            ? 'bg-sky-50 text-sky-800 border-sky-300 font-extrabold hover:bg-sky-100'
+                            : 'bg-white text-slate-600 border-slate-200 font-bold hover:bg-slate-100');
+                    mHtml += `<button type="button" onclick="selectMonth(${m})"
+                        class="py-1.5 rounded-lg border text-xs transition-all active:scale-95 ${cls}">${m}월</button>`;
+                }
+                monthGrid.innerHTML = mHtml;
+            }
+        }
+
+        function formatPeriodLine(year, month, maxDay, monthHolidays, quarterlyNames) {
+            let line = `기 간 : ${year}. ${pad2(month)}. 01 ~ ${year}. ${pad2(month)}. ${pad2(maxDay)}`;
+            if (monthHolidays.length > 0) {
+                const holStr = monthHolidays.map(h => `${pad2(month)}.${pad2(h.day)} ${h.name}`).join(', ');
+                line += ` (${holStr})`;
+            }
+            if (quarterlyNames.length > 0) {
+                line += `  |  분기 : ${quarterlyNames.join(', ')}`;
+            }
+            return line;
+        }
+
+        function renderScheduleBoard() {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const rules = partRulesMap[activePart.id] || [];
+            const emptyCard = document.getElementById('empty-part-card');
+            const boardCard = document.getElementById('schedule-board-card');
+
+            if (rules.length === 0) {
+                if (emptyCard) {
+                    emptyCard.classList.remove('hidden');
+                    const t = document.getElementById('empty-part-title');
+                    if (t) t.textContent = `${activePart.label} 예방점검 주기표 등록 대기 중`;
+                }
+                if (boardCard) boardCard.classList.add('hidden');
+                lucide.createIcons();
+                return;
+            }
+
+            if (emptyCard) emptyCard.classList.add('hidden');
+            if (boardCard) boardCard.classList.remove('hidden');
+
+            const mat = getEffectiveMonthMatrix(activePart.id, selectedYear, selectedMonth);
+            const { rows, maxDay, holidayMap, monthHolidays, totalMarks, manualCount, dailyCounts, quarterlyNames } = mat;
+
+            const titleEl = document.getElementById('board-title');
+            if (titleEl) titleEl.textContent = `(${pad2(selectedMonth)})월 ${activePart.shortCode} 예방점검 계획표`;
+
+            const cntBadge = document.getElementById('board-count-badge');
+            if (cntBadge) {
+                cntBadge.textContent = manualCount > 0
+                    ? `총 ${totalMarks}건 예정 · 수동 ${manualCount}건`
+                    : `총 ${totalMarks}건 예정`;
+            }
+
+            const metaEl = document.getElementById('board-period-meta');
+            if (metaEl) metaEl.textContent = formatPeriodLine(selectedYear, selectedMonth, maxDay, monthHolidays, quarterlyNames);
+
+            const resetBtn = document.getElementById('reset-month-overrides-btn');
+            if (resetBtn) resetBtn.classList.toggle('hidden', manualCount === 0);
+
+            const isTodayMonth = selectedYear === todayObj.getFullYear() && selectedMonth === (todayObj.getMonth() + 1);
+            const todayDay = todayObj.getDate();
+
+            // THEAD (2줄: 일자 + 요일)
+            let thDays = '';
+            let thWds = '';
+            for (let d = 1; d <= maxDay; d++) {
+                const wdIdx = new Date(selectedYear, selectedMonth - 1, d).getDay();
+                const iso = `${selectedYear}-${pad2(selectedMonth)}-${pad2(d)}`;
+                const holName = holidayMap[iso] || '';
+                const isSunOrHol = wdIdx === 0 || Boolean(holName);
+                const isSat = wdIdx === 6 && !holName;
+                const isToday = isTodayMonth && d === todayDay;
+
+                const dayBg = isToday
+                    ? 'bg-sky-200 text-sky-950'
+                    : (isSunOrHol ? 'bg-rose-100/90 text-rose-700' : (isSat ? 'bg-blue-100/80 text-blue-700' : 'bg-amber-200/85 text-slate-900'));
+                const titleAttr = holName ? ` title="${escapeHtml(holName)}"` : '';
+
+                thDays += `<th class="border-b border-r border-slate-300 py-1.5 text-[11px] font-black text-center ${dayBg}"${titleAttr}>${d}</th>`;
+                thWds += `<th class="border-b-2 border-r border-slate-300 py-1 text-[10px] font-extrabold text-center ${dayBg}"${titleAttr}>${WEEKDAYS_KO[wdIdx]}</th>`;
+            }
+
+            const thead = document.getElementById('schedule-thead');
+            if (thead) {
+                thead.innerHTML = `
+                    <tr>
+                        <th rowspan="2" class="sched-sticky-col bg-amber-200/95 border-b-2 border-r-2 border-slate-400 px-3 py-2 text-left text-xs font-black text-slate-900 min-w-[215px] max-w-[260px]">
+                            분 류 (${rules.length}항목)
+                        </th>
+                        ${thDays}
+                    </tr>
+                    <tr>${thWds}</tr>`;
+            }
+
+            // TBODY
+            const tbody = document.getElementById('schedule-tbody');
+            if (tbody) {
+                const bodyHtml = rows.map((row, rIdx) => {
+                    const rowBg = rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70';
+                    const stickyBg = rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                    let tds = '';
+                    for (let d = 1; d <= maxDay; d++) {
+                        const cell = row.cells[d];
+                        const wdIdx = new Date(selectedYear, selectedMonth - 1, d).getDay();
+                        const iso = `${selectedYear}-${pad2(selectedMonth)}-${pad2(d)}`;
+                        const holName = holidayMap[iso] || '';
+                        const isNonWork = wdIdx === 0 || wdIdx === 6 || Boolean(holName);
+                        const isToday = isTodayMonth && d === todayDay;
+
+                        let cellBg = isToday
+                            ? 'bg-sky-50/80'
+                            : (isNonWork ? (wdIdx === 6 && !holName ? 'bg-blue-50/40' : 'bg-rose-50/45') : rowBg);
+
+                        let markCls = '';
+                        let inner = '';
+                        if (cell.val === 'solid') {
+                            markCls = 'sched-mark-solid';
+                            inner = `<span class="text-[10px] font-black leading-none">●</span>`;
+                        } else if (cell.val === 'monthly') {
+                            markCls = 'sched-mark-monthly';
+                            inner = `<span class="text-[9.5px] font-black leading-none tracking-tighter">월간</span>`;
+                        } else if (cell.val === 'quarterly') {
+                            markCls = 'sched-mark-quarterly';
+                            inner = `<span class="text-[9.5px] font-black leading-none tracking-tighter">분기</span>`;
+                        } else if (cell.removedAuto) {
+                            markCls = 'sched-removed-hint';
+                        }
+
+                        const manualDot = cell.isManual ? `<span class="sched-manual-dot" title="수동 수정됨"></span>` : '';
+                        const statusTxt = cell.val ? ` · ${getMarkLabel(cell.val)}` : '';
+                        const tip = `${row.rule.name} · ${selectedMonth}/${d}(${WEEKDAYS_KO[wdIdx]})${holName ? ' [' + holName + ']' : ''}${statusTxt}${isEditMode ? ' · 클릭하여 편집' : ''}`;
+
+                        tds += `<td onclick="handleCellClick('${escapeHtml(row.rule.id)}', ${d})"
+                            title="${escapeHtml(tip)}"
+                            class="sched-cell border-b border-r border-slate-200 ${cellBg} ${markCls}">${inner}${manualDot}</td>`;
+                    }
+
+                    return `
+                        <tr>
+                            <td class="sched-sticky-col ${stickyBg} border-b border-r-2 border-slate-300 px-2.5 py-1.5 text-left min-w-[215px] max-w-[260px]"
+                                title="${escapeHtml(row.rule.desc || '')}">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="text-[10px] font-extrabold text-slate-400 w-4 shrink-0 text-right">${rIdx + 1}</span>
+                                    <span class="text-[11.5px] font-extrabold text-slate-800 truncate">${escapeHtml(row.rule.name)}</span>
+                                </div>
+                            </td>
+                            ${tds}
+                        </tr>`;
+                }).join('');
+
+                // 일별 합계 행
+                let sumTds = '';
+                for (let d = 1; d <= maxDay; d++) {
+                    const cnt = dailyCounts[d];
+                    sumTds += `<td class="border-t-2 border-r border-slate-300 py-1.5 text-center text-[10.5px] font-black ${cnt > 0 ? 'bg-sky-50 text-sky-900' : 'bg-slate-100 text-slate-300'}">${cnt > 0 ? cnt : '-'}</td>`;
+                }
+
+                tbody.innerHTML = bodyHtml + `
+                    <tr>
+                        <td class="sched-sticky-col bg-slate-100 border-t-2 border-r-2 border-slate-300 px-3 py-1.5 text-[11px] font-black text-slate-700">
+                            일별 점검 건수 합계
+                        </td>
+                        ${sumTds}
+                    </tr>`;
+            }
+
+            const holStrip = document.getElementById('board-holiday-strip');
+            if (holStrip) {
+                const holBadges = monthHolidays.length > 0
+                    ? monthHolidays.map(h => `<span class="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10.5px] font-bold">${selectedMonth}/${h.day} ${escapeHtml(h.name)}</span>`).join('')
+                    : `<span class="text-slate-400">이번 달 법정 공휴일 없음</span>`;
+                holStrip.innerHTML = `
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-slate-500 font-extrabold">공휴일:</span>
+                        ${holBadges}
+                    </div>
+                    <span class="text-[10.5px] text-slate-400">공휴일·주말에 걸린 일정은 평일로 자동 순연됩니다.</span>`;
+            }
+
+            syncEditModeUI();
+            lucide.createIcons();
+        }
+
+        function renderAll() {
+            renderControls();
+            renderScheduleBoard();
+        }
+
+        // ================= 모달 1: 설비 항목 · 규칙 편집 =================
+        function syncNewRuleInputs() {
+            const type = document.getElementById('new-rule-type').value;
+            const weekSel = document.getElementById('new-rule-week');
+            const needWeek = ['monthly_nth', 'quarterly_25811', 'quarterly_36912'].includes(type);
+            if (weekSel) weekSel.classList.toggle('hidden', !needWeek);
+        }
+
+        function openRulesModal(focusInput) {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const titleEl = document.getElementById('rules-modal-title');
+            if (titleEl) titleEl.textContent = `${activePart.label} · 설비 항목 및 주기 규칙 편집`;
+            syncNewRuleInputs();
+            renderRulesList();
+            document.getElementById('rules-modal').classList.remove('hidden');
+            if (focusInput) {
+                setTimeout(() => {
+                    const inp = document.getElementById('new-rule-name');
+                    if (inp) inp.focus();
+                }, 60);
+            }
+        }
+
+        function closeRulesModal() {
+            document.getElementById('rules-modal').classList.add('hidden');
+        }
+
+        function describeRuleBrief(r) {
+            if (r.desc) return r.desc;
+            const wd = WEEKDAYS_KO[r.weekday || 1];
+            if (r.type === 'weekly') return `매주 ${wd}요일`;
+            if (r.type === 'monthly_nth') return `매월 ${r.week || 1}주차 ${wd}요일`;
+            if (r.type === 'monthly_last') return `매월 마지막주 ${wd}요일`;
+            if (r.type === 'quarterly_25811') return `2·5·8·11월 ${r.week || 1}주차 ${wd}요일`;
+            if (r.type === 'quarterly_36912') return `3·6·9·12월 ${r.week || 1}주차 ${wd}요일`;
+            if (r.type === 'biweekly') return `격주(14일) ${wd}요일`;
+            if (r.type === 'winter_weekly') return `동절기(11~2월) 매주 ${wd}요일`;
+            return r.type;
+        }
+
+        function renderRulesList() {
+            const wrap = document.getElementById('rules-list-wrap');
+            if (!wrap) return;
+            const rules = partRulesMap[activePartId] || [];
+            if (rules.length === 0) {
+                wrap.innerHTML = `<div class="py-10 text-center text-xs font-bold text-slate-400">등록된 항목이 없습니다. 위 입력창에서 항목을 추가해 주세요.</div>`;
+                return;
+            }
+            wrap.innerHTML = rules.map((r, idx) => `
+                <div class="flex items-center justify-between gap-2 px-2.5 py-2 hover:bg-slate-50 rounded-lg">
+                    <div class="flex items-center gap-2 min-w-0 flex-1">
+                        <span class="text-[11px] font-black text-slate-400 w-5 text-right shrink-0">${idx + 1}</span>
+                        <div class="min-w-0 flex-1">
+                            <div class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(r.name)}</div>
+                            <div class="text-[10.5px] font-semibold text-sky-700">${escapeHtml(describeRuleBrief(r))}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" onclick="moveRuleItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''}
+                            class="w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-[10px] font-black text-slate-600">▲</button>
+                        <button type="button" onclick="moveRuleItem(${idx}, 1)" ${idx === rules.length - 1 ? 'disabled' : ''}
+                            class="w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-[10px] font-black text-slate-600">▼</button>
+                        <button type="button" onclick="deleteRuleItem(${idx})"
+                            class="px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10.5px] font-extrabold">삭제</button>
+                    </div>
+                </div>`).join('');
+        }
+
+        function addNewRuleItem() {
+            const nameEl = document.getElementById('new-rule-name');
+            const name = (nameEl && nameEl.value || '').trim();
+            if (!name) {
+                showToast('설비 분류명을 입력해 주세요.');
+                if (nameEl) nameEl.focus();
+                return;
+            }
+            const type = document.getElementById('new-rule-type').value;
+            const weekday = Number(document.getElementById('new-rule-weekday').value || 1);
+            const week = Number(document.getElementById('new-rule-week').value || 1);
+
+            const rule = {
+                id: `${activePartId}_${Date.now()}`,
+                name,
+                type,
+                weekday,
+                week,
+                shiftDir: weekday >= 4 ? 'prev' : 'next'
+            };
+            if (type === 'quarterly_25811') { rule.type = 'quarterly'; rule.months = [2, 5, 8, 11]; }
+            if (type === 'quarterly_36912') { rule.type = 'quarterly'; rule.months = [3, 6, 9, 12]; }
+            if (type === 'biweekly') {
+                // 선택 연도 1월 첫 해당 요일을 기준일로 자동 설정
+                const firstDates = getMonthWeekdayDates(selectedYear, 1, weekday);
+                const d1 = firstDates[0] || 1;
+                rule.anchorDate = `${selectedYear}-01-${pad2(d1)}`;
+            }
+            if (type === 'winter_weekly') {
+                rule.winterMonths = [11, 12, 1, 2];
+            }
+            rule.desc = describeRuleBrief(rule);
+
+            if (!Array.isArray(partRulesMap[activePartId])) partRulesMap[activePartId] = [];
+            partRulesMap[activePartId].push(rule);
+            saveRulesState();
+            nameEl.value = '';
+            renderRulesList();
+            renderAll();
+            showToast(`[${name}] 항목을 추가했습니다.`);
+        }
+
+        function moveRuleItem(idx, dir) {
+            const list = partRulesMap[activePartId] || [];
+            const target = idx + dir;
+            if (target < 0 || target >= list.length) return;
+            const tmp = list[idx];
+            list[idx] = list[target];
+            list[target] = tmp;
+            saveRulesState();
+            renderRulesList();
+            renderAll();
+        }
+
+        function deleteRuleItem(idx) {
+            const list = partRulesMap[activePartId] || [];
+            if (!list[idx]) return;
+            if (!confirm(`[${list[idx].name}] 항목을 삭제할까요?`)) return;
+            list.splice(idx, 1);
+            saveRulesState();
+            renderRulesList();
+            renderAll();
+        }
+
+        function resetPartRulesToDefault() {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            if (!confirm(`[${activePart.label}] 설비 항목과 주기 규칙을 기본값으로 초기화할까요?`)) return;
+            partRulesMap[activePartId] = JSON.parse(JSON.stringify(DEFAULT_PART_RULES[activePartId] || []));
+            saveRulesState();
+            renderRulesList();
+            renderAll();
+            showToast('기본 규칙으로 초기화했습니다.');
+        }
+
+        // ================= 모달 2: 공휴일 관리 =================
+        function openHolidayModal() {
+            const t = document.getElementById('holiday-modal-title');
+            if (t) t.textContent = `${selectedYear}년 공휴일 · 임시공휴일 관리`;
+            const dateInp = document.getElementById('custom-holiday-date');
+            if (dateInp && !dateInp.value) {
+                dateInp.value = `${selectedYear}-${pad2(selectedMonth)}-01`;
+            }
+            renderHolidayList();
+            document.getElementById('holiday-modal').classList.remove('hidden');
+        }
+
+        function closeHolidayModal() {
+            document.getElementById('holiday-modal').classList.add('hidden');
+        }
+
+        function renderHolidayList() {
+            const wrap = document.getElementById('holiday-list-wrap');
+            if (!wrap) return;
+            const map = getHolidaysForYear(selectedYear);
+            const entries = Object.keys(map).sort().map(iso => ({
+                iso,
+                name: map[iso],
+                isCustom: Boolean(customHolidaysMap[iso])
+            }));
+
+            wrap.innerHTML = entries.map(e => {
+                const parts = e.iso.split('-').map(Number);
+                const wd = WEEKDAYS_KO[new Date(parts[0], parts[1] - 1, parts[2]).getDay()];
+                return `
+                    <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="font-mono font-extrabold text-rose-700">${e.iso} (${wd})</span>
+                            <span class="font-bold text-slate-800 truncate">${escapeHtml(e.name)}</span>
+                            ${e.isCustom ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black">직접추가</span>' : ''}
+                        </div>
+                        ${e.isCustom
+                            ? `<button type="button" onclick="deleteCustomHoliday('${e.iso}')" class="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[10.5px] font-bold">삭제</button>`
+                            : `<span class="text-[10px] text-slate-400 font-semibold">법정</span>`}
+                    </div>`;
+            }).join('');
+        }
+
+        function addCustomHoliday() {
+            const dateEl = document.getElementById('custom-holiday-date');
+            const nameEl = document.getElementById('custom-holiday-name');
+            const iso = (dateEl && dateEl.value || '').trim();
+            const name = (nameEl && nameEl.value || '').trim() || '임시공휴일';
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+                showToast('날짜를 선택해 주세요.');
+                return;
+            }
+            customHolidaysMap[iso] = name;
+            saveCustomHolidaysState();
+            if (nameEl) nameEl.value = '';
+            renderHolidayList();
+            renderScheduleBoard();
+            showToast(`${iso} (${name}) 공휴일을 반영했습니다.`);
+        }
+
+        function deleteCustomHoliday(iso) {
+            delete customHolidaysMap[iso];
+            saveCustomHolidaysState();
+            renderHolidayList();
+            renderScheduleBoard();
+            showToast(`${iso} 임시공휴일을 삭제했습니다.`);
+        }
+
+        // ================= 모달 3: A4 가로 인쇄 =================
+        function openPrintModal() {
+            const rules = partRulesMap[activePartId] || [];
+            if (rules.length === 0) {
+                showToast('인쇄할 주기표 항목이 없습니다.');
+                return;
+            }
+            const mLbl = document.getElementById('print-opt-month-label');
+            const yLbl = document.getElementById('print-opt-year-label');
+            if (mLbl) mLbl.textContent = `${selectedYear}년 ${selectedMonth}월 (1장)`;
+            if (yLbl) yLbl.textContent = `${selectedYear}년 전체 1~12월 (12장)`;
+            document.getElementById('print-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closePrintModal() {
+            document.getElementById('print-modal').classList.add('hidden');
+        }
+
+        function buildPrintableMonthSectionHtml(part, year, month, isExcelTheme, isSubsequent) {
+            const mat = getEffectiveMonthMatrix(part.id, year, month);
+            const { rows, maxDay, holidayMap, monthHolidays, quarterlyNames } = mat;
+            const periodLine = formatPeriodLine(year, month, maxDay, monthHolidays, quarterlyNames);
+
+            let thDays = '';
+            let thWds = '';
+            for (let d = 1; d <= maxDay; d++) {
+                const wdIdx = new Date(year, month - 1, d).getDay();
+                const iso = `${year}-${pad2(month)}-${pad2(d)}`;
+                const isRed = wdIdx === 0 || Boolean(holidayMap[iso]);
+                const isBlue = wdIdx === 6 && !holidayMap[iso];
+                const colorCls = isRed ? 'col-red' : (isBlue ? 'col-blue' : '');
+                thDays += `<th class="hd-day ${colorCls}">${d}</th>`;
+                thWds += `<th class="hd-wd ${colorCls}">${WEEKDAYS_KO[wdIdx]}</th>`;
+            }
+
+            const bodyRows = rows.map(row => {
+                let tds = '';
+                for (let d = 1; d <= maxDay; d++) {
+                    const v = row.cells[d].val;
+                    if (v === 'solid') {
+                        tds += `<td class="cell-fill"></td>`;
+                    } else if (v === 'monthly') {
+                        tds += `<td class="cell-fill-tag">월간</td>`;
+                    } else if (v === 'quarterly') {
+                        tds += `<td class="cell-fill-tag">분기</td>`;
+                    } else {
+                        tds += `<td class="cell-empty"></td>`;
+                    }
+                }
+                return `<tr><td class="col-name">${escapeHtml(row.rule.name)}</td>${tds}</tr>`;
+            }).join('');
+
+            return `
+                <section class="print-page ${isSubsequent ? 'page-break' : ''}">
+                    <div class="doc-title">(${pad2(month)})월 ${escapeHtml(part.shortCode)} 예방점검 계획표</div>
+                    <div class="doc-meta">${escapeHtml(periodLine)}</div>
+                    <table class="plan-table ${isExcelTheme ? 'theme-excel' : 'theme-mono'}">
+                        <thead>
+                            <tr>
+                                <th rowspan="2" class="hd-name">분&nbsp;&nbsp;&nbsp;&nbsp;류</th>
+                                ${thDays}
+                            </tr>
+                            <tr>${thWds}</tr>
+                        </thead>
+                        <tbody>${bodyRows}</tbody>
+                    </table>
+                </section>`;
+        }
+
+        function executeSchedulePrint() {
+            const part = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const scopeEl = document.querySelector('input[name="print-scope"]:checked');
+            const themeEl = document.querySelector('input[name="print-theme"]:checked');
+            const scope = scopeEl ? scopeEl.value : 'month';
+            const isExcelTheme = !themeEl || themeEl.value === 'excel';
+
+            const months = scope === 'year'
+                ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+                : [selectedMonth];
+
+            const pagesHtml = months.map((m, idx) =>
+                buildPrintableMonthSectionHtml(part, selectedYear, m, isExcelTheme, idx > 0)
+            ).join('');
+
+            const fullHtml = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>${selectedYear}년 ${escapeHtml(part.label)} 예방점검 계획표</title>
+<style>
+  @page { size: A4 landscape; margin: 8mm 8mm; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0;
+    font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    color: #111111; background: #ffffff;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .page-break { page-break-before: always; break-before: page; }
+  .doc-title {
+    font-size: 15pt; font-weight: 900; text-align: center;
+    margin-bottom: 4px; letter-spacing: 0.04em;
+  }
+  .doc-meta {
+    font-size: 8.5pt; font-weight: 700; color: #262626;
+    margin-bottom: 5px;
+  }
+  .plan-table {
+    width: 100%; border-collapse: collapse; table-layout: fixed;
+  }
+  .plan-table th, .plan-table td {
+    border: 1px solid #262626; padding: 0; text-align: center; vertical-align: middle;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .theme-excel th { background: #ffff00; }
+  .theme-mono th { background: #e5e7eb; }
+  .hd-name { width: 22%; font-size: 9pt; font-weight: 800; }
+  .hd-day { font-size: 8pt; font-weight: 800; height: 18px; }
+  .hd-wd { font-size: 7.5pt; font-weight: 700; height: 16px; }
+  .col-red { color: #dc2626; }
+  .col-blue { color: #2563eb; }
+  .col-name {
+    text-align: left !important; padding: 0 5px !important;
+    font-size: 8pt; font-weight: 700; height: 22px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cell-empty { background: #ffffff; height: 22px; }
+  .cell-fill { background: #111111 !important; height: 22px; }
+  .cell-fill-tag {
+    background: #111111 !important; color: #ffffff !important;
+    font-size: 6.5pt; font-weight: 800; height: 22px; letter-spacing: -0.04em;
+  }
+</style>
+</head>
+<body>${pagesHtml}</body>
+</html>`;
+
+            closePrintModal();
+
+            const oldFrame = document.getElementById('pi-schedule-print-iframe');
+            if (oldFrame && oldFrame.parentNode) oldFrame.remove();
+
+            const iframe = document.createElement('iframe');
+            iframe.id = 'pi-schedule-print-iframe';
+            iframe.style.position = 'fixed';
+            iframe.style.width = '0';
+            iframe.style.height = '0';
+            iframe.style.border = '0';
+            iframe.style.visibility = 'hidden';
+            document.body.appendChild(iframe);
+
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(fullHtml);
+            doc.close();
+
+            setTimeout(() => {
+                try {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                } catch (err) {
+                    console.error(err);
+                    showToast('인쇄 창을 열지 못했습니다.');
+                }
+            }, 180);
+        }
+
+        // ================= 1~12월 멀티시트 엑셀 다운로드 (Excel SpreadsheetML XML) =================
+        function xmlEsc(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&apos;');
+        }
+
+        function downloadAnnualExcelXml() {
+            const part = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const rules = partRulesMap[part.id] || [];
+            if (rules.length === 0) {
+                showToast('다운로드할 주기표 항목이 없습니다.');
+                return;
+            }
+
+            let worksheetsXml = '';
+            for (let m = 1; m <= 12; m++) {
+                const mat = getEffectiveMonthMatrix(part.id, selectedYear, m);
+                const { rows, maxDay, holidayMap, monthHolidays, quarterlyNames } = mat;
+                const sheetName = `${selectedYear}-${pad2(m)}`;
+                const periodLine = formatPeriodLine(selectedYear, m, maxDay, monthHolidays, quarterlyNames);
+
+                let colsXml = `<Column ss:Width="185"/>`;
+                for (let d = 1; d <= maxDay; d++) colsXml += `<Column ss:Width="24"/>`;
+
+                let row3Cells = `<Cell ss:MergeDown="1" ss:StyleID="sHdr"><Data ss:Type="String">분    류</Data></Cell>`;
+                let row4Cells = ``;
+                for (let d = 1; d <= maxDay; d++) {
+                    const wdIdx = new Date(selectedYear, m - 1, d).getDay();
+                    const iso = `${selectedYear}-${pad2(m)}-${pad2(d)}`;
+                    const isRed = wdIdx === 0 || Boolean(holidayMap[iso]);
+                    const isBlue = wdIdx === 6 && !holidayMap[iso];
+                    const st = isRed ? 'sHdrRed' : (isBlue ? 'sHdrBlue' : 'sHdr');
+                    row3Cells += `<Cell ss:StyleID="${st}"><Data ss:Type="Number">${d}</Data></Cell>`;
+                    row4Cells += `<Cell ss:Index="${d + 1}" ss:StyleID="${st}"><Data ss:Type="String">${WEEKDAYS_KO[wdIdx]}</Data></Cell>`;
+                }
+
+                let dataRowsXml = '';
+                rows.forEach(row => {
+                    let cellsXml = `<Cell ss:StyleID="sName"><Data ss:Type="String">${xmlEsc(row.rule.name)}</Data></Cell>`;
+                    for (let d = 1; d <= maxDay; d++) {
+                        const v = row.cells[d].val;
+                        if (v === 'solid') {
+                            cellsXml += `<Cell ss:StyleID="sMark"><Data ss:Type="String"></Data></Cell>`;
+                        } else if (v === 'monthly') {
+                            cellsXml += `<Cell ss:StyleID="sMarkTag"><Data ss:Type="String">월간</Data></Cell>`;
+                        } else if (v === 'quarterly') {
+                            cellsXml += `<Cell ss:StyleID="sMarkTag"><Data ss:Type="String">분기</Data></Cell>`;
+                        } else {
+                            cellsXml += `<Cell ss:StyleID="sCell"><Data ss:Type="String"></Data></Cell>`;
+                        }
+                    }
+                    dataRowsXml += `<Row ss:Height="20">${cellsXml}</Row>`;
+                });
+
+                worksheetsXml += `
+  <Worksheet ss:Name="${sheetName}">
+    <Table>
+      ${colsXml}
+      <Row ss:Height="26"><Cell ss:MergeAcross="${maxDay}" ss:StyleID="sTitle"><Data ss:Type="String">(${pad2(m)})월 ${xmlEsc(part.shortCode)} 예방점검 계획표</Data></Cell></Row>
+      <Row ss:Height="18"><Cell ss:MergeAcross="${maxDay}" ss:StyleID="sMeta"><Data ss:Type="String">${xmlEsc(periodLine)}</Data></Cell></Row>
+      <Row ss:Height="19">${row3Cells}</Row>
+      <Row ss:Height="18">${row4Cells}</Row>
+      ${dataRowsXml}
+    </Table>
+    <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+      <PageSetup>
+        <Layout x:Orientation="Landscape"/>
+      </PageSetup>
+    </WorksheetOptions>
+  </Worksheet>`;
+            }
+
+            const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal"><Font ss:FontName="맑은 고딕" ss:Size="9"/></Style>
+  <Style ss:ID="sTitle"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="맑은 고딕" ss:Size="14" ss:Bold="1"/></Style>
+  <Style ss:ID="sMeta"><Alignment ss:Horizontal="Left" ss:Vertical="Center"/><Font ss:FontName="맑은 고딕" ss:Size="9" ss:Bold="1"/></Style>
+  <Style ss:ID="sHdr"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders><Font ss:FontName="맑은 고딕" ss:Size="9" ss:Bold="1"/><Interior ss:Color="#FFFF00" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="sHdrRed"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders><Font ss:FontName="맑은 고딕" ss:Size="9" ss:Bold="1" ss:Color="#DC2626"/><Interior ss:Color="#FFFF00" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="sHdrBlue"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders><Font ss:FontName="맑은 고딕" ss:Size="9" ss:Bold="1" ss:Color="#2563EB"/><Interior ss:Color="#FFFF00" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="sName"><Alignment ss:Horizontal="Left" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders><Font ss:FontName="맑은 고딕" ss:Size="9" ss:Bold="1"/></Style>
+  <Style ss:ID="sCell"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>
+  <Style ss:ID="sMark"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders><Interior ss:Color="#111111" ss:Pattern="Solid"/></Style>
+  <Style ss:ID="sMarkTag"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders><Font ss:FontName="맑은 고딕" ss:Size="8" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#111111" ss:Pattern="Solid"/></Style>
+ </Styles>
+ ${worksheetsXml}
+</Workbook>`;
+
+            const blob = new Blob(['\uFEFF' + workbookXml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${selectedYear}년_${part.label}_예방점검_주기표.xls`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            showToast(`${selectedYear}년 1~12월 엑셀 파일을 다운로드했습니다.`);
+        }
+
+        // ================= 모달 4: 부서별 누락 자동 이메일 알림 =================
+        function updateEmailTriggerStatusBadge() {
+            const pill = document.getElementById('email-trigger-status-pill');
+            const mob = document.getElementById('email-trigger-status-mobile');
+            const text = alertTriggerActive ? '자동 트리거 활성' : '자동 트리거 대기';
+            if (pill) {
+                pill.textContent = text;
+                pill.className = alertTriggerActive
+                    ? 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-300/60 text-[10px] font-black text-emerald-100 shrink-0'
+                    : 'hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-extrabold text-amber-100 shrink-0';
+            }
+            if (mob) mob.textContent = alertTriggerActive ? '🟢 ' + text : '🟡 ' + text;
+        }
+
+        function renderEmailAlertModalBody() {
+            const cfg = SCHED_ENGINE.normalizeEmailConfig(emailConfig);
+            const autoEl = document.getElementById('email-auto-enabled');
+            const hourEl = document.getElementById('email-send-hour');
+            const modeEl = document.getElementById('email-check-mode');
+            if (autoEl) autoEl.checked = Boolean(cfg.autoEnabled);
+            if (hourEl) hourEl.value = String(cfg.sendHour);
+            if (modeEl) modeEl.value = cfg.checkMode;
+            updateEmailTriggerStatusBadge();
+
+            const listEl = document.getElementById('email-parts-list');
+            if (!listEl) return;
+            listEl.innerHTML = PARTS.map(p => {
+                const pc = (cfg.parts && cfg.parts[p.id]) || { enabled: false, emails: '' };
+                const ruleCnt = (partRulesMap[p.id] || []).length;
+                const badgeHtml = ruleCnt > 0
+                    ? `<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">${ruleCnt}규칙</span>`
+                    : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-400">미등록</span>`;
+                return `
+                    <div class="p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center gap-2 ${p.id === activePartId ? 'bg-sky-50/40' : ''}">
+                        <label class="flex items-center gap-2 sm:w-36 shrink-0 cursor-pointer select-none">
+                            <input type="checkbox" id="email-part-en-${p.id}" ${pc.enabled ? 'checked' : ''}
+                                class="w-4 h-4 rounded accent-sky-700">
+                            <span class="text-xs font-black text-slate-800">${escapeHtml(p.label)}</span>
+                            ${badgeHtml}
+                        </label>
+                        <div class="flex items-center gap-1.5 flex-1 min-w-0">
+                            <input type="text" id="email-part-addr-${p.id}" value="${escapeHtml(pc.emails)}"
+                                placeholder="${escapeHtml(p.label)} 수신 이메일 (쉼표 구분)"
+                                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-50 focus:bg-white border border-slate-200 focus:border-sky-500 text-xs font-semibold text-slate-800 focus:outline-none">
+                            <button type="button" id="email-test-btn-${p.id}" onclick="sendTestOverdueAlertEmail('${p.id}')"
+                                class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-extrabold shrink-0 transition-colors active:scale-95"
+                                title="입력된 주소로 현재 누락 현황 테스트 메일 발송">
+                                테스트
+                            </button>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        function readEmailAlertModalForm() {
+            const parts = {};
+            PARTS.forEach(p => {
+                const enEl = document.getElementById(`email-part-en-${p.id}`);
+                const addrEl = document.getElementById(`email-part-addr-${p.id}`);
+                parts[p.id] = {
+                    enabled: Boolean(enEl && enEl.checked),
+                    emails: String((addrEl && addrEl.value) || '').trim()
+                };
+            });
+            return SCHED_ENGINE.normalizeEmailConfig({
+                autoEnabled: Boolean(document.getElementById('email-auto-enabled') && document.getElementById('email-auto-enabled').checked),
+                sendHour: Number((document.getElementById('email-send-hour') && document.getElementById('email-send-hour').value) || 17),
+                checkMode: (document.getElementById('email-check-mode') && document.getElementById('email-check-mode').value) || 'week_cum',
+                parts
+            });
+        }
+
+        function openEmailAlertModal() {
+            renderEmailAlertModalBody();
+            document.getElementById('email-alert-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeEmailAlertModal() {
+            document.getElementById('email-alert-modal').classList.add('hidden');
+        }
+
+        async function saveEmailAlertConfig() {
+            const nextCfg = readEmailAlertModalForm();
+            const btn = document.getElementById('email-save-btn');
+            const hint = document.getElementById('email-modal-hint');
+            if (btn) btn.disabled = true;
+            if (hint) hint.textContent = '구글 시트 및 자동 발송 트리거에 저장하는 중…';
+
+            emailConfig = nextCfg;
+            SCHED_ENGINE.saveLocalState({ partRulesMap, overridesMap, customHolidaysMap, emailConfig });
+            updateEmailAlertHeaderIndicator();
+
+            const res = await SCHED_ENGINE.pushServerState(
+                { partRulesMap, overridesMap, customHolidaysMap, emailConfig },
+                { syncTrigger: true }
+            );
+
+            if (btn) btn.disabled = false;
+            if (res.synced) {
+                alertTriggerActive = Boolean(res.triggerActive);
+                if (res.emailConfig) emailConfig = res.emailConfig;
+                updateEmailTriggerStatusBadge();
+                updateEmailAlertHeaderIndicator();
+                setScheduleSyncBadge('saved');
+                if (res.triggerNotice) {
+                    if (hint) hint.textContent = res.triggerNotice;
+                    showToast('설정은 저장되었습니다. (Apps Script에서 setupPreventiveAlertTrigger 1회 실행 필요)');
+                } else {
+                    if (hint) hint.textContent = alertTriggerActive
+                        ? `저장 완료! 매일 ${String(emailConfig.sendHour).padStart(2, '0')}:00 자동 알림 트리거가 활성화되었습니다.`
+                        : '저장 완료! (전 기기에 동기화됨)';
+                    showToast('부서별 이메일 알림 설정을 저장했습니다.');
+                }
+            } else {
+                if (hint) hint.textContent = res.reason === 'not_deployed'
+                    ? 'Apps Script를 최신 버전으로 재배포한 뒤 다시 저장해 주세요.'
+                    : '서버 저장에 실패했습니다. (이 기기에는 임시 저장됨)';
+                showToast('서버 저장 실패 · Apps Script 재배포 여부를 확인해 주세요.');
+            }
+        }
+
+        async function runOverduePreview() {
+            const box = document.getElementById('overdue-preview-box');
+            const btn = document.getElementById('email-preview-btn');
+            const curCfg = readEmailAlertModalForm();
+            if (btn) btn.disabled = true;
+            if (box) box.innerHTML = `<div class="text-sky-700 font-bold">구글 시트 입력 현황과 주기표를 대조하는 중입니다…</div>`;
+
+            const res = await SCHED_ENGINE.previewOverdueAlerts({
+                partRulesMap,
+                overridesMap,
+                customHolidaysMap,
+                emailConfig: curCfg
+            });
+            if (btn) btn.disabled = false;
+
+            if (!res || !res.success) {
+                if (box) {
+                    box.innerHTML = `<div class="text-rose-600 font-bold">조회 실패: ${escapeHtml((res && res.error) || 'Apps Script 재배포가 필요합니다.')}</div>`;
+                }
+                return;
+            }
+
+            const results = res.results || [];
+            if (results.length === 0) {
+                if (box) box.innerHTML = `<div class="text-slate-500 font-bold">주기표가 등록된 부서가 없습니다.</div>`;
+                return;
+            }
+
+            if (box) {
+                box.innerHTML = results.map(r => {
+                    const items = r.overdueItems || [];
+                    if (items.length === 0) {
+                        return `
+                            <div class="py-2 first:pt-0 last:pb-0 border-b last:border-b-0 border-slate-200/80 flex items-center justify-between gap-2">
+                                <span class="font-black text-slate-800">${escapeHtml(r.partLabel)}</span>
+                                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                                    누락 없음 (예정 ${r.scheduledCount}건 중 완료 ${r.completedCount}건)
+                                </span>
+                            </div>`;
+                    }
+                    const rowsHtml = items.map(it => {
+                        const blks = (it.incompleteBlocks || []).map(b =>
+                            `${escapeHtml(b.title)} (${b.filled}/${b.total})`
+                        ).join(', ');
+                        return `
+                            <div class="text-[11px] text-slate-700 flex flex-wrap items-center gap-1.5 pl-2 border-l-2 border-rose-400">
+                                <span class="font-mono font-black text-rose-700">${escapeHtml(it.dateShort)}</span>
+                                <span class="px-1.5 py-0.2 rounded bg-slate-200 text-slate-800 font-black text-[10px]">${escapeHtml(it.cycleLabel)}</span>
+                                <span class="font-extrabold text-slate-900">${escapeHtml(it.ruleName)}</span>
+                                <span class="text-rose-700 font-bold">→ ${blks}</span>
+                            </div>`;
+                    }).join('');
+                    return `
+                        <div class="py-2 first:pt-0 last:pb-0 border-b last:border-b-0 border-slate-200/80 space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-black text-slate-900">${escapeHtml(r.partLabel)}</span>
+                                <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-black">미완료 ${items.length}건</span>
+                            </div>
+                            <div class="space-y-1">${rowsHtml}</div>
+                        </div>`;
+                }).join('');
+            }
+        }
+
+        async function sendTestOverdueAlertEmail(partId) {
+            const curCfg = readEmailAlertModalForm();
+            const part = PARTS.find(p => p.id === partId) || PARTS[0];
+            const emails = (curCfg.parts[partId] && curCfg.parts[partId].emails) || '';
+            if (!emails || emails.indexOf('@') === -1) {
+                showToast(`${part.label} 수신 이메일 주소를 먼저 입력해 주세요.`);
+                const inp = document.getElementById(`email-part-addr-${partId}`);
+                if (inp) inp.focus();
+                return;
+            }
+            const btn = document.getElementById(`email-test-btn-${partId}`);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = '발송중…';
+            }
+            const res = await SCHED_ENGINE.sendTestOverdueEmail({
+                partId,
+                emails,
+                partRulesMap,
+                overridesMap,
+                customHolidaysMap,
+                emailConfig: curCfg
+            });
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '테스트';
+            }
+            if (res && res.success) {
+                showToast(res.message || `${part.label} 테스트 메일을 발송했습니다.`);
+            } else {
+                showToast(`발송 실패: ${(res && res.error) || 'Apps Script 재배포/메일 권한을 확인해 주세요.'}`);
+            }
+        }
+
+        function initFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            const p = params.get('part');
+            if (p && PARTS.some(x => x.id === p)) activePartId = p;
+            const y = Number(params.get('year'));
+            if (y >= 2025 && y <= 2032) selectedYear = y;
+            const m = Number(params.get('month'));
+            if (m >= 1 && m <= 12) selectedMonth = m;
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadPersistedState();
+            initFromUrl();
+            renderAll();
+            syncScheduleFromServer(false);
+        });
+    </script>
+    <script src="../shared/pwa-init.js" data-root="../" data-active="preventive"></script>
+</body>
+
+</html>

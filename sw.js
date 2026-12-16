@@ -5,7 +5,7 @@
  * - 외부 정적 CDN(폰트/아이콘/Tailwind)은 Cache-First로 재방문 시 즉시 로딩
  */
 
-const CACHE_NAME = 'oneplant-shell-v107';
+const CACHE_NAME = 'oneplant-shell-v125';
 const CDN_CACHE_NAME = 'oneplant-cdn-v2';
 const NETWORK_TIMEOUT_MS = 2000;
 
@@ -27,6 +27,8 @@ const APP_SHELL_URLS = [
   './preventive-inspection/index.html',
   './preventive-inspection/review.html',
   './preventive-inspection/trend.html',
+  './preventive-inspection/schedule.html',
+  './preventive-inspection/schedule-engine.js',
   './preventive-inspection/manual.html',
   './preventive-inspection/photo-ocr.js',
   './brush-status/inspector.html',
@@ -86,7 +88,8 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('script.googleusercontent.com') ||
     url.hostname.includes('docs.google.com') ||
-    url.hostname.includes('komipo.co.kr')
+    url.hostname.includes('komipo.co.kr') ||
+    url.hostname.includes('open-meteo.com')
   ) {
     return;
   }

@@ -14,6 +14,8 @@
 const WEBAPP_SPREADSHEET_ID = '1fmNem3oXLQFqg22ZJ9an55x5gSudjWz5jONRl1f_2b8';
 const OCR_QUEUE_SHEET_NAME = 'OCR_대기열';
 const REVIEW_LOG_SHEET_NAME = '검토확인_이력';
+const SCHEDULE_DB_SHEET_NAME = '주기표_설정_DB';
+const SCHEDULE_CACHE_KEY = 'PREV_INSP_SCHEDULE_STATE_V1';
 const OCR_CHUNK_SIZE = 45000;
 
 function doGet(e) {
@@ -25,11 +27,14 @@ function doGet(e) {
     if (action === 'getReviewLogs') {
       return handleGetReviewLogs(e && e.parameter ? e.parameter.sheet : '');
     }
+    if (action === 'getScheduleState') {
+      return handleGetScheduleState();
+    }
 
     const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const sheets = ss.getSheets().filter(function (s) {
       const name = s.getName();
-      return !s.isSheetHidden() && name !== '점검이력_DB' && name !== OCR_QUEUE_SHEET_NAME && name !== REVIEW_LOG_SHEET_NAME;
+      return !s.isSheetHidden() && name !== '점검이력_DB' && name !== OCR_QUEUE_SHEET_NAME && name !== REVIEW_LOG_SHEET_NAME && name !== SCHEDULE_DB_SHEET_NAME;
     });
 
     if (sheets.length === 0) {
@@ -116,6 +121,21 @@ function doPost(e) {
     // [신규] 시트별 체크 해제(숨김) 블록 설정 서버 동기화 (모든 기기 공통 유지)
     if (payload && payload.action === 'saveHiddenSections') {
       return handleSaveHiddenSections(payload);
+    }
+
+    // [신규] 연간 예방점검 주기표(규칙 · 수동 수정 · 임시공휴일 · 알림 메일) 전 기기 서버 동기화
+    if (payload && payload.action === 'saveScheduleState') {
+      return handleSaveScheduleState(payload);
+    }
+
+    // [신규] 예방점검 누락 현황 실시간 미리보기 (발송 없이 점검 결과만 확인)
+    if (payload && payload.action === 'previewOverdueAlerts') {
+      return handlePreviewOverdueAlerts(payload);
+    }
+
+    // [신규] 예방점검 누락 알림 메일 테스트 즉시 발송
+    if (payload && payload.action === 'sendTestOverdueEmail') {
+      return handleSendTestOverdueEmail(payload);
     }
 
     const lock = LockService.getScriptLock();
@@ -2212,6 +2232,914 @@ function handleSaveHiddenSections(payload) {
     return jsonResponse({ success: false, error: err.toString() });
   } finally {
     lock.releaseLock();
+  }
+}
+
+/**
+ * =========================================================================
+ * [신규] 연간 예방점검 주기표 설정 전 기기 동기화 (숨김 시트 '주기표_설정_DB' + CacheService)
+ * - 규칙(partRulesMap), 날짜별 수동수정(overridesMap), 임시공휴일(customHolidaysMap) 저장
+ * - 일반 점검 시트 목록에서는 숨김 처리되어 시트 사용에 전혀 방해되지 않음
+ * =========================================================================
+ */
+function getOrCreateScheduleDbSheet_(ss) {
+  let sheet = ss.getSheetByName(SCHEDULE_DB_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SCHEDULE_DB_SHEET_NAME);
+    sheet.getRange(1, 1, 1, 3).setValues([['구분', 'JSON데이터', '수정시각']]);
+    sheet.getRange(1, 1, 1, 3).setFontWeight('bold');
+    try { sheet.hideSheet(); } catch (e) {}
+  }
+  return sheet;
+}
+
+function readScheduleStateFromSheet_() {
+  const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+  const sheet = ss.getSheetByName(SCHEDULE_DB_SHEET_NAME);
+  if (!sheet) {
+    return {
+      success: true,
+      isScheduleState: true,
+      hasServerData: false,
+      partRulesMap: null,
+      overridesMap: {},
+      customHolidaysMap: {},
+      emailConfig: normalizeEmailAlertConfig_(null),
+      triggerActive: hasPreventiveAlertTrigger_(),
+      rulesVersion: 0,
+      updatedAt: ''
+    };
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return {
+      success: true,
+      isScheduleState: true,
+      hasServerData: false,
+      partRulesMap: null,
+      overridesMap: {},
+      customHolidaysMap: {},
+      emailConfig: normalizeEmailAlertConfig_(null),
+      triggerActive: hasPreventiveAlertTrigger_(),
+      rulesVersion: 0,
+      updatedAt: ''
+    };
+  }
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  const dataByKey = {};
+  let latestUpdatedAt = '';
+  for (let i = 0; i < rows.length; i++) {
+    const k = String(rows[i][0] || '').trim();
+    const v = String(rows[i][1] || '').trim();
+    const ts = String(rows[i][2] || '').trim();
+    if (!k) continue;
+    if (ts && ts > latestUpdatedAt) latestUpdatedAt = ts;
+    // 긴 JSON이 분할(rules_0, rules_1 ...)되었을 경우 대비하여 문자열 이어붙이기 지원
+    const baseKey = k.replace(/_\d+$/, '');
+    if (!dataByKey[baseKey]) dataByKey[baseKey] = '';
+    dataByKey[baseKey] += v;
+  }
+
+  let partRulesMap = null;
+  let overridesMap = {};
+  let customHolidaysMap = {};
+  let emailConfig = null;
+  let meta = {};
+
+  try { if (dataByKey.rules) partRulesMap = JSON.parse(dataByKey.rules); } catch (e) {}
+  try { if (dataByKey.overrides) overridesMap = JSON.parse(dataByKey.overrides) || {}; } catch (e) {}
+  try { if (dataByKey.holidays) customHolidaysMap = JSON.parse(dataByKey.holidays) || {}; } catch (e) {}
+  try { if (dataByKey.emailConfig) emailConfig = JSON.parse(dataByKey.emailConfig); } catch (e) {}
+  try { if (dataByKey.meta) meta = JSON.parse(dataByKey.meta) || {}; } catch (e) {}
+
+  const hasData = Boolean(partRulesMap && typeof partRulesMap === 'object') ||
+    Object.keys(overridesMap).length > 0 ||
+    Object.keys(customHolidaysMap).length > 0 ||
+    Boolean(emailConfig && typeof emailConfig === 'object');
+
+  return {
+    success: true,
+    isScheduleState: true,
+    hasServerData: hasData,
+    partRulesMap: partRulesMap,
+    overridesMap: overridesMap,
+    customHolidaysMap: customHolidaysMap,
+    emailConfig: normalizeEmailAlertConfig_(emailConfig),
+    triggerActive: hasPreventiveAlertTrigger_(),
+    rulesVersion: Number(meta.rulesVersion || 0),
+    updatedAt: meta.updatedAt || latestUpdatedAt || ''
+  };
+}
+
+function handleGetScheduleState() {
+  try {
+    const cache = CacheService.getScriptCache();
+    const cachedRaw = cache.get(SCHEDULE_CACHE_KEY);
+    if (cachedRaw) {
+      try {
+        return jsonResponse(JSON.parse(cachedRaw));
+      } catch (e) {}
+    }
+
+    const state = readScheduleStateFromSheet_();
+    try {
+      const serialized = JSON.stringify(state);
+      if (serialized.length < 95000) {
+        cache.put(SCHEDULE_CACHE_KEY, serialized, 21600);
+      }
+    } catch (e) {}
+    return jsonResponse(state);
+  } catch (err) {
+    return jsonResponse({ success: false, isScheduleState: true, error: err.toString() });
+  }
+}
+
+function appendChunkedRow_(rowsOut, key, jsonStr, nowIso) {
+  const CHUNK = 45000;
+  if (jsonStr.length <= CHUNK) {
+    rowsOut.push([key, jsonStr, nowIso]);
+    return;
+  }
+  let idx = 0;
+  for (let pos = 0; pos < jsonStr.length; pos += CHUNK) {
+    rowsOut.push([key + '_' + idx, jsonStr.slice(pos, pos + CHUNK), nowIso]);
+    idx++;
+  }
+}
+
+function handleSaveScheduleState(payload) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(12000)) {
+    return jsonResponse({ success: false, isScheduleState: true, error: '다른 기기에서 주기표를 저장 중입니다. 잠시 후 다시 시도해 주세요.' });
+  }
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const sheet = getOrCreateScheduleDbSheet_(ss);
+    const nowIso = new Date().toISOString();
+
+    const partRulesMap = (payload && payload.partRulesMap && typeof payload.partRulesMap === 'object') ? payload.partRulesMap : {};
+    const overridesMap = (payload && payload.overridesMap && typeof payload.overridesMap === 'object') ? payload.overridesMap : {};
+    const customHolidaysMap = (payload && payload.customHolidaysMap && typeof payload.customHolidaysMap === 'object') ? payload.customHolidaysMap : {};
+    const existingState = readScheduleStateFromSheet_();
+    const emailConfig = (payload && payload.emailConfig && typeof payload.emailConfig === 'object')
+      ? normalizeEmailAlertConfig_(payload.emailConfig)
+      : normalizeEmailAlertConfig_(existingState.emailConfig);
+    const rulesVersion = Number((payload && payload.rulesVersion) || 0);
+
+    const meta = {
+      rulesVersion: rulesVersion,
+      updatedAt: nowIso
+    };
+
+    const rowsOut = [];
+    appendChunkedRow_(rowsOut, 'rules', JSON.stringify(partRulesMap), nowIso);
+    appendChunkedRow_(rowsOut, 'overrides', JSON.stringify(overridesMap), nowIso);
+    appendChunkedRow_(rowsOut, 'holidays', JSON.stringify(customHolidaysMap), nowIso);
+    appendChunkedRow_(rowsOut, 'emailConfig', JSON.stringify(emailConfig), nowIso);
+    appendChunkedRow_(rowsOut, 'meta', JSON.stringify(meta), nowIso);
+
+    const prevLastRow = sheet.getLastRow();
+    if (prevLastRow > 1) {
+      sheet.getRange(2, 1, prevLastRow - 1, 3).clearContent();
+    }
+    sheet.getRange(2, 1, rowsOut.length, 3).setNumberFormat('@').setValues(rowsOut);
+
+    // 메일 자동 발송 트리거 동기화 시도 (웹 앱 호출 권한 내 가능할 경우 자동 반영)
+    let triggerActive = false;
+    let triggerNotice = '';
+    if (payload && payload.syncTrigger) {
+      const trigRes = syncPreventiveAlertTrigger_(emailConfig);
+      triggerActive = trigRes.active;
+      triggerNotice = trigRes.notice || '';
+    } else {
+      triggerActive = hasPreventiveAlertTrigger_();
+    }
+
+    const resultState = {
+      success: true,
+      isScheduleState: true,
+      hasServerData: true,
+      partRulesMap: partRulesMap,
+      overridesMap: overridesMap,
+      customHolidaysMap: customHolidaysMap,
+      emailConfig: emailConfig,
+      triggerActive: triggerActive,
+      triggerNotice: triggerNotice,
+      rulesVersion: rulesVersion,
+      updatedAt: nowIso
+    };
+
+    try {
+      const cache = CacheService.getScriptCache();
+      const serialized = JSON.stringify(resultState);
+      if (serialized.length < 95000) {
+        cache.put(SCHEDULE_CACHE_KEY, serialized, 21600);
+      } else {
+        cache.remove(SCHEDULE_CACHE_KEY);
+      }
+    } catch (e) {}
+
+    return jsonResponse(resultState);
+  } catch (err) {
+    return jsonResponse({ success: false, isScheduleState: true, error: err.toString() });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * =========================================================================
+ * [신규] 예방점검 누락 자동 이메일 알림 시스템
+ * - 주기표(규칙 + 수동 수정 + 공휴일) 기반으로 당일/이번 주 예정 항목을 계산하고
+ *   실제 구글 시트 블록 입력 현황(미점검/일부 미입력)과 대조하여
+ *   각 과(파트)에 지정된 이메일로 HTML 누락 알림 메일을 자동 발송합니다.
+ * - 작업지시서의 checkAllMonthsAndSendEmail()과 동일한 매일 자동 트리거 방식입니다.
+ * =========================================================================
+ */
+const SCHED_ALERT_LAST_SENT_PROP = 'PREV_INSP_ALERT_LAST_SENT_V1';
+const SCHED_ALERT_HANDLER_FN = 'checkPreventiveScheduleAndSendEmail';
+
+const SCHED_PARTS_META_ = [
+  { id: 'turbine', label: '터빈전기', keywords: ['터빈전기', '터빈'] },
+  { id: 'boiler', label: '보일러전기', keywords: ['보일러전기', '보일러'] },
+  { id: 'power', label: '전력기기', keywords: ['전력기기', '전력'] },
+  { id: 'electronics', label: '전자회로', keywords: ['전자회로', '전자'] },
+  { id: 'desulfurization', label: '탈황전기', keywords: ['탈황전기', '탈황'] },
+  { id: 'etc', label: '기타', keywords: ['기타', '공용'] }
+];
+
+const SCHED_FIXED_HOLIDAYS_ = {
+  '01-01': '신정', '03-01': '삼일절', '05-05': '어린이날', '06-06': '현충일',
+  '08-15': '광복절', '10-03': '개천절', '10-09': '한글날', '12-25': '성탄절'
+};
+
+const SCHED_VAR_HOLIDAYS_ = {
+  2025: { '01-27': '임시공휴일', '01-28': '설 연휴', '01-29': '설날', '01-30': '설 연휴', '03-03': '대체공휴일(삼일절)', '05-05': '어린이날·부처님오신날', '05-06': '대체공휴일', '10-05': '추석 연휴', '10-06': '추석', '10-07': '추석 연휴', '10-08': '대체공휴일(추석)' },
+  2026: { '02-16': '설 연휴', '02-17': '설날', '02-18': '설 연휴', '03-02': '대체공휴일(삼일절)', '05-24': '부처님오신날', '05-25': '대체공휴일(부처님오신날)', '06-03': '지방선거', '08-17': '대체공휴일(광복절)', '09-24': '추석 연휴', '09-25': '추석', '09-26': '추석 연휴', '10-05': '대체공휴일(개천절)' },
+  2027: { '02-06': '설 연휴', '02-07': '설날', '02-08': '설 연휴', '02-09': '대체공휴일(설날)', '05-13': '부처님오신날', '08-16': '대체공휴일(광복절)', '09-14': '추석 연휴', '09-15': '추석', '09-16': '추석 연휴', '10-04': '대체공휴일(개천절)', '10-11': '대체공휴일(한글날)', '12-27': '대체공휴일(성탄절)' },
+  2028: { '01-26': '설 연휴', '01-27': '설날', '01-28': '설 연휴', '04-12': '국회의원 선거', '05-02': '부처님오신날', '10-02': '추석 연휴', '10-03': '추석·개천절', '10-04': '추석 연휴', '10-05': '대체공휴일(추석)' },
+  2029: { '02-12': '설 연휴', '02-13': '설날', '02-14': '설 연휴', '05-07': '대체공휴일(어린이날)', '05-20': '부처님오신날', '05-21': '대체공휴일(부처님오신날)', '09-21': '추석 연휴', '09-22': '추석', '09-23': '추석 연휴', '09-24': '대체공휴일(추석)' },
+  2030: { '02-02': '설 연휴', '02-03': '설날', '02-04': '설 연휴', '02-05': '대체공휴일(설날)', '05-06': '대체공휴일(어린이날)', '05-09': '부처님오신날', '06-05': '지방선거', '09-11': '추석 연휴', '09-12': '추석', '09-13': '추석 연휴' },
+  2031: { '01-22': '설 연휴', '01-23': '설날', '01-24': '설 연휴', '03-03': '대체공휴일(삼일절)', '05-28': '부처님오신날', '09-30': '추석 연휴', '10-01': '추석', '10-02': '추석 연휴' },
+  2032: { '02-10': '설 연휴', '02-11': '설날', '02-12': '설 연휴', '05-16': '부처님오신날', '05-17': '대체공휴일(부처님오신날)', '08-16': '대체공휴일(광복절)', '09-18': '추석 연휴', '09-19': '추석', '09-20': '추석 연휴', '09-21': '대체공휴일(추석)', '10-04': '대체공휴일(개천절)', '10-11': '대체공휴일(한글날)', '12-27': '대체공휴일(성탄절)' }
+};
+
+function normalizeEmailAlertConfig_(raw) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const partsOut = {};
+  const srcParts = (src.parts && typeof src.parts === 'object') ? src.parts : {};
+  for (let i = 0; i < SCHED_PARTS_META_.length; i++) {
+    const pid = SCHED_PARTS_META_[i].id;
+    const pSrc = (srcParts[pid] && typeof srcParts[pid] === 'object') ? srcParts[pid] : {};
+    partsOut[pid] = {
+      enabled: Boolean(pSrc.enabled),
+      emails: String(pSrc.emails || '').trim()
+    };
+  }
+  const mode = ['week_cum', 'today_only', 'prev_workday'].indexOf(src.checkMode) !== -1 ? src.checkMode : 'week_cum';
+  let hour = Number(src.sendHour);
+  if (isNaN(hour) || hour < 0 || hour > 23) hour = 17;
+  return {
+    autoEnabled: Boolean(src.autoEnabled),
+    checkMode: mode,
+    sendHour: Math.floor(hour),
+    parts: partsOut
+  };
+}
+
+function hasPreventiveAlertTrigger_() {
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    for (let i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === SCHED_ALERT_HANDLER_FN) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function syncPreventiveAlertTrigger_(emailConfig) {
+  try {
+    const triggers = ScriptApp.getProjectTriggers();
+    for (let i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === SCHED_ALERT_HANDLER_FN) {
+        ScriptApp.deleteTrigger(triggers[i]);
+      }
+    }
+    if (emailConfig && emailConfig.autoEnabled) {
+      const hour = Math.max(0, Math.min(23, Math.floor(Number(emailConfig.sendHour) || 17)));
+      ScriptApp.newTrigger(SCHED_ALERT_HANDLER_FN)
+        .timeBased()
+        .everyDays(1)
+        .atHour(hour)
+        .create();
+      return { active: true, notice: '매일 ' + hour + '시 자동 알림 트리거가 설정되었습니다.' };
+    }
+    return { active: false, notice: '자동 발송 트리거가 해제되었습니다.' };
+  } catch (err) {
+    return {
+      active: hasPreventiveAlertTrigger_(),
+      notice: '트리거 자동 설정 권한이 없어 Apps Script 편집기에서 setupPreventiveAlertTrigger를 1회 실행해 주세요. (' + err.toString() + ')'
+    };
+  }
+}
+
+/**
+ * [편집기 1회 실행용] 메일 발송 권한 승인 + 매일 자동 알림 트리거 설치
+ */
+function setupPreventiveAlertTrigger() {
+  const state = readScheduleStateFromSheet_();
+  const cfg = normalizeEmailAlertConfig_(state.emailConfig);
+  cfg.autoEnabled = true;
+  const res = syncPreventiveAlertTrigger_(cfg);
+  Logger.log('예방점검 누락 알림 트리거 설정 결과: ' + JSON.stringify(res));
+}
+
+function schedPad2_(n) { return String(n).padStart(2, '0'); }
+function schedDaysInMonth_(y, m) { return new Date(y, m, 0).getDate(); }
+
+function schedGetHolidaysForYear_(year, customHolidaysMap) {
+  const map = {};
+  Object.keys(SCHED_FIXED_HOLIDAYS_).forEach(function (mmdd) { map[year + '-' + mmdd] = SCHED_FIXED_HOLIDAYS_[mmdd]; });
+  const varMap = SCHED_VAR_HOLIDAYS_[year] || {};
+  Object.keys(varMap).forEach(function (mmdd) { map[year + '-' + mmdd] = varMap[mmdd]; });
+  if (customHolidaysMap) {
+    Object.keys(customHolidaysMap).forEach(function (iso) {
+      if (iso.indexOf(year + '-') === 0) map[iso] = customHolidaysMap[iso];
+    });
+  }
+  return map;
+}
+
+function schedIsNonWorkday_(y, m, d, holidayMap) {
+  const wd = new Date(y, m - 1, d).getDay();
+  if (wd === 0 || wd === 6) return true;
+  return Boolean(holidayMap[y + '-' + schedPad2_(m) + '-' + schedPad2_(d)]);
+}
+
+function schedShiftWorkday_(y, m, day, dir, holidayMap) {
+  const maxDay = schedDaysInMonth_(y, m);
+  const target = Math.max(1, Math.min(maxDay, day));
+  if (!schedIsNonWorkday_(y, m, target, holidayMap)) return target;
+  if (dir === 'smart_tue') {
+    if (target - 1 >= 1 && !schedIsNonWorkday_(y, m, target - 1, holidayMap)) return target - 1;
+    for (let s = 1; s <= 7; s++) { if (target + s <= maxDay && !schedIsNonWorkday_(y, m, target + s, holidayMap)) return target + s; }
+    for (let s = 2; s <= 7; s++) { if (target - s >= 1 && !schedIsNonWorkday_(y, m, target - s, holidayMap)) return target - s; }
+    return target;
+  }
+  const sign = dir === 'prev' ? -1 : 1;
+  for (let s = 1; s <= 10; s++) {
+    const c = target + sign * s;
+    if (c >= 1 && c <= maxDay && !schedIsNonWorkday_(y, m, c, holidayMap)) return c;
+  }
+  for (let s = 1; s <= 10; s++) {
+    const c = target - sign * s;
+    if (c >= 1 && c <= maxDay && !schedIsNonWorkday_(y, m, c, holidayMap)) return c;
+  }
+  return target;
+}
+
+function schedMonthWeekdays_(y, m, wd) {
+  const maxDay = schedDaysInMonth_(y, m);
+  const list = [];
+  for (let d = 1; d <= maxDay; d++) {
+    if (new Date(y, m - 1, d).getDay() === wd) list.push(d);
+  }
+  return list;
+}
+
+function schedNthWeekday_(y, m, n, wd, holidayMap, shiftDir) {
+  const dates = schedMonthWeekdays_(y, m, wd);
+  if (dates.length === 0) return null;
+  const rawDay = n === 'last' ? dates[dates.length - 1] : dates[Math.min(dates.length - 1, Math.max(0, Number(n) - 1))];
+  const dir = shiftDir || (wd >= 4 ? 'prev' : 'next');
+  return schedShiftWorkday_(y, m, rawDay, dir, holidayMap);
+}
+
+function schedComputeAutoMarks_(rule, y, m, holidayMap) {
+  const marks = {};
+  const maxDay = schedDaysInMonth_(y, m);
+  function addMark(day, kind) {
+    if (!day || day < 1 || day > maxDay) return;
+    if (!marks[day] || marks[day] === 'solid') marks[day] = kind;
+  }
+  const type = rule.type;
+  if (type === 'weekly') {
+    schedMonthWeekdays_(y, m, rule.weekday).forEach(function (d) {
+      addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'next', holidayMap), 'solid');
+    });
+  } else if (type === 'weekly_plus_monthly') {
+    schedMonthWeekdays_(y, m, rule.weekday).forEach(function (d) {
+      addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'smart_tue', holidayMap), 'solid');
+    });
+    addMark(schedNthWeekday_(y, m, rule.monthlyWeek || 2, rule.monthlyWeekday || 3, holidayMap, 'next'), 'monthly');
+  } else if (type === 'weekly_seasonal_wd') {
+    const isWin = (rule.winterMonths || [1, 11, 12]).indexOf(m) !== -1;
+    const wd = isWin ? (rule.winterWeekday || 5) : (rule.weekday || 4);
+    schedMonthWeekdays_(y, m, wd).forEach(function (d) {
+      addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'prev', holidayMap), 'solid');
+    });
+  } else if (type === 'weekly_last_monthly') {
+    const dates = schedMonthWeekdays_(y, m, rule.weekday || 5);
+    dates.forEach(function (d, idx) {
+      addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'prev', holidayMap), idx === dates.length - 1 ? 'monthly' : 'solid');
+    });
+  } else if (type === 'summer_weekly_else_monthly') {
+    if ((rule.summerMonths || [5, 6, 7, 8, 9]).indexOf(m) !== -1) {
+      schedMonthWeekdays_(y, m, rule.summerWeekday || 4).forEach(function (d) {
+        addMark(schedShiftWorkday_(y, m, d, 'prev', holidayMap), 'solid');
+      });
+    } else {
+      addMark(schedNthWeekday_(y, m, rule.offWeek || 1, rule.offWeekday || 1, holidayMap, 'next'), 'monthly');
+    }
+  } else if (type === 'winter_weekly') {
+    if ((rule.winterMonths || [11, 12, 1, 2]).indexOf(m) !== -1) {
+      const wd = (m === 2 && rule.febWeekday) ? rule.febWeekday : (rule.weekday || 4);
+      schedMonthWeekdays_(y, m, wd).forEach(function (d) {
+        addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'prev', holidayMap), 'solid');
+      });
+    }
+  } else if (type === 'winter_weekly_else_monthly') {
+    if ((rule.winterMonths || [11, 12, 1, 2]).indexOf(m) !== -1) {
+      const wd = (m === 2 && rule.febWeekday) ? rule.febWeekday : (rule.weekday || 4);
+      schedMonthWeekdays_(y, m, wd).forEach(function (d) {
+        addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'prev', holidayMap), 'solid');
+      });
+    } else {
+      addMark(schedNthWeekday_(y, m, rule.offWeek || 1, rule.offWeekday || 1, holidayMap, 'next'), 'monthly');
+    }
+  } else if (type === 'monthly_nth') {
+    const wd = rule.weekday || 3;
+    addMark(schedNthWeekday_(y, m, rule.week || 1, wd, holidayMap, rule.shiftDir || (wd <= 2 ? 'next' : 'prev')), 'monthly');
+  } else if (type === 'monthly_selected_months') {
+    if ((rule.months || [1, 2, 3, 4, 6, 7, 9, 10]).indexOf(m) !== -1) {
+      const wd = rule.weekday || 3;
+      addMark(schedNthWeekday_(y, m, rule.week || 3, wd, holidayMap, rule.shiftDir || (wd <= 2 ? 'next' : 'prev')), 'monthly');
+    }
+  } else if (type === 'monthly_last') {
+    const wd = rule.weekday || 4;
+    addMark(schedNthWeekday_(y, m, 'last', wd, holidayMap, rule.shiftDir || (wd <= 2 ? 'next' : 'prev')), 'monthly');
+  } else if (type === 'quarterly' || type === 'quarterly_25811' || type === 'quarterly_36912') {
+    const qMonths = rule.months || (type === 'quarterly_36912' ? [3, 6, 9, 12] : [2, 5, 8, 11]);
+    if (qMonths.indexOf(m) !== -1) {
+      const wd = rule.weekday || 4;
+      addMark(schedNthWeekday_(y, m, rule.week || 1, wd, holidayMap, rule.shiftDir || (wd <= 2 ? 'next' : 'prev')), 'quarterly');
+    }
+  } else if (type === 'monthly_last_plus_quarter') {
+    const isQ = (rule.quarterMonths || [3, 6, 9, 12]).indexOf(m) !== -1;
+    addMark(schedNthWeekday_(y, m, 'last', rule.weekday || 4, holidayMap, 'prev'), isQ ? 'quarterly' : 'monthly');
+  } else if (type === 'biweekly') {
+    const parts = String(rule.anchorDate || '2026-01-12').split('-').map(Number);
+    const anchorMs = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+    for (let d = 1; d <= maxDay; d++) {
+      const diffDays = Math.round((Date.UTC(y, m - 1, d) - anchorMs) / 86400000);
+      if (diffDays % 14 === 0) {
+        addMark(schedShiftWorkday_(y, m, d, rule.shiftDir || 'next', holidayMap), 'solid');
+      }
+    }
+  }
+  return marks;
+}
+
+function getScheduledItemsForDate_(partId, dt, state) {
+  const rules = (state.partRulesMap && Array.isArray(state.partRulesMap[partId])) ? state.partRulesMap[partId] : [];
+  if (rules.length === 0) return [];
+  const y = dt.getFullYear();
+  const m = dt.getMonth() + 1;
+  const d = dt.getDate();
+  const holidayMap = schedGetHolidaysForYear_(y, state.customHolidaysMap || {});
+  const overrides = state.overridesMap || {};
+  const list = [];
+
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i];
+    const autoMarks = schedComputeAutoMarks_(rule, y, m, holidayMap);
+    const autoVal = autoMarks[d] || '';
+    const oKey = partId + '::' + y + '-' + schedPad2_(m) + '::' + rule.id + '::' + d;
+    let finalVal = autoVal;
+    if (Object.prototype.hasOwnProperty.call(overrides, oKey)) {
+      finalVal = overrides[oKey] === 'off' ? '' : overrides[oKey];
+    }
+    if (finalVal) {
+      list.push({
+        ruleId: rule.id,
+        name: rule.name,
+        val: finalVal,
+        cycleLabel: finalVal === 'monthly' ? '월간' : (finalVal === 'quarterly' ? '분기' : '주간'),
+        dateIso: y + '-' + schedPad2_(m) + '-' + schedPad2_(d),
+        dateShort: m + '/' + d + '(' + ['일', '월', '화', '수', '목', '금', '토'][dt.getDay()] + ')'
+      });
+    }
+  }
+  return list;
+}
+
+function normMatchText_(s) {
+  return String(s || '').toUpperCase().replace(/[^0-9A-Z가-힣]/g, '');
+}
+
+function doesRuleMatchBlockTitle_(ruleName, blockTitle) {
+  const rn = normMatchText_(ruleName);
+  const bt = normMatchText_(blockTitle);
+  if (!rn || !bt) return false;
+
+  // 특화 구분 규칙 (오매칭 방지)
+  if (rn.indexOf('비상발전기') !== -1) return bt.indexOf('비상발전기') !== -1;
+  if (rn.indexOf('발전기BCT') !== -1) return bt.indexOf('BCT') !== -1;
+  if (rn.indexOf('축전압') !== -1) return bt.indexOf('축전압') !== -1;
+  if (rn.indexOf('H2GASLEAK') !== -1) return bt.indexOf('H2GASLEAK') !== -1;
+  if (rn.indexOf('누설감지기') !== -1) return bt.indexOf('누설감지기') !== -1;
+  if (rn.indexOf('발전기') !== -1 && rn.indexOf('비상') === -1 && rn.indexOf('BCT') === -1 && rn.indexOf('축전압') === -1 && rn.indexOf('H2') === -1) {
+    return bt.indexOf('발전기') !== -1 && bt.indexOf('비상') === -1 && bt.indexOf('BCT') === -1 && bt.indexOf('축전압') === -1 && bt.indexOf('H2') === -1;
+  }
+
+  if (rn.indexOf('필터') !== -1) return bt.indexOf('FILTER') !== -1 || bt.indexOf('필터') !== -1;
+  if (rn.indexOf('주유') !== -1 || rn.indexOf('GREAS') !== -1) return bt.indexOf('GREASE') !== -1 || bt.indexOf('OIL') !== -1 || bt.indexOf('주유') !== -1;
+  if (rn.indexOf('예비전동기') !== -1) return bt.indexOf('예비품') !== -1 || bt.indexOf('예비전동기') !== -1;
+  if (rn.indexOf('신뢰성저압') !== -1) return bt.indexOf('신뢰성저압') !== -1;
+  if (rn.indexOf('저압전동기') !== -1 && rn.indexOf('신뢰성') === -1) return bt.indexOf('저압전동기') !== -1 && bt.indexOf('신뢰성') === -1;
+  if (rn.indexOf('고압전동기') !== -1) return bt.indexOf('고압전동기') !== -1 && bt.indexOf('FILTER') === -1 && bt.indexOf('필터') === -1 && bt.indexOf('예비') === -1;
+
+  if (rn.indexOf('12항공장애등') !== -1) return bt.indexOf('항공장애등') !== -1 && (bt.indexOf('1항공') !== -1 || bt.indexOf('2항공') !== -1 || bt.indexOf('12항공') !== -1);
+  if (rn.indexOf('항공장애등') !== -1) return bt.indexOf('항공장애등') !== -1 && bt.indexOf('1항공') === -1 && bt.indexOf('2항공') === -1;
+
+  if (rn.indexOf('12화재수신반') !== -1) return bt.indexOf('화재수신반') !== -1 && (bt.indexOf('1화재') !== -1 || bt.indexOf('2화재') !== -1 || bt.indexOf('12화재') !== -1);
+  if (rn.indexOf('화재수신반') !== -1) return bt.indexOf('화재수신반') !== -1 && bt.indexOf('1화재') === -1 && bt.indexOf('2화재') === -1;
+
+  if (rn.indexOf('변압기PNL') !== -1 && rn.indexOf('LOCALPNL') !== -1) return bt.indexOf('변압기판넬') !== -1 || bt.indexOf('현장판넬') !== -1;
+  if (rn.indexOf('변압기PNL') !== -1) return bt.indexOf('변압기') !== -1;
+  if (rn.indexOf('LOCALPNL') !== -1) return bt.indexOf('현장판넬') !== -1;
+
+  const pairTable = [
+    ['AIRCOMP', ['AIRCOMP', 'DRYER']],
+    ['전력구', ['전력구', '케이블']],
+    ['SUMP', ['SUMP']],
+    ['EHT', ['EHT']],
+    ['UNITHTR', ['UNITHTR']],
+    ['MCC', ['MCC']],
+    ['HPU', ['HPU']],
+    ['MAINAUX', ['MAINAUX']],
+    ['DC전동기', ['DCMOTOR', 'DC전동기']],
+    ['맨홀', ['맨홀']],
+    ['SLP컨테이너', ['SLP컨테이너']],
+    ['CRANE', ['CRANE', 'HOIST']],
+    ['소수력', ['소수력']],
+    ['12호기터빈', ['12호기터빈']],
+    ['CHILLER', ['CHILLER']],
+    ['전기집진기', ['전기집진기']],
+    ['남부회처리장', ['남부회처리장']],
+    ['REBOILER', ['리보일러', 'REBOILER']],
+    ['물처리실', ['물처리실']],
+    ['EXCITATION', ['EXCITATION']],
+    ['UPS', ['전원설비', 'UPS']],
+    ['SOOTBLOWER', ['SB', 'SOOT']],
+    ['전기방식', ['전기방식', '전식방지']],
+    ['WATERBOXCP', ['전식방지', '전기방식']],
+    ['CCWHECP', ['전식방지', '전기방식']],
+    ['ASH', ['ASH']],
+    ['FSSS', ['FSSS']],
+    ['BATTERY', ['BATTERY']],
+    ['1발', ['1전자회로', '2전자회로']]
+  ];
+
+  for (let i = 0; i < pairTable.length; i++) {
+    if (rn.indexOf(pairTable[i][0]) !== -1) {
+      const kws = pairTable[i][1];
+      for (let k = 0; k < kws.length; k++) {
+        if (bt.indexOf(kws[k]) !== -1) return true;
+      }
+      return false;
+    }
+  }
+  return bt.indexOf(rn) !== -1 || rn.indexOf(bt) !== -1;
+}
+
+function getTargetCheckDates_(checkMode, holidayMap) {
+  const nowKst = new Date(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy/MM/dd HH:mm:ss'));
+  const today = new Date(nowKst.getFullYear(), nowKst.getMonth(), nowKst.getDate());
+  const dates = [];
+
+  if (checkMode === 'today_only') {
+    dates.push(today);
+    return dates;
+  }
+
+  if (checkMode === 'prev_workday') {
+    for (let s = 1; s <= 10; s++) {
+      const cand = new Date(today.getFullYear(), today.getMonth(), today.getDate() - s);
+      if (!schedIsNonWorkday_(cand.getFullYear(), cand.getMonth() + 1, cand.getDate(), holidayMap)) {
+        dates.push(cand);
+        break;
+      }
+    }
+    return dates;
+  }
+
+  // 기본('week_cum'): 이번 주 월요일 ~ 오늘까지의 평일 (당일 + 이번 주 지난 누락분 통합)
+  const wd = today.getDay();
+  const diffToMon = wd === 0 ? -6 : (1 - wd);
+  const mon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + diffToMon);
+  for (let cur = new Date(mon.getTime()); cur.getTime() <= today.getTime(); cur.setDate(cur.getDate() + 1)) {
+    const dt = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate());
+    if (!schedIsNonWorkday_(dt.getFullYear(), dt.getMonth() + 1, dt.getDate(), holidayMap)) {
+      dates.push(dt);
+    }
+  }
+  return dates;
+}
+
+function auditPartOverdueInspections_(ss, allVisibleSheets, partMeta, state, checkMode) {
+  const nowKst = new Date(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy/MM/dd HH:mm:ss'));
+  const holidayMap = schedGetHolidaysForYear_(nowKst.getFullYear(), state.customHolidaysMap || {});
+  const targetDates = getTargetCheckDates_(checkMode, holidayMap);
+
+  // 대상 날짜들의 예정 항목 수집 (동일 ruleId는 가장 최근 예정일 1회 기준으로 합침)
+  const scheduledMap = {};
+  const scheduledList = [];
+  for (let i = 0; i < targetDates.length; i++) {
+    const dayItems = getScheduledItemsForDate_(partMeta.id, targetDates[i], state);
+    for (let j = 0; j < dayItems.length; j++) {
+      const it = dayItems[j];
+      const key = it.ruleId + '::' + it.val;
+      if (!scheduledMap[key]) {
+        scheduledMap[key] = it;
+        scheduledList.push(it);
+      } else {
+        scheduledMap[key].dateIso = it.dateIso;
+        scheduledMap[key].dateShort = it.dateShort;
+      }
+    }
+  }
+
+  if (scheduledList.length === 0) {
+    return { partId: partMeta.id, partLabel: partMeta.label, scheduledCount: 0, overdueItems: [], completedCount: 0 };
+  }
+
+  // 해당 파트 시트(+기타 시트) 파싱 캐시
+  const parsedSheets = [];
+  for (let i = 0; i < allVisibleSheets.length; i++) {
+    const sh = allVisibleSheets[i];
+    const sName = sh.getName();
+    const normS = normMatchText_(sName);
+    const isPartSheet = partMeta.keywords.some(function (kw) { return normS.indexOf(normMatchText_(kw)) !== -1; });
+    const isEtcSheet = (partMeta.id === 'turbine' || partMeta.id === 'electronics') && normS.indexOf('기타') !== -1;
+    if (!isPartSheet && !isEtcSheet) continue;
+
+    const parsed = parseInspectionSheet(sh);
+    const hiddenList = readHiddenBlocksForSheet_(sName);
+    const hiddenSet = {};
+    hiddenList.forEach(function (h) { hiddenSet[h] = true; });
+
+    // 블록별 완료율 계산
+    const blockStats = {};
+    for (let k = 0; k < parsed.items.length; k++) {
+      const item = parsed.items[k];
+      const secTitle = item.sectionTitle || item.blockTitle || '';
+      if (!secTitle || hiddenSet[secTitle]) continue;
+      if (!blockStats[secTitle]) blockStats[secTitle] = { title: secTitle, total: 0, filled: 0 };
+      blockStats[secTitle].total++;
+      if (String(item.currentValue || '').trim() !== '') {
+        blockStats[secTitle].filled++;
+      }
+    }
+
+    parsedSheets.push({
+      sheetName: sName,
+      normSheet: normS,
+      blocks: Object.keys(blockStats).map(function (k) { return blockStats[k]; })
+    });
+  }
+
+  const overdueItems = [];
+  let completedCount = 0;
+
+  for (let i = 0; i < scheduledList.length; i++) {
+    const sc = scheduledList[i];
+    const wantCycle = sc.cycleLabel; // '주간' | '월간' | '분기'
+    const matchedBlocks = [];
+
+    for (let s = 0; s < parsedSheets.length; s++) {
+      const ps = parsedSheets[s];
+      const isCycleMatch =
+        (wantCycle === '주간' && (ps.normSheet.indexOf('주간') !== -1 || ps.normSheet.indexOf('기타') !== -1)) ||
+        (wantCycle === '월간' && (ps.normSheet.indexOf('월간') !== -1 || ps.normSheet.indexOf('반기') !== -1)) ||
+        (wantCycle === '분기' && (ps.normSheet.indexOf('분기') !== -1 || ps.normSheet.indexOf('반기') !== -1));
+      if (!isCycleMatch) continue;
+
+      for (let b = 0; b < ps.blocks.length; b++) {
+        if (doesRuleMatchBlockTitle_(sc.name, ps.blocks[b].title)) {
+          matchedBlocks.push({
+            sheetName: ps.sheetName,
+            title: ps.blocks[b].title,
+            filled: ps.blocks[b].filled,
+            total: ps.blocks[b].total
+          });
+        }
+      }
+    }
+
+    if (matchedBlocks.length === 0) continue; // 시트 미연동 행정 항목 등은 오알람 방지
+
+    const incompleteBlocks = matchedBlocks.filter(function (b) { return b.filled < b.total; });
+    if (incompleteBlocks.length === 0) {
+      completedCount++;
+    } else {
+      overdueItems.push({
+        dateIso: sc.dateIso,
+        dateShort: sc.dateShort,
+        cycleLabel: sc.cycleLabel,
+        ruleName: sc.name,
+        incompleteBlocks: incompleteBlocks
+      });
+    }
+  }
+
+  return {
+    partId: partMeta.id,
+    partLabel: partMeta.label,
+    scheduledCount: scheduledList.length,
+    completedCount: completedCount,
+    overdueItems: overdueItems
+  };
+}
+
+function buildOverdueEmailHtml_(auditRes, todayStr, isTest) {
+  const webUrl = 'https://kdy871.github.io/maintenance-system/preventive-inspection/index.html?part=' + encodeURIComponent(auditRes.partId);
+  const schedUrl = 'https://kdy871.github.io/maintenance-system/preventive-inspection/schedule.html?part=' + encodeURIComponent(auditRes.partId);
+  const badge = isTest ? '<span style="background:#f59e0b;color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:bold;margin-left:6px;">테스트 발송</span>' : '';
+
+  let html = '<div style="font-family:Malgun Gothic,Apple SD Gothic Neo,sans-serif;max-width:680px;margin:0 auto;color:#0f172a;">' +
+    '<div style="background:linear-gradient(135deg,#0284c7,#0369a1);color:#fff;padding:16px 20px;border-radius:12px 12px 0 0;">' +
+    '<div style="font-size:12px;opacity:0.85;font-weight:bold;">ONE PLANT · 예방점검 자동 알림</div>' +
+    '<div style="font-size:18px;font-weight:900;margin-top:4px;">' + auditRes.partLabel + ' 예방점검 누락 현황 (' + todayStr + ')' + badge + '</div>' +
+    '</div>' +
+    '<div style="border:1px solid #cbd5e1;border-top:none;padding:18px 20px;border-radius:0 0 12px 12px;background:#fff;">';
+
+  if (auditRes.overdueItems.length === 0) {
+    html += '<p style="font-size:14px;font-weight:bold;color:#059669;margin:0 0 12px 0;">✅ 현재 기준 누락(미완료)된 예방점검 항목이 없습니다.</p>' +
+      '<p style="font-size:12px;color:#64748b;margin:0;">이 메일은 알림 수신 설정 확인을 위한 테스트 메일입니다.</p>';
+  } else {
+    html += '<p style="font-size:13px;margin:0 0 12px 0;">안녕하세요. 주기표 기준 예정일이 도래했으나 아직 미완료 상태인 예방점검 <b>' + auditRes.overdueItems.length + '건</b>을 안내드립니다.</p>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">' +
+      '<thead><tr style="background:#f1f5f9;border-top:2px solid #0284c7;border-bottom:1px solid #cbd5e1;">' +
+      '<th style="padding:8px 6px;text-align:center;width:74px;">예정일</th>' +
+      '<th style="padding:8px 6px;text-align:center;width:48px;">주기</th>' +
+      '<th style="padding:8px 8px;text-align:left;">주기표 항목</th>' +
+      '<th style="padding:8px 8px;text-align:left;">미완료 시트 블록 (진행률)</th>' +
+      '</tr></thead><tbody>';
+
+    for (let i = 0; i < auditRes.overdueItems.length; i++) {
+      const ov = auditRes.overdueItems[i];
+      const blockLines = ov.incompleteBlocks.map(function (b) {
+        const statusTxt = b.filled === 0
+          ? '<span style="color:#dc2626;font-weight:bold;">미점검 (0/' + b.total + ')</span>'
+          : '<span style="color:#d97706;font-weight:bold;">일부 미입력 (' + b.filled + '/' + b.total + ')</span>';
+        return '• ' + b.title + ' — ' + statusTxt;
+      }).join('<br>');
+
+      html += '<tr style="border-bottom:1px solid #e2e8f0;">' +
+        '<td style="padding:8px 6px;text-align:center;font-weight:bold;color:#0369a1;">' + ov.dateShort + '</td>' +
+        '<td style="padding:8px 6px;text-align:center;font-weight:bold;">' + ov.cycleLabel + '</td>' +
+        '<td style="padding:8px 8px;font-weight:bold;">' + ov.ruleName + '</td>' +
+        '<td style="padding:8px 8px;line-height:1.5;">' + blockLines + '</td>' +
+        '</tr>';
+    }
+    html += '</tbody></table>';
+  }
+
+  html += '<div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;">' +
+    '🔗 <b>예방점검 입력 바로가기:</b> <a href="' + webUrl + '" style="color:#0284c7;font-weight:bold;">' + auditRes.partLabel + ' 점검 입력 열기</a><br>' +
+    '📅 <b>연간 주기표 확인:</b> <a href="' + schedUrl + '" style="color:#0284c7;">주기표 바로가기</a>' +
+    '</div></div></div>';
+  return html;
+}
+
+/**
+ * [매일 자동 실행 트리거 대상 함수]
+ * - 각 과별로 알림 ON & 이메일 주소가 입력된 과만 검사하여 누락 시 자동 발송
+ */
+function checkPreventiveScheduleAndSendEmail() {
+  const state = readScheduleStateFromSheet_();
+  const cfg = normalizeEmailAlertConfig_(state.emailConfig);
+  if (!cfg.autoEnabled) {
+    Logger.log('예방점검 누락 자동 알림이 꺼져 있어 종료합니다.');
+    return;
+  }
+
+  const nowKst = new Date(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy/MM/dd HH:mm:ss'));
+  const todayStr = Utilities.formatDate(nowKst, 'Asia/Seoul', 'yyyy-MM-dd');
+  const holidayMap = schedGetHolidaysForYear_(nowKst.getFullYear(), state.customHolidaysMap || {});
+  if (schedIsNonWorkday_(nowKst.getFullYear(), nowKst.getMonth() + 1, nowKst.getDate(), holidayMap)) {
+    Logger.log('주말/공휴일(' + todayStr + ')이므로 알림을 발송하지 않습니다.');
+    return;
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  let lastSentMap = {};
+  try { lastSentMap = JSON.parse(props.getProperty(SCHED_ALERT_LAST_SENT_PROP) || '{}') || {}; } catch (e) {}
+
+  const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+  const allVisibleSheets = ss.getSheets().filter(function (s) {
+    const n = s.getName();
+    return !s.isSheetHidden() && n !== '점검이력_DB' && n !== OCR_QUEUE_SHEET_NAME && n !== REVIEW_LOG_SHEET_NAME && n !== SCHEDULE_DB_SHEET_NAME;
+  });
+
+  let sentCount = 0;
+  for (let i = 0; i < SCHED_PARTS_META_.length; i++) {
+    const pm = SCHED_PARTS_META_[i];
+    const pCfg = cfg.parts[pm.id];
+    if (!pCfg || !pCfg.enabled || !pCfg.emails) continue;
+
+    const recipients = pCfg.emails.split(/[,;\s]+/).filter(function (e) { return e && e.indexOf('@') !== -1; }).join(',');
+    if (!recipients) continue;
+    if (lastSentMap[pm.id] === todayStr) continue;
+
+    const audit = auditPartOverdueInspections_(ss, allVisibleSheets, pm, state, cfg.checkMode);
+    if (audit.overdueItems.length === 0) {
+      Logger.log(pm.label + ': 누락 항목 없음');
+      continue;
+    }
+
+    const subject = '[예방점검 누락알림] ' + pm.label + ' 미완료 ' + audit.overdueItems.length + '건 (' + todayStr + ')';
+    const htmlBody = buildOverdueEmailHtml_(audit, todayStr, false);
+    MailApp.sendEmail({ to: recipients, subject: subject, htmlBody: htmlBody });
+    lastSentMap[pm.id] = todayStr;
+    sentCount++;
+    Logger.log(pm.label + ' 누락 알림 발송 완료 -> ' + recipients);
+  }
+
+  if (sentCount > 0) {
+    props.setProperty(SCHED_ALERT_LAST_SENT_PROP, JSON.stringify(lastSentMap));
+  }
+}
+
+function handlePreviewOverdueAlerts(payload) {
+  try {
+    const state = readScheduleStateFromSheet_();
+    if (payload && payload.partRulesMap) state.partRulesMap = payload.partRulesMap;
+    if (payload && payload.overridesMap) state.overridesMap = payload.overridesMap;
+    if (payload && payload.customHolidaysMap) state.customHolidaysMap = payload.customHolidaysMap;
+    const cfg = normalizeEmailAlertConfig_(payload && payload.emailConfig ? payload.emailConfig : state.emailConfig);
+
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const allVisibleSheets = ss.getSheets().filter(function (s) {
+      const n = s.getName();
+      return !s.isSheetHidden() && n !== '점검이력_DB' && n !== OCR_QUEUE_SHEET_NAME && n !== REVIEW_LOG_SHEET_NAME && n !== SCHEDULE_DB_SHEET_NAME;
+    });
+
+    const targetPartId = payload && payload.partId ? String(payload.partId) : '';
+    const results = [];
+    for (let i = 0; i < SCHED_PARTS_META_.length; i++) {
+      const pm = SCHED_PARTS_META_[i];
+      if (targetPartId && pm.id !== targetPartId) continue;
+      const rules = (state.partRulesMap && state.partRulesMap[pm.id]) || [];
+      if (rules.length === 0 && !targetPartId) continue;
+      results.push(auditPartOverdueInspections_(ss, allVisibleSheets, pm, state, cfg.checkMode));
+    }
+    return jsonResponse({ success: true, isScheduleAlert: true, checkMode: cfg.checkMode, results: results });
+  } catch (err) {
+    return jsonResponse({ success: false, isScheduleAlert: true, error: err.toString() });
+  }
+}
+
+function handleSendTestOverdueEmail(payload) {
+  try {
+    const partId = String((payload && payload.partId) || 'turbine');
+    const pm = SCHED_PARTS_META_.find(function (p) { return p.id === partId; }) || SCHED_PARTS_META_[0];
+    const rawEmails = String((payload && payload.emails) || '').trim();
+    const recipients = rawEmails.split(/[,;\s]+/).filter(function (e) { return e && e.indexOf('@') !== -1; }).join(',');
+    if (!recipients) {
+      return jsonResponse({ success: false, isScheduleAlert: true, error: pm.label + ' 수신 이메일 주소를 먼저 입력해 주세요.' });
+    }
+
+    const state = readScheduleStateFromSheet_();
+    if (payload && payload.partRulesMap) state.partRulesMap = payload.partRulesMap;
+    if (payload && payload.overridesMap) state.overridesMap = payload.overridesMap;
+    if (payload && payload.customHolidaysMap) state.customHolidaysMap = payload.customHolidaysMap;
+    const cfg = normalizeEmailAlertConfig_(payload && payload.emailConfig ? payload.emailConfig : state.emailConfig);
+
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const allVisibleSheets = ss.getSheets().filter(function (s) {
+      const n = s.getName();
+      return !s.isSheetHidden() && n !== '점검이력_DB' && n !== OCR_QUEUE_SHEET_NAME && n !== REVIEW_LOG_SHEET_NAME && n !== SCHEDULE_DB_SHEET_NAME;
+    });
+
+    const audit = auditPartOverdueInspections_(ss, allVisibleSheets, pm, state, cfg.checkMode);
+    const todayStr = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+    const subject = '[테스트·예방점검 알림] ' + pm.label + (audit.overdueItems.length > 0 ? ' 미완료 ' + audit.overdueItems.length + '건' : ' 현재 누락 없음') + ' (' + todayStr + ')';
+    const htmlBody = buildOverdueEmailHtml_(audit, todayStr, true);
+    MailApp.sendEmail({ to: recipients, subject: subject, htmlBody: htmlBody });
+
+    return jsonResponse({
+      success: true,
+      isScheduleAlert: true,
+      sentTo: recipients,
+      overdueCount: audit.overdueItems.length,
+      message: pm.label + ' 테스트 메일을 발송했습니다. (' + recipients + ')'
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, isScheduleAlert: true, error: err.toString() });
   }
 }
 

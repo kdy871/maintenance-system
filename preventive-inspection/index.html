@@ -125,6 +125,66 @@
         .sheet-cell-range-top.sheet-cell-range-bottom {
             box-shadow: inset 0 0 0 2px #1a73e8;
         }
+
+        /* 은은한 바다 그라데이션 금일 예방점검 게시판 */
+        .ocean-notice-card {
+            position: relative;
+            background:
+                radial-gradient(125% 160% at 0% 0%, rgba(224, 242, 254, 0.94) 0%, rgba(236, 254, 255, 0.78) 46%, rgba(219, 234, 254, 0.84) 100%),
+                linear-gradient(135deg, #f0f9ff 0%, #ecfeff 52%, #e0f2fe 100%);
+            border: 1px solid rgba(125, 211, 252, 0.62);
+            box-shadow: 0 4px 14px -6px rgba(14, 116, 144, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        }
+
+        .ocean-notice-chip {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            border: 1px solid rgba(125, 211, 252, 0.55);
+            box-shadow: 0 1px 2px rgba(14, 116, 144, 0.05);
+        }
+
+        .ocean-glass-ctrl {
+            background: rgba(255, 255, 255, 0.68);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            border: 1px solid rgba(125, 211, 252, 0.55);
+        }
+
+        /* 오른쪽에서 왼쪽으로 자동 슬로우모션 흐르는 바다 전광판 */
+        .ocean-ticker-viewport {
+            position: relative;
+            display: block;
+            min-width: 0;
+            overflow: hidden;
+            height: 22px;
+            -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 12px), transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 12px), transparent 100%);
+        }
+
+        .ocean-ticker-track {
+            position: absolute;
+            left: 0;
+            top: 0;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 22px;
+            white-space: nowrap;
+            will-change: transform;
+        }
+
+        @media (min-width: 640px) {
+            .ocean-ticker-viewport {
+                height: 26px;
+                -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16px, #000 calc(100% - 16px), transparent 100%);
+                mask-image: linear-gradient(90deg, transparent 0%, #000 16px, #000 calc(100% - 16px), transparent 100%);
+            }
+            .ocean-ticker-track {
+                gap: 8px;
+                height: 26px;
+            }
+        }
     </style>
 </head>
 
@@ -169,7 +229,50 @@
         </div>
     </header>
 
-    <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 space-y-3">
+    <main class="max-w-7xl w-full mx-auto px-2.5 sm:px-3 md:px-6 pt-1.5 sm:pt-2 space-y-1.5 sm:space-y-2">
+
+        <!-- 최상단 금일 예방점검 흐름 게시판 (은은한 바다 그라데이션 · PC 1줄 / 모바일 초슬림) -->
+        <section id="today-schedule-board" class="ocean-notice-card rounded-xl sm:rounded-2xl overflow-hidden">
+            <!-- 은은한 바다 물결 실루엣 배경 -->
+            <svg aria-hidden="true" viewBox="0 0 1200 120" preserveAspectRatio="none"
+                class="pointer-events-none select-none absolute inset-x-0 bottom-0 w-full h-7 sm:h-9 opacity-45">
+                <path d="M0,74 C180,108 360,36 580,68 C800,100 990,42 1200,66 L1200,120 L0,120 Z" fill="rgba(186,230,253,0.45)"></path>
+                <path d="M0,90 C220,62 430,114 680,84 C910,56 1060,96 1200,82 L1200,120 L0,120 Z" fill="rgba(165,243,252,0.42)"></path>
+            </svg>
+
+            <div class="relative z-10">
+                <!-- PC · 모바일 공통: 단 1줄 자동 슬로우모션 전광판 바 -->
+                <div class="px-2 sm:px-2.5 md:px-3 py-1 sm:py-1.5 flex flex-nowrap items-center gap-1.5 sm:gap-2 min-h-[34px] sm:min-h-[40px]">
+                    <!-- 좌측 고정: 날짜 · 건수 (PC는 파도 아이콘·파트명 포함) -->
+                    <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                        <i data-lucide="waves" class="hidden sm:inline-block w-3.5 h-3.5 text-sky-600 shrink-0"></i>
+                        <span id="today-board-part-pill" class="hidden md:inline text-[11px] font-black text-sky-950 tracking-tight">터빈전기</span>
+                        <span id="today-board-date-pill" class="text-[10.5px] sm:text-[11px] font-extrabold text-sky-900 whitespace-nowrap">-</span>
+                        <span id="today-board-count-pill" class="px-1.5 py-0.5 rounded-full bg-gradient-to-r from-sky-600 to-cyan-600 text-white text-[9.5px] sm:text-[10px] font-black leading-none shrink-0">-</span>
+                    </div>
+
+                    <span class="w-px h-3.5 sm:h-4 bg-sky-300/60 shrink-0"></span>
+
+                    <!-- 중앙: 오른쪽→왼쪽 자동 슬로우모션 바다 전광판 (순수 보기 전용) -->
+                    <div id="today-board-ticker" class="flex-1 min-w-0 ocean-ticker-viewport select-none pointer-events-none">
+                        <!-- Dynamic Auto Slow-Motion Signboard -->
+                    </div>
+
+                    <span class="w-px h-3.5 sm:h-4 bg-sky-300/60 shrink-0"></span>
+
+                    <!-- 우측 끝 고정: 충남 보령시 실시간 날씨 · 온도 · 습도 -->
+                    <div class="flex items-center shrink-0">
+                        <button type="button" id="boryeong-weather-pill" onclick="loadBoryeongWeather(true)"
+                            title="충남 보령시 실시간 날씨 · 온도 · 습도 (클릭하여 새로고침)"
+                            class="ocean-glass-ctrl inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 h-5 sm:h-6 rounded-md sm:rounded-lg text-[9.5px] sm:text-[10.5px] font-extrabold text-sky-950 hover:bg-white/90 active:scale-95 transition-all shrink-0">
+                            <span id="boryeong-weather-icon" class="leading-none text-[11px] sm:text-xs">🌤️</span>
+                            <span class="text-sky-800/80 font-bold">보령</span>
+                            <span id="boryeong-weather-text" class="text-sky-950 font-black whitespace-nowrap">확인중…</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
 
         <!-- Demo / GAS Setup Notice -->
         <div id="setup-banner"
@@ -185,7 +288,7 @@
         </div>
 
         <!-- 상단 컨트롤 패널 -->
-        <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
+        <section class="bg-white rounded-2xl border border-slate-200 p-2.5 sm:p-3 md:p-4 shadow-sm space-y-2.5 sm:space-y-3">
             <!-- 1단계: 담당 파트 선택 (5개 파트 + 기타 공용) -->
             <div>
                 <div class="flex items-center justify-between gap-2 mb-1.5">
@@ -201,22 +304,28 @@
                 </div>
             </div>
 
-            <!-- 2단계: 선택된 파트의 예방점검 주기 (주간 / 월간 / 분기) + 우측 종합 검토(관리자 확인) -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <span class="w-1.5 h-4 rounded-full bg-blue-600"></span>
-                    <span class="text-xs font-extrabold text-slate-700" id="cycle-bar-title">예방점검 주기 선택</span>
+            <!-- 2단계: 선택된 파트의 예방점검 주기 (주간 / 월간 / 분기 / 반기) + 우측 주기표·종합 검토 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2 sm:p-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+                <div class="order-1 flex items-center gap-1.5 shrink-0 min-w-0">
+                    <span class="w-1.5 h-3.5 sm:h-4 rounded-full bg-blue-600 shrink-0"></span>
+                    <span class="text-xs font-extrabold text-slate-700 truncate" id="cycle-bar-title">예방점검 주기 선택</span>
                 </div>
-                <div class="flex items-center justify-between sm:justify-end gap-2 flex-1 min-w-0">
-                    <div id="cycle-buttons-bar" class="flex flex-wrap items-center gap-1.5">
-                        <!-- Dynamic Weekly / Monthly / Quarterly Buttons -->
-                    </div>
+                <div class="order-2 sm:order-3 flex items-center gap-1.5 shrink-0">
+                    <a id="schedule-page-link" href="./schedule.html"
+                        class="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs md:text-sm font-black bg-white hover:bg-sky-50 border border-sky-300 text-sky-800 shadow-sm flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                        title="연간 예방점검 주기표 자동 생성 · 인쇄 · 엑셀">
+                        <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-sky-600"></i>
+                        <span>주기표</span>
+                    </a>
                     <a id="review-page-link" href="./review.html"
-                        class="px-3 py-1.5 rounded-lg text-xs md:text-sm font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                        class="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs md:text-sm font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 flex items-center gap-1 shrink-0 active:scale-95 transition-all"
                         title="선택한 파트의 예방점검 종합 검토 및 관리자 확인">
                         <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i>
                         <span>종합 검토</span>
                     </a>
+                </div>
+                <div id="cycle-buttons-bar" class="order-3 sm:order-2 w-full sm:w-auto sm:ml-auto flex items-center gap-1.5">
+                    <!-- Dynamic Weekly / Monthly / Quarterly / Semi-Annual Buttons -->
                 </div>
             </div>
 
@@ -586,6 +695,7 @@
         class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs md:text-sm font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
     </div>
 
+    <script src="./schedule-engine.js"></script>
     <script>
         // =========================================================================
         // [중요] Apps Script 배포 후 발급받은 웹 앱 URL (.../exec)을 아래 따옴표 안에 넣으세요!
@@ -877,11 +987,30 @@
             valueInputMode = readValueInputMode();
             updateInputModeButtonUI();
             initKbdAssistListeners();
+            const urlPart = new URLSearchParams(window.location.search).get('part');
+            if (urlPart && PARTS.some(p => p.id === urlPart)) {
+                activePartId = urlPart;
+            }
+            renderTodayScheduleBoard();
+            if (window.OnePlantScheduleEngine && window.OnePlantScheduleEngine.fetchServerState) {
+                window.OnePlantScheduleEngine.fetchServerState().then((res) => {
+                    if (res && res.synced && res.hasServerData) {
+                        renderTodayScheduleBoard();
+                    }
+                }).catch(() => {});
+            }
+            loadBoryeongWeather(false);
+            setInterval(() => loadBoryeongWeather(false), 15 * 60 * 1000);
             lucide.createIcons();
             updateLiveClock();
             setInterval(updateLiveClock, 10000);
             loadFromSheet(false, readLastSheetName());
             setTimeout(() => refreshOcrQueueBadge(), 1200);
+            window.addEventListener('storage', (e) => {
+                if (!e || !e.key || e.key.indexOf('oneplant_pi_schedule_') === 0) {
+                    renderTodayScheduleBoard();
+                }
+            });
         });
 
         function setSyncPill(mode, text) {
@@ -1854,7 +1983,7 @@
                 if (targetSheet) {
                     return `
                         <button type="button" onclick="selectCycleSheet('${escapeAttr(targetSheet)}')"
-                            class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
+                            class="flex-1 sm:flex-none text-center px-2 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border whitespace-nowrap transition-all active:scale-95 ${isCurrent
                                 ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
                             ${escapeHtml(c.label)}
@@ -1862,24 +1991,26 @@
                 }
                 return `
                     <button type="button" onclick="showMissingCycleToast('${c.id}')"
-                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-300 bg-slate-100/70 text-slate-400">
+                        class="flex-1 sm:flex-none text-center px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs md:text-sm font-bold border border-dashed border-slate-300 bg-slate-100/70 text-slate-400 truncate">
                         ${escapeHtml(c.label)} (미등록)
                     </button>`;
             }).join('');
 
-            // 해당 파트에 속하지만 주간/월간/분기가 아닌 추가 탭이 있는 경우 (예: '기타' 단일 공용 탭)
+            // 해당 파트에 속하지만 주간/월간/분기가 아닌 추가 탭이 있는 경우 (예: 보일러전기(반기) -> '반기', 기타 -> '기타')
             const extraPartSheets = findAnySheetsForPart(activePart).filter(name => !matchedTabs.has(name));
             if (matchedTabs.size === 0 && extraPartSheets.length > 0) {
                 cycleHtml = '';
             }
             extraPartSheets.forEach((name, idx) => {
                 const isCurrent = name === sheetData.activeSheet;
+                const parenMatch = String(name || '').trim().match(/\(([^)]+)\)\s*$/);
+                const shortLabel = (parenMatch && parenMatch[1]) ? parenMatch[1].trim() : name;
                 cycleHtml += `
-                    <button type="button" onclick="selectExtraSheet(${idx})"
-                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
+                    <button type="button" onclick="selectExtraSheet(${idx})" title="${escapeAttr(name)}"
+                        class="flex-1 sm:flex-none text-center px-2 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border whitespace-nowrap transition-all active:scale-95 ${isCurrent
                             ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
-                        ${escapeHtml(name)}
+                        ${escapeHtml(shortLabel)}
                     </button>`;
             });
 
@@ -1893,7 +2024,260 @@
                 reviewLink.href = `./review.html?${params.toString()}`;
             }
 
+            const scheduleLink = document.getElementById('schedule-page-link');
+            if (scheduleLink) {
+                scheduleLink.href = `./schedule.html?part=${encodeURIComponent(activePart.id)}`;
+            }
+
+            renderTodayScheduleBoard();
             lucide.createIcons();
+        }
+
+        // ================= 금일 예방점검 자동 슬로우모션 전광판 (주기표 기반) =================
+        let oceanTickerRafId = null;
+        let oceanTickerX = 0;
+        let oceanTickerLastTs = 0;
+        let oceanTickerPaused = false;
+        const OCEAN_TICKER_SPEED_PX_SEC = 46; // 부드러운 슬로우모션 (초당 약 46px)
+
+        function stopOceanSignboardLoop() {
+            if (oceanTickerRafId) {
+                cancelAnimationFrame(oceanTickerRafId);
+                oceanTickerRafId = null;
+            }
+        }
+
+        function startOceanSignboardLoop() {
+            stopOceanSignboardLoop();
+            const viewport = document.getElementById('today-board-ticker');
+            const track = viewport ? viewport.querySelector('.ocean-ticker-track') : null;
+            if (!viewport || !track) return;
+
+            const initVpW = viewport.clientWidth || 320;
+            // 첫 진입 시 오른쪽 안쪽에서 바로 움직이는 모습이 보이도록 시작 → 왼쪽 끝으로 사라지면 오른쪽 끝에서 재등장
+            oceanTickerX = Math.max(20, initVpW * 0.62);
+            oceanTickerLastTs = 0;
+            track.style.transform = `translate3d(${oceanTickerX.toFixed(1)}px, 0, 0)`;
+
+            const tick = (ts) => {
+                if (!document.body.contains(track)) {
+                    oceanTickerRafId = null;
+                    return;
+                }
+                if (oceanTickerLastTs === 0) oceanTickerLastTs = ts;
+                const dt = Math.min(0.08, Math.max(0, (ts - oceanTickerLastTs) / 1000));
+                oceanTickerLastTs = ts;
+
+                if (!oceanTickerPaused) {
+                    const vpW = viewport.clientWidth || 320;
+                    const trackW = track.scrollWidth || 180;
+                    oceanTickerX -= OCEAN_TICKER_SPEED_PX_SEC * dt;
+                    if (oceanTickerX < -trackW - 14) {
+                        oceanTickerX = vpW + 8;
+                    }
+                    track.style.transform = `translate3d(${oceanTickerX.toFixed(1)}px, 0, 0)`;
+                }
+                oceanTickerRafId = requestAnimationFrame(tick);
+            };
+            oceanTickerRafId = requestAnimationFrame(tick);
+        }
+
+        function formatShortScheduleName(rawName) {
+            return String(rawName || '')
+                .replace(/\s*\([^)]*(?:주간|월간|분기|격주)[^)]*\)\s*/g, '')
+                .replace(/\s+/g, ' ')
+                .trim() || String(rawName || '');
+        }
+
+        function jumpToScheduledCycle(cycleId, itemName) {
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const cycle = CYCLES.find(c => c.id === cycleId) || CYCLES[0];
+            const targetSheet = findSheetForPartAndCycle(activePart, cycle);
+            if (!targetSheet) {
+                showMissingCycleToast(cycle.id);
+                return;
+            }
+            if (targetSheet !== sheetData.activeSheet) {
+                selectCycleSheet(targetSheet);
+                showToast(`[${activePart.label} · ${cycle.label}] 시트로 이동합니다.`);
+            } else {
+                const container = document.getElementById('blocks-container');
+                if (container) container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                showToast(`${formatShortScheduleName(itemName)} · 현재 [${cycle.label}] 시트입니다.`);
+            }
+        }
+
+        function getTodayBoardMarkBadgeHtml(val) {
+            if (val === 'monthly') {
+                return `<span class="px-1.5 py-0.5 rounded bg-sky-700 text-white text-[9.5px] font-black leading-none shrink-0">월간</span>`;
+            }
+            if (val === 'quarterly') {
+                return `<span class="px-1.5 py-0.5 rounded bg-teal-700 text-white text-[9.5px] font-black leading-none shrink-0">분기</span>`;
+            }
+            return `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9.5px] font-black leading-none shrink-0">주간</span>`;
+        }
+
+        // ================= 보령시 실시간 날씨 · 온도 · 습도 (Open-Meteo) =================
+        const BORYEONG_WEATHER_CACHE_KEY = 'oneplant_boryeong_weather_v1';
+        const BORYEONG_WEATHER_TTL_MS = 15 * 60 * 1000;
+
+        function decodeWmoWeather(code) {
+            const c = Number(code);
+            if (c === 0) return { icon: '☀️', label: '맑음' };
+            if (c === 1 || c === 2) return { icon: '🌤️', label: '구름조금' };
+            if (c === 3) return { icon: '☁️', label: '흐림' };
+            if (c === 45 || c === 48) return { icon: '🌫️', label: '안개' };
+            if (c >= 51 && c <= 57) return { icon: '🌦️', label: '이슬비' };
+            if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return { icon: '🌧️', label: '비' };
+            if ((c >= 71 && c <= 77) || c === 85 || c === 86) return { icon: '❄️', label: '눈' };
+            if (c >= 95 && c <= 99) return { icon: '⛈️', label: '뇌우' };
+            return { icon: '⛅', label: '흐림' };
+        }
+
+        function renderBoryeongWeatherUI(data) {
+            const pill = document.getElementById('boryeong-weather-pill');
+            const iconEl = document.getElementById('boryeong-weather-icon');
+            const textEl = document.getElementById('boryeong-weather-text');
+            if (!pill || !iconEl || !textEl || !data) return;
+
+            const info = decodeWmoWeather(data.code);
+            const tempStr = (typeof data.temp === 'number' && !isNaN(data.temp)) ? `${Math.round(data.temp)}°` : '-';
+            const tempExact = (typeof data.temp === 'number' && !isNaN(data.temp)) ? `${data.temp.toFixed(1)}°C` : '-';
+            const humStr = (typeof data.humidity === 'number' && !isNaN(data.humidity)) ? `${Math.round(data.humidity)}%` : '-';
+
+            iconEl.textContent = info.icon;
+            textEl.innerHTML = `<span class="hidden lg:inline font-bold text-sky-900 mr-1">${escapeHtml(info.label)}</span><span>${tempStr}</span><span class="text-sky-400 mx-0.5">·</span><span class="text-sky-700 font-extrabold">${humStr}</span>`;
+            pill.title = `충남 보령시 · ${info.label} · 기온 ${tempExact} · 습도 ${humStr} (클릭 시 새로고침)`;
+        }
+
+        async function loadBoryeongWeather(forceRefresh) {
+            try {
+                const raw = localStorage.getItem(BORYEONG_WEATHER_CACHE_KEY);
+                if (raw) {
+                    const cached = JSON.parse(raw);
+                    if (cached && typeof cached.ts === 'number') {
+                        renderBoryeongWeatherUI(cached);
+                        if (!forceRefresh && (Date.now() - cached.ts) < BORYEONG_WEATHER_TTL_MS) {
+                            return;
+                        }
+                    }
+                }
+            } catch {}
+
+            try {
+                const url = 'https://api.open-meteo.com/v1/forecast?latitude=36.3334&longitude=126.6129&current=temperature_2m,relative_humidity_2m,weather_code&timezone=Asia%2FSeoul';
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) throw new Error('weather fetch failed');
+                const json = await res.json();
+                const cur = json && json.current;
+                if (!cur) return;
+                const payload = {
+                    temp: Number(cur.temperature_2m),
+                    humidity: Number(cur.relative_humidity_2m),
+                    code: Number(cur.weather_code),
+                    ts: Date.now()
+                };
+                try { localStorage.setItem(BORYEONG_WEATHER_CACHE_KEY, JSON.stringify(payload)); } catch {}
+                renderBoryeongWeatherUI(payload);
+                if (forceRefresh) {
+                    const info = decodeWmoWeather(payload.code);
+                    showToast(`보령시 날씨 갱신: ${info.icon} ${info.label} ${payload.temp.toFixed(1)}°C · 습도 ${Math.round(payload.humidity)}%`);
+                }
+            } catch {
+                const textEl = document.getElementById('boryeong-weather-text');
+                if (textEl && textEl.textContent === '확인중…') {
+                    textEl.textContent = '연결 대기';
+                }
+            }
+        }
+
+        function renderTodayScheduleBoard() {
+            const board = document.getElementById('today-schedule-board');
+            const ticker = document.getElementById('today-board-ticker');
+            if (!board || !ticker || !window.OnePlantScheduleEngine) return;
+
+            const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
+            const summary = window.OnePlantScheduleEngine.getDateAndWeekSummary(activePart.id, new Date());
+            const { hasRules, dayInfo, nextScheduled } = summary;
+
+            const partPill = document.getElementById('today-board-part-pill');
+            if (partPill) partPill.textContent = activePart.label;
+
+            const datePill = document.getElementById('today-board-date-pill');
+            if (datePill) {
+                const holTxt = dayInfo.holidayName ? `·${dayInfo.holidayName}` : '';
+                datePill.textContent = `${dayInfo.month}/${dayInfo.day}(${dayInfo.weekdayKo})${holTxt}`;
+                datePill.className = dayInfo.holidayName || dayInfo.isWeekend
+                    ? 'text-[11px] font-extrabold text-rose-600 whitespace-nowrap'
+                    : 'text-[11px] font-extrabold text-sky-900 whitespace-nowrap';
+            }
+
+            const countPill = document.getElementById('today-board-count-pill');
+            if (countPill) {
+                if (!hasRules) {
+                    countPill.textContent = '미등록';
+                    countPill.className = 'px-1.5 py-0.5 rounded-full bg-white/75 text-sky-800/70 border border-sky-200/70 text-[10px] font-extrabold leading-none shrink-0';
+                } else if (dayInfo.items.length > 0) {
+                    countPill.textContent = `${dayInfo.items.length}건`;
+                    countPill.className = 'px-1.5 py-0.5 rounded-full bg-gradient-to-r from-sky-600 to-cyan-600 text-white text-[10px] font-black leading-none shrink-0';
+                } else {
+                    countPill.textContent = '없음';
+                    countPill.className = 'px-1.5 py-0.5 rounded-full bg-white/75 text-sky-800/70 border border-sky-200/70 text-[10px] font-extrabold leading-none shrink-0';
+                }
+            }
+
+            // 중앙 전광판(오른쪽 → 왼쪽 자동 슬로우모션 · 순수 보기 전용)
+            if (!hasRules) {
+                stopOceanSignboardLoop();
+                ticker.style.webkitMaskImage = 'none';
+                ticker.style.maskImage = 'none';
+                ticker.innerHTML = `
+                    <div class="w-full h-[22px] sm:h-[26px] flex items-center text-[11px] text-sky-900/75 font-semibold min-w-0">
+                        <span class="truncate"><b class="text-sky-950">${escapeHtml(activePart.label)}</b> 연간 주기표 미등록</span>
+                    </div>`;
+                return;
+            }
+
+            ticker.style.webkitMaskImage = '';
+            ticker.style.maskImage = '';
+
+            if (dayInfo.items.length === 0) {
+                const reasonTxt = dayInfo.holidayName
+                    ? `${dayInfo.holidayName} · 금일 정기 예방점검 없음`
+                    : (dayInfo.isWeekend ? '주말 · 금일 정기 예방점검 없음' : '금일 예정된 정기 예방점검 없음');
+                let nextChunk = '';
+                if (nextScheduled) {
+                    const firstNm = formatShortScheduleName(nextScheduled.items[0].name);
+                    const moreCnt = nextScheduled.items.length > 1 ? ` 외 ${nextScheduled.items.length - 1}건` : '';
+                    nextChunk = `
+                        <span class="ocean-notice-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-sky-900 text-[10.5px] font-extrabold shrink-0">
+                            <span>다음 예정 ${nextScheduled.month}/${nextScheduled.day}(${nextScheduled.weekdayKo}) · ${escapeHtml(firstNm)}${moreCnt}</span>
+                        </span>`;
+                }
+                ticker.innerHTML = `
+                    <div class="ocean-ticker-track">
+                        <span class="text-[11px] font-bold text-sky-900/85 whitespace-nowrap">${escapeHtml(reasonTxt)}</span>
+                        ${nextChunk}
+                    </div>`;
+            } else {
+                const itemsHtml = dayInfo.items.map((it) => {
+                    const shortName = formatShortScheduleName(it.name);
+                    return `
+                        <span class="ocean-notice-chip inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-lg sm:rounded-xl whitespace-nowrap">
+                            ${getTodayBoardMarkBadgeHtml(it.val)}
+                            <span class="text-[11px] sm:text-[11.5px] font-extrabold text-slate-800 leading-none">${escapeHtml(shortName)}</span>
+                            ${it.isManual ? `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"></span>` : ''}
+                        </span>`;
+                }).join('');
+
+                ticker.innerHTML = `
+                    <div class="ocean-ticker-track">
+                        <span class="text-[11px] font-extrabold text-sky-800/85 whitespace-nowrap">오늘 예방점검</span>
+                        ${itemsHtml}
+                    </div>`;
+            }
+
+            startOceanSignboardLoop();
         }
 
         function showMissingCycleToast(cycleId) {

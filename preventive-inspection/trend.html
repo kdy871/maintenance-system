@@ -1268,6 +1268,12 @@
             };
         }
 
+        function isStoppedStatusValue(rawVal) {
+            const s = String(rawVal || '').trim();
+            if (!s) return false;
+            return /정지|대기|미가동|운휴|휴지|점검제외|^\s*(off|stop|stopped|standby)\s*$/i.test(s);
+        }
+
         function computePaddedYRange(vals) {
             let minY = Math.min(...vals);
             let maxY = Math.max(...vals);
@@ -1552,19 +1558,93 @@
             }).join('');
 
             renderedChartTips = [];
-            const drawSeriesLines = (seriesArr, toYFn, totalLinesCount) => seriesArr.map((s) => {
-                const validCoords = [];
-                s.pts.forEach((p, idx) => {
-                    if (p.val === null || isNaN(p.val)) return;
-                    validCoords.push({ x: Number(toX(idx).toFixed(1)), y: Number(toYFn(p.val).toFixed(1)), p });
+
+            // 정지(정지중/대기중/미가동 등) 날짜 구간 세로 음영 + [정지] 배지 생성
+            const buildStopOverlayHtml = (seriesArr, yTop, yBot, showTopBadge) => {
+                if (!seriesArr || seriesArr.length === 0 || chronoCols.length === 0) return '';
+                const bandHalfW = Math.min(26, Math.max(8, colSpacing * 0.28));
+                const plotHeight = Math.max(20, yBot - yTop);
+                let out = '';
+
+                chronoCols.forEach((c, idx) => {
+                    const stoppedNames = [];
+                    const stoppedLabels = new Set();
+                    let nonNumericCount = 0;
+                    seriesArr.forEach(s => {
+                        const p = s.pts && s.pts[idx];
+                        if (!p) return;
+                        if (p.val === null || isNaN(p.val)) {
+                            nonNumericCount++;
+                            if (isStoppedStatusValue(p.rawVal)) {
+                                stoppedNames.push(`${s.name}: ${p.rawVal}`);
+                                stoppedLabels.add(p.rawVal);
+                            }
+                        }
+                    });
+                    if (stoppedNames.length === 0) return;
+
+                    const allStopped = stoppedNames.length === seriesArr.length;
+                    const x = toX(idx);
+                    const rx = Math.max(padL, x - bandHalfW);
+                    const rw = Math.min(svgW - padR, x + bandHalfW) - rx;
+                    const labelArr = Array.from(stoppedLabels);
+                    const badgeTxt = allStopped
+                        ? (labelArr.length === 1 && labelArr[0].length <= 4 ? labelArr[0] : '정지')
+                        : '일부정지';
+                    const tip = `${c.shortLabel} ${allStopped ? '전체 정지' : '일부 정지'} (${stoppedNames.slice(0, 4).join(', ')}${stoppedNames.length > 4 ? ` 외 ${stoppedNames.length - 4}건` : ''})`;
+                    const tipIdx = renderedChartTips.push(tip) - 1;
+
+                    const rectOpacity = allStopped ? '0.6' : '0.32';
+                    const badgeW = Math.max(30, badgeTxt.length * 10 + 10);
+                    const badgeY = yTop + 4;
+
+                    out += `
+                        <g class="cursor-pointer" onclick="showIndexedToast('chart', ${tipIdx}, 4500)">
+                            <title>${escapeHtml(tip)}</title>
+                            ${rw > 2 ? `<rect x="${rx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${rw.toFixed(1)}" height="${plotHeight.toFixed(1)}" rx="3" fill="#e2e8f0" fill-opacity="${rectOpacity}" />` : ''}
+                            <line x1="${x.toFixed(1)}" y1="${yTop.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yBot.toFixed(1)}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 3" />
+                            ${showTopBadge ? `
+                            <rect x="${(x - badgeW / 2).toFixed(1)}" y="${badgeY.toFixed(1)}" width="${badgeW}" height="15" rx="7.5" fill="${allStopped ? '#475569' : '#64748b'}" />
+                            <text x="${x.toFixed(1)}" y="${(badgeY + 10.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">${escapeHtml(badgeTxt)}</text>` : ''}
+                        </g>`;
                 });
-                if (validCoords.length === 0) return '';
-                const polyStr = validCoords.map(c => `${c.x},${c.y}`).join(' ');
+                return out;
+            };
+
+            // 꺾은선 렌더링: 중간에 정지중/N/A/빈값(val === null)이 끼면 선을 이어붙이지 않고 세그먼트 단위로 깔끔하게 끊어줌
+            const drawSeriesLines = (seriesArr, toYFn, totalLinesCount) => seriesArr.map((s) => {
+                const segments = [];
+                let currentSeg = [];
+                const allValidCoords = [];
+
+                s.pts.forEach((p, idx) => {
+                    if (p.val === null || isNaN(p.val)) {
+                        if (currentSeg.length > 0) {
+                            segments.push(currentSeg);
+                            currentSeg = [];
+                        }
+                        return;
+                    }
+                    const pt = { x: Number(toX(idx).toFixed(1)), y: Number(toYFn(p.val).toFixed(1)), p };
+                    currentSeg.push(pt);
+                    allValidCoords.push(pt);
+                });
+                if (currentSeg.length > 0) segments.push(currentSeg);
+                if (allValidCoords.length === 0) return '';
+
                 const dotR = colSpacing < 18 ? 2.8 : 4.2;
-                const dots = validCoords.map((c, ci) => {
+                const dashAttr = s.dashed ? 'stroke-dasharray="5 3"' : (s.isRightAxisDash ? 'stroke-dasharray="6 3"' : '');
+                const polylinesHtml = segments
+                    .filter(seg => seg.length >= 2)
+                    .map(seg => {
+                        const polyStr = seg.map(c => `${c.x},${c.y}`).join(' ');
+                        return `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" ${dashAttr} stroke-linecap="round" stroke-linejoin="round" points="${polyStr}" />`;
+                    }).join('');
+
+                const dots = allValidCoords.map((c, ci) => {
                     const tip = `${s.name} (${c.p.col.shortLabel}): ${c.p.rawVal}${c.p.note ? ' · 메모: ' + c.p.note : ''}`;
                     const tipIdx = renderedChartTips.push(tip) - 1;
-                    const showText = (totalLinesCount <= 2 && colSpacing >= 34) || ci === validCoords.length - 1;
+                    const showText = (totalLinesCount <= 2 && colSpacing >= 34) || ci === allValidCoords.length - 1;
                     return `
                         <g class="cursor-pointer" onclick="showIndexedToast('chart', ${tipIdx}, 4000)">
                             <circle cx="${c.x}" cy="${c.y}" r="${dotR}" fill="#ffffff" stroke="${s.color}" stroke-width="2.2">
@@ -1573,10 +1653,8 @@
                             ${showText ? `<text x="${c.x}" y="${c.y - 8}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${s.color}">${c.p.val}</text>` : ''}
                         </g>`;
                 }).join('');
-                const dashAttr = s.dashed ? 'stroke-dasharray="5 3"' : (s.isRightAxisDash ? 'stroke-dasharray="6 3"' : '');
-                return `
-                    ${validCoords.length >= 2 ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" ${dashAttr} stroke-linecap="round" stroke-linejoin="round" points="${polyStr}" />` : ''}
-                    ${dots}`;
+
+                return `${polylinesHtml}${dots}`;
             }).join('');
 
             const svgSizeStyle = chartFitWidth
@@ -1653,6 +1731,7 @@
                             <text x="${svgW - padR}" y="${Number(ly) - 3}" text-anchor="end" font-size="9.5" font-weight="800" fill="#0284c7">하한 ${grpThreshold.min}</text>`;
                     }
 
+                    bandsHtml += buildStopOverlayHtml(grp.series, yTop, yBot, true);
                     bandsHtml += drawSeriesLines(grpSeries, toY, grpSeries.length);
                 });
 
@@ -1754,6 +1833,7 @@
             }
 
             const xLabelsHtml = buildXLabels(svgH - 10);
+            const stopOverlayHtml = buildStopOverlayHtml(visibleBaseSeries, padT, padT + plotH, true);
             const totalLines = leftSeries.length + rightSeries.length;
             const linesHtml = drawSeriesLines(leftSeries, toYLeft, totalLines)
                 + (toYRight ? drawSeriesLines(rightSeries, toYRight, totalLines) : '');
@@ -1761,6 +1841,7 @@
             svgWrap.innerHTML = `
                 <svg id="trend-main-svg" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" style="${svgSizeStyle}">
                     ${gridHtml}
+                    ${stopOverlayHtml}
                     ${limitHtml}
                     ${xLabelsHtml}
                     ${linesHtml}
