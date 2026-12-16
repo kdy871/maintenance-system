@@ -91,11 +91,11 @@
     <!-- 메인 컨텐츠 -->
     <main class="max-w-7xl w-full mx-auto px-3 md:px-6 pt-3 pb-16 space-y-3 flex-1">
 
-        <!-- 1. 담당 파트 선택(예방점검과 동일 1탭 6버튼) · 주기 전환 + 연도/월/주차 이력 탐색기 + KPI -->
-        <section class="bg-white rounded-2xl border border-slate-200 p-3 md:p-4 shadow-sm space-y-3">
+        <!-- 1. 담당 파트 선택(예방점검과 동일 1탭 6버튼) · 주기 전환 + 컴팩트 기간 조회 + 진행률 -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-2.5 md:p-3.5 shadow-sm space-y-2">
             <!-- 1단계: 담당 파트 선택 (1회 터치 즉시 전환 · 예방점검과 동일 배치) -->
             <div>
-                <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center justify-between gap-2 mb-1">
                     <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
                     <span id="active-sheet-label" class="text-[10px] font-bold text-slate-400 truncate">연동 시트: -</span>
                 </div>
@@ -104,117 +104,108 @@
                 </div>
             </div>
 
-            <!-- 2단계: 선택된 파트의 주기 (주간 / 월간 / 분기) + 우측 트렌드 버튼 -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <span class="w-1.5 h-4 rounded-full bg-indigo-600"></span>
-                    <span id="part-title-label" class="text-xs font-extrabold text-slate-700">터빈전기 · 종합 검토</span>
-                </div>
-                <div class="flex items-center justify-between sm:justify-end gap-2 flex-1 min-w-0">
-                    <div id="cycle-tabs-bar" class="flex flex-wrap items-center gap-1.5">
-                        <!-- 주간 / 월간 / 분기 탭 (각각 독립 확인) -->
+            <!-- 2단계: 선택된 파트의 주기 (주간 / 월간 / 분기 / 반기) + 우측 트렌드 버튼 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2 sm:px-2.5 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                <div class="flex items-center justify-between gap-2 shrink-0">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="w-1.5 h-3.5 rounded-full bg-indigo-600 shrink-0"></span>
+                        <span id="part-title-label" class="text-xs font-extrabold text-slate-700 truncate">터빈전기 · 종합 검토</span>
                     </div>
                     <button type="button" onclick="openTrendPage()"
-                        class="px-3 py-1.5 rounded-lg text-xs md:text-sm font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                        class="sm:hidden px-2.5 py-1 rounded-lg text-[11px] font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                        title="선택한 시트/블록의 시계열 트렌드 비교 페이지 열기">
+                        <i data-lucide="trending-up" class="w-3 h-3"></i>
+                        <span>트렌드</span>
+                    </button>
+                </div>
+                <div class="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 flex-1 min-w-0">
+                    <div id="cycle-tabs-bar" class="flex items-center gap-1.5 w-full sm:w-auto">
+                        <!-- 주간 / 월간 / 분기 / 반기 탭 -->
+                    </div>
+                    <button type="button" onclick="openTrendPage()"
+                        class="hidden sm:inline-flex px-3 py-1.5 rounded-lg text-xs md:text-sm font-black bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 items-center gap-1 shrink-0 active:scale-95 transition-all"
                         title="선택한 시트/블록의 시계열 트렌드 비교 페이지 열기">
                         <i data-lucide="trending-up" class="w-3.5 h-3.5"></i>
-                        <span class="sm:hidden">트렌드</span>
-                        <span class="hidden sm:inline">트렌드 비교</span>
+                        <span>트렌드 비교</span>
                     </button>
                 </div>
             </div>
 
-            <!-- 기간 / 과거 이력 탐색기 (2025년 · 2026년 → 1월~12월 → 주차/회차) -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="text-[11px] font-extrabold text-slate-500 mr-0.5 flex items-center gap-1">
-                            <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-indigo-600"></i>
-                            <span>기간 조회</span>
-                        </span>
-                        <div id="archive-year-tabs" class="flex items-center gap-1">
-                            <!-- 2025년 / 2026년 ... -->
-                        </div>
-                    </div>
+            <!-- 기간 조회 컴팩트 1줄 바 (연도 · 월 · 주차 각각 클릭 시 펼침) -->
+            <div id="archive-picker-wrap" class="relative rounded-xl bg-slate-50 border border-slate-200/80 px-2 py-1.5 sm:px-2.5 space-y-1.5">
+                <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="hidden sm:inline-flex items-center gap-1 text-[11px] font-extrabold text-slate-500 shrink-0 mr-0.5">
+                        <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        <span>기간</span>
+                    </span>
+                    <button type="button" id="archive-year-btn" onclick="toggleArchivePicker('year', event)"
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black shrink-0 transition-all active:scale-95">
+                        <span id="archive-year-btn-label">2026년</span>
+                        <i data-lucide="chevron-down" id="archive-year-chevron" class="w-3 h-3 text-slate-300 transition-transform duration-150"></i>
+                    </button>
+                    <button type="button" id="archive-month-btn" onclick="toggleArchivePicker('month', event)"
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black shrink-0 transition-all active:scale-95">
+                        <span id="archive-month-btn-label">12월</span>
+                        <i data-lucide="chevron-down" id="archive-month-chevron" class="w-3 h-3 text-indigo-200 transition-transform duration-150"></i>
+                    </button>
+                    <button type="button" id="archive-week-btn" onclick="toggleArchivePicker('week', event)"
+                        class="inline-flex items-center justify-between gap-1 px-2 py-1 rounded-lg bg-white hover:bg-indigo-50/70 border border-slate-200 text-slate-800 text-[11px] font-extrabold min-w-0 flex-1 sm:flex-none transition-all active:scale-95">
+                        <span id="archive-week-btn-label" class="truncate">주차 선택</span>
+                        <i data-lucide="chevron-down" id="archive-week-chevron" class="w-3 h-3 text-slate-400 shrink-0 transition-transform duration-150"></i>
+                    </button>
                     <button type="button" id="btn-jump-latest" onclick="jumpToLatestSnapshot()"
-                        class="hidden px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm transition-colors">
-                        ↺ 최신(현재)으로
+                        class="hidden px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-extrabold shadow-sm shrink-0 transition-colors">
+                        ↺ 현재
                     </button>
                 </div>
 
-                <!-- 1월 ~ 12월 버튼 그리드 -->
-                <div id="archive-month-grid" class="grid grid-cols-6 sm:grid-cols-12 gap-1">
-                    <!-- 1월 ~ 12월 -->
+                <!-- 클릭 시 펼쳐지는 연도 선택 패널 -->
+                <div id="archive-year-panel" class="hidden pt-1.5 border-t border-slate-200/80">
+                    <div id="archive-year-tabs" class="flex flex-wrap items-center gap-1">
+                        <!-- 2026년 ... -->
+                    </div>
                 </div>
 
-                <!-- 선택 월의 주차 / 회차 선택 칩 -->
-                <div id="archive-period-chips" class="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <!-- 예: 12월 1주차 (현재), 11월 4주차 ... -->
+                <!-- 클릭 시 펼쳐지는 1월 ~ 12월 선택 패널 -->
+                <div id="archive-month-panel" class="hidden pt-1.5 border-t border-slate-200/80">
+                    <div id="archive-month-grid" class="grid grid-cols-6 sm:grid-cols-12 gap-1">
+                        <!-- 1월 ~ 12월 -->
+                    </div>
+                </div>
+
+                <!-- 클릭 시 펼쳐지는 주차 / 회차 선택 패널 (블록 드롭다운 형식 · 해당 월 주차만 표시) -->
+                <div id="archive-week-panel" class="hidden pt-1.5">
+                    <div class="rounded-xl bg-white border border-slate-200 shadow-lg overflow-hidden">
+                        <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                            <span id="archive-week-panel-title" class="text-[11px] font-extrabold text-slate-600">주차 목록</span>
+                            <span id="archive-week-panel-count" class="text-[10.5px] font-bold text-slate-400">0건</span>
+                        </div>
+                        <div id="archive-period-chips" class="max-h-[45vh] overflow-y-auto divide-y divide-slate-100">
+                            <!-- 블록 리스트 형식의 해당 월 주차 목록 -->
+                        </div>
+                    </div>
                 </div>
             </div>
 
             <!-- 과거 이력 열람 안내 배너 (현재 주차가 아닐 때만 표시) -->
-            <div id="past-mode-banner" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                <span class="text-xs font-extrabold text-indigo-800 flex items-center gap-1.5" id="past-mode-text">
+            <div id="past-mode-banner" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-extrabold text-indigo-800 flex items-center gap-1.5" id="past-mode-text">
                     과거 점검 이력을 열람 중입니다.
                 </span>
                 <button type="button" onclick="jumpToLatestSnapshot()"
-                    class="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[11px] font-extrabold">
-                    현재 점검으로 돌아가기
+                    class="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[10.5px] font-extrabold">
+                    현재 점검으로
                 </button>
             </div>
 
-            <!-- KPI 요약 4칸 (클릭하여 전체 / 미완료 / 주의·이상 / 메모 필터 전환) -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                <button type="button" onclick="setReviewFilter('all')" data-rfilter="all"
-                    class="kpi-filter-card text-left rounded-xl bg-white border border-slate-900 ring-2 ring-slate-900/15 px-2.5 py-2 transition-all">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-[10px] font-bold text-slate-500">전체 진행률</span>
-                        <span id="kpi-done-total" class="text-[10px] font-bold text-slate-400">0 / 0</span>
-                    </div>
-                    <div class="mt-0.5 flex items-center gap-2">
-                        <span id="kpi-pct" class="text-base md:text-lg font-black text-slate-900 leading-tight">0%</span>
-                        <div class="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                            <div id="kpi-progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
-                        </div>
-                    </div>
-                </button>
-
-                <button type="button" onclick="setReviewFilter('incomplete')" data-rfilter="incomplete"
-                    class="kpi-filter-card text-left rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 px-2.5 py-2 transition-all">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-[10px] font-bold text-slate-500">블록 완료</span>
-                        <span id="kpi-blocks-sub" class="text-[10px] font-extrabold text-slate-400"></span>
-                    </div>
-                    <div class="mt-0.5 flex items-baseline justify-between gap-1">
-                        <span id="kpi-blocks-done" class="text-base md:text-lg font-black text-slate-900 leading-tight">0 / 0</span>
-                        <span class="text-[9px] font-semibold text-slate-400 truncate" id="kpi-sheet-name">-</span>
-                    </div>
-                </button>
-
-                <button type="button" onclick="setReviewFilter('issue')" data-rfilter="issue"
-                    class="kpi-filter-card text-left rounded-xl bg-rose-50/60 hover:bg-rose-50 border border-rose-200/80 px-2.5 py-2 transition-all">
-                    <div class="text-[10px] font-bold text-rose-600 flex items-center gap-1">
-                        <i data-lucide="alert-triangle" class="w-3 h-3"></i>
-                        <span>주의 · 이상</span>
-                    </div>
-                    <div class="mt-0.5 flex items-baseline justify-between gap-1">
-                        <span id="kpi-issue-count" class="text-base md:text-lg font-black text-rose-700 leading-tight">0건</span>
-                        <span class="text-[9px] font-bold text-rose-400">모아보기</span>
-                    </div>
-                </button>
-
-                <button type="button" onclick="setReviewFilter('note')" data-rfilter="note"
-                    class="kpi-filter-card text-left rounded-xl bg-amber-50/60 hover:bg-amber-50 border border-amber-200/80 px-2.5 py-2 transition-all">
-                    <div class="text-[10px] font-bold text-amber-700 flex items-center gap-1">
-                        <i data-lucide="file-text" class="w-3 h-3"></i>
-                        <span>점검내용 · 메모</span>
-                    </div>
-                    <div class="mt-0.5 flex items-baseline justify-between gap-1">
-                        <span id="kpi-note-count" class="text-base md:text-lg font-black text-amber-800 leading-tight">0건</span>
-                        <span class="text-[9px] font-bold text-amber-500">모아보기</span>
-                    </div>
-                </button>
+            <!-- 전체 진행률 1줄 컴팩트 바 -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 flex items-center gap-2.5">
+                <span class="text-[11px] font-extrabold text-slate-600 shrink-0">진행률</span>
+                <span id="kpi-pct" class="text-sm font-black text-slate-900 shrink-0 tabular-nums">0%</span>
+                <div class="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div id="kpi-progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <span id="kpi-done-total" class="text-[11px] font-extrabold text-slate-500 shrink-0 tabular-nums">0 / 0</span>
             </div>
 
             <!-- 하단 통합 바: PC는 [블록 선택] + [관리자 확인] 1줄 병렬 배치, 모바일은 2줄 컴팩트 스택 -->
@@ -940,7 +931,7 @@
                     const hasSheets = findAnySheetsForPart(p).length > 0;
                     return `
                         <button type="button" onclick="selectPart('${p.id}')"
-                            class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border text-xs md:text-sm font-extrabold transition-all active:scale-95 ${isSelected
+                            class="flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border text-xs md:text-sm font-extrabold transition-all active:scale-95 ${isSelected
                                 ? p.activeCls
                                 : (hasSheets
                                     ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
@@ -960,22 +951,24 @@
                     const isCurrent = tabName && tabName === sheetData.activeSheet;
                     if (tabName) {
                         return `<button type="button" data-sheet="${escapeHtml(tabName)}" onclick="switchToSheet(this.dataset.sheet)"
-                            class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
+                            class="flex-1 sm:flex-none text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 whitespace-nowrap ${isCurrent
                                 ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${c.label}</button>`;
                     }
                     return `<button type="button" disabled
-                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-300 bg-slate-100/70 text-slate-400 cursor-not-allowed">${c.label}</button>`;
+                        class="flex-1 sm:flex-none text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-300 bg-slate-100/70 text-slate-400 cursor-not-allowed whitespace-nowrap">${c.label}</button>`;
                 }).join('');
 
                 const extraSheets = findAnySheetsForPart(activePart).filter(n => !matchedTabs.has(n));
                 if (matchedTabs.size === 0 && extraSheets.length > 0) html = '';
                 extraSheets.forEach(name => {
                     const isCurrent = name === sheetData.activeSheet;
-                    html += `<button type="button" data-sheet="${escapeHtml(name)}" onclick="switchToSheet(this.dataset.sheet)"
-                        class="px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 ${isCurrent
+                    const parenMatch = String(name || '').match(/\(([^()]+)\)$/);
+                    const shortLabel = parenMatch ? parenMatch[1].trim() : name;
+                    html += `<button type="button" data-sheet="${escapeHtml(name)}" onclick="switchToSheet(this.dataset.sheet)" title="${escapeHtml(name)}"
+                        class="flex-1 sm:flex-none text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 whitespace-nowrap ${isCurrent
                             ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${escapeHtml(name)}</button>`;
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${escapeHtml(shortLabel)}</button>`;
                 });
                 cycleBar.innerHTML = html;
             }
@@ -983,11 +976,48 @@
             lucide.createIcons();
         }
 
-        // 연도(2025, 2026...) · 1월~12월 · 주차 선택기 렌더링
+        let activeArchivePicker = null; // 'year' | 'month' | 'week' | null
+
+        function syncArchivePickerPanels() {
+            ['year', 'month', 'week'].forEach(kind => {
+                const panel = document.getElementById(`archive-${kind}-panel`);
+                const chev = document.getElementById(`archive-${kind}-chevron`);
+                const open = activeArchivePicker === kind;
+                if (panel) panel.classList.toggle('hidden', !open);
+                if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
+            });
+        }
+
+        function toggleArchivePicker(kind, ev) {
+            if (ev) ev.stopPropagation();
+            activeArchivePicker = (activeArchivePicker === kind) ? null : kind;
+            syncArchivePickerPanels();
+        }
+
+        function closeArchivePickers() {
+            if (!activeArchivePicker) return;
+            activeArchivePicker = null;
+            syncArchivePickerPanels();
+        }
+
+        function formatCompactWeekChipLabel(snap) {
+            if (!snap) return '주차 선택';
+            const monthPrefix = `${snap.month}월 `;
+            let label = String(snap.shortLabel || '').trim();
+            if (label.startsWith(monthPrefix)) {
+                label = label.slice(monthPrefix.length).trim();
+            }
+            return label ? `${label} (${snap.mdTag})` : `${snap.mdTag}`;
+        }
+
+        // 연도(2026...) · 1월~12월 · 주차 선택기 렌더링 (클릭 시 펼침 컴팩트 방식)
         function renderArchiveBrowser() {
             const yearTabsEl = document.getElementById('archive-year-tabs');
             const monthGridEl = document.getElementById('archive-month-grid');
             const periodChipsEl = document.getElementById('archive-period-chips');
+            const yearBtnLbl = document.getElementById('archive-year-btn-label');
+            const monthBtnLbl = document.getElementById('archive-month-btn-label');
+            const weekBtnLbl = document.getElementById('archive-week-btn-label');
             const jumpBtn = document.getElementById('btn-jump-latest');
             const pastBanner = document.getElementById('past-mode-banner');
             const pastBannerText = document.getElementById('past-mode-text');
@@ -1004,6 +1034,19 @@
             }
 
             if (!years.includes(selectedYear)) selectedYear = nowYear;
+
+            const activeSnap = getActiveSnapshot();
+            if (yearBtnLbl) yearBtnLbl.textContent = `${selectedYear}년`;
+            if (monthBtnLbl) monthBtnLbl.textContent = `${selectedMonth}월`;
+            const snapsInCurMonth = periodSnapshots
+                .filter(s => s.year === selectedYear && s.month === selectedMonth)
+                .sort((a, b) => a.colIdx - b.colIdx);
+            if (weekBtnLbl) {
+                const matchedSnap = snapsInCurMonth.find(s => s.colIdx === selectedColIdx) || snapsInCurMonth[0];
+                weekBtnLbl.textContent = matchedSnap
+                    ? formatCompactWeekChipLabel(matchedSnap)
+                    : (snapsInCurMonth.length === 0 ? '기록 없음' : formatCompactWeekChipLabel(activeSnap));
+            }
 
             if (yearTabsEl) {
                 yearTabsEl.innerHTML = years.map(y => {
@@ -1052,45 +1095,60 @@
                 monthGridEl.innerHTML = mHtml;
             }
 
-            if (periodChipsEl) {
-                const snapsInMonth = periodSnapshots
-                    .filter(s => s.year === selectedYear && s.month === selectedMonth)
-                    .sort((a, b) => a.colIdx - b.colIdx);
+            const weekPanelTitleEl = document.getElementById('archive-week-panel-title');
+            const weekPanelCountEl = document.getElementById('archive-week-panel-count');
+            const visibleMonthSnaps = snapsInCurMonth.slice(0, 10);
+            if (weekPanelTitleEl) weekPanelTitleEl.textContent = `${selectedYear}년 ${selectedMonth}월 주차 목록`;
+            if (weekPanelCountEl) weekPanelCountEl.textContent = `${visibleMonthSnaps.length}건`;
 
-                if (snapsInMonth.length === 0) {
+            if (periodChipsEl) {
+                if (visibleMonthSnaps.length === 0) {
                     periodChipsEl.innerHTML = `
-                        <span class="text-[11px] font-semibold text-slate-400 py-0.5">
+                        <div class="px-3 py-3 text-center text-[11px] font-semibold text-slate-400">
                             ${selectedYear}년 ${selectedMonth}월에 저장된 [${escapeHtml(sheetData.activeSheet || '-')}] 점검 기록이 없습니다.
-                        </span>`;
+                        </div>`;
                 } else {
-                    periodChipsEl.innerHTML = snapsInMonth.map(s => {
+                    periodChipsEl.innerHTML = visibleMonthSnaps.map((s, idx) => {
                         const isCurSelected = s.colIdx === selectedColIdx;
                         const confs = getConfirmationsForSnapshot(s);
                         const isConfirmed = confs.length > 0;
-                        const chipCls = isCurSelected
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50';
-                        const badge = isConfirmed
-                            ? `<span class="px-1.5 py-0.2 rounded-full text-[9px] font-black ${isCurSelected ? 'bg-emerald-400/25 text-emerald-100' : 'bg-emerald-100 text-emerald-700'}">✓ ${confs.length}명</span>`
+                        const rowCls = isCurSelected
+                            ? 'bg-indigo-50/90 hover:bg-indigo-50 text-indigo-800 font-black'
+                            : 'bg-white hover:bg-slate-50 text-slate-700 font-bold';
+                        const dotHtml = isCurSelected
+                            ? `<span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0"></span>`
+                            : `<span class="inline-block w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0"></span>`;
+                        const monthPrefix = `${s.month}월 `;
+                        let wkLabel = String(s.shortLabel || '').trim();
+                        if (wkLabel.startsWith(monthPrefix)) wkLabel = wkLabel.slice(monthPrefix.length).trim();
+                        wkLabel = wkLabel.replace(/\s*\(현재\)\s*$/, '').trim();
+                        const statusPill = isConfirmed
+                            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black shrink-0">✓ ${confs.length}명 확인</span>`
+                            : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold shrink-0">미확인</span>`;
+                        const curTag = s.isCurrent
+                            ? `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9.5px] font-black shrink-0">현재</span>`
                             : '';
                         return `
                             <button type="button" onclick="selectSnapshotCol(${s.colIdx})"
-                                class="px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all flex items-center gap-1.5 ${chipCls}">
-                                <span>${escapeHtml(s.shortLabel)}</span>
-                                <span class="text-[10px] ${isCurSelected ? 'text-indigo-200' : 'text-slate-400'}">(${s.mdTag})</span>
-                                ${badge}
+                                class="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors ${rowCls}">
+                                <span class="flex items-center gap-2 min-w-0">
+                                    ${dotHtml}
+                                    <span class="text-xs truncate">${escapeHtml(wkLabel || s.shortLabel)}</span>
+                                    <span class="text-[11px] font-semibold ${isCurSelected ? 'text-indigo-500' : 'text-slate-400'} shrink-0">(${s.mdTag})</span>
+                                </span>
+                                <span class="flex items-center gap-1.5 shrink-0">${curTag}${statusPill}</span>
                             </button>`;
                     }).join('');
                 }
             }
 
-            const activeSnap = getActiveSnapshot();
             const isViewingPast = activeSnap && !activeSnap.isCurrent;
             if (jumpBtn) jumpBtn.classList.toggle('hidden', !isViewingPast);
             if (pastBanner) pastBanner.classList.toggle('hidden', !isViewingPast);
             if (pastBannerText && isViewingPast) {
                 pastBannerText.textContent = `📂 과거 점검 기록 열람 중: ${activeSnap.fullDisplay} (${activeSnap.mdTag} 기준)`;
             }
+            syncArchivePickerPanels();
         }
 
         function selectArchiveYear(year) {
@@ -1103,6 +1161,7 @@
                 selectedMonth = pick.month;
                 selectedColIdx = pick.colIdx;
             }
+            closeArchivePickers();
             expandedBlockIds.clear();
             renderArchiveBrowser();
             renderKpiAndBlocks();
@@ -1120,6 +1179,7 @@
             } else {
                 showToast(`${selectedYear}년 ${month}월에는 아직 저장된 점검 이력이 없습니다.`);
             }
+            closeArchivePickers();
             renderArchiveBrowser();
         }
 
@@ -1130,6 +1190,7 @@
                 selectedYear = snap.year;
                 selectedMonth = snap.month;
             }
+            closeArchivePickers();
             expandedBlockIds.clear();
             renderArchiveBrowser();
             renderKpiAndBlocks();
@@ -1169,6 +1230,7 @@
 
         function switchToSheet(sheetName) {
             if (!sheetName || sheetName === sheetData.activeSheet) return;
+            closeArchivePickers();
             expandedBlockIds.clear();
             expandedHistoryKeys.clear();
             reviewLogs = [];
@@ -1526,11 +1588,16 @@
             if (isReviewBlockDropdownOpen && wrap && !wrap.contains(e.target)) {
                 closeReviewBlockDropdown();
             }
+            const archiveWrap = document.getElementById('archive-picker-wrap');
+            if (activeArchivePicker && archiveWrap && !archiveWrap.contains(e.target)) {
+                closeArchivePickers();
+            }
         });
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && isReviewBlockDropdownOpen) {
-                closeReviewBlockDropdown();
+            if (e.key === 'Escape') {
+                if (isReviewBlockDropdownOpen) closeReviewBlockDropdown();
+                if (activeArchivePicker) closeArchivePickers();
             }
         });
 
@@ -1738,7 +1805,7 @@
 
             if (pctEl) {
                 pctEl.textContent = `${summary.pct}%`;
-                pctEl.className = `text-base md:text-lg font-black leading-tight ${isFull ? 'text-emerald-600' : 'text-slate-900'}`;
+                pctEl.className = `text-sm font-black shrink-0 tabular-nums ${isFull ? 'text-emerald-600' : 'text-slate-900'}`;
             }
             if (doneTotalEl) doneTotalEl.textContent = `${summary.doneItems} / ${summary.totalItems}`;
             if (barEl) {
