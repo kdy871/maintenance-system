@@ -148,6 +148,11 @@ function doPost(e) {
       return handleEpExtractBatch(payload);
     }
 
+    // [신규] 보일러전기 EP SMPS 백그라운드 대기열 등록 (올리고 바로 닫기)
+    if (payload && payload.action === 'enqueueEpPhotoBatch') {
+      return handleEnqueueEpPhotoBatch(payload);
+    }
+
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) {
       return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 2~3초 후 다시 눌러주세요.' });
@@ -1576,9 +1581,10 @@ function processOcrQueue(forceRecover) {
           continue;
         }
 
+        const isEpJob = (sectionTitle === 'EP_SMPS_BATCH' || mimeType === 'application/ep-batch-json');
         const parsed = parseInspectionSheet(targetSheet);
         let candidateItems = parsed.items || [];
-        if (sectionTitle && sectionTitle !== 'ALL') {
+        if (!isEpJob && sectionTitle && sectionTitle !== 'ALL') {
           const filtered = candidateItems.filter(function (it) {
             return (it.sectionTitle || it.blockTitle) === sectionTitle;
           });
@@ -1586,7 +1592,9 @@ function processOcrQueue(forceRecover) {
         }
 
         // Gemini 호출은 Lock 없이 실행 (사용자의 추가 사진 접수/시트 저장과 충돌 없음)
-        const ocrResult = runGeminiOcrCore_(imageBase64, mimeType, candidateItems, stoppedPolicy);
+        const ocrResult = isEpJob
+          ? runEpQueueBatchCore_(imageBase64, targetSheet, parsed, stoppedPolicy === 'ep_init')
+          : runGeminiOcrCore_(imageBase64, mimeType, candidateItems, stoppedPolicy);
 
         if (ocrResult && ocrResult.success) {
           const matchedCount = Array.isArray(ocrResult.matches) ? ocrResult.matches.length : 0;
@@ -1594,7 +1602,7 @@ function processOcrQueue(forceRecover) {
           const gotWriteLock = writeLock.tryLock(10000);
           let writeStats = { writtenCount: 0, skippedCount: 0, invalidSkippedCount: 0 };
           try {
-            writeStats = writeOcrMatchesToSheet_(targetSheet, parsed, ocrResult.matches || [], dateLabel, overwriteExisting);
+            writeStats = writeOcrMatchesToSheet_(targetSheet, parsed, ocrResult.matches || [], dateLabel, overwriteExisting, isEpJob);
           } finally {
             if (gotWriteLock) writeLock.releaseLock();
           }
@@ -1666,7 +1674,7 @@ function processOcrQueue(forceRecover) {
 /**
  * OCR 매칭 결과를 예방점검 시트의 현재 입력칸(E:F열)에 안전하게 기록
  */
-function writeOcrMatchesToSheet_(sheet, parsed, matches, dateLabel, overwriteExisting) {
+function writeOcrMatchesToSheet_(sheet, parsed, matches, dateLabel, overwriteExisting, allowDropdownValues) {
   if (!parsed || !parsed.blocks || parsed.blocks.length === 0 || !Array.isArray(matches) || matches.length === 0) {
     return { writtenCount: 0, skippedCount: 0 };
   }
@@ -1691,8 +1699,8 @@ function writeOcrMatchesToSheet_(sheet, parsed, matches, dateLabel, overwriteExi
     const item = m && m.key ? itemByKey[m.key] : null;
     if (!item) continue;
 
-    // 1. 양호/불량(현장 확인) 드롭다운 항목은 OCR 자동입력 절대 제외
-    if (isPassFailDropdownItem_(item)) {
+    // 1. 양호/불량(현장 확인) 드롭다운 항목은 일반 OCR 자동입력 제외 (EP 전용 프리셋/PNL 연동 시에만 허용)
+    if (!allowDropdownValues && isPassFailDropdownItem_(item)) {
       invalidSkippedCount++;
       continue;
     }
@@ -3274,101 +3282,532 @@ function handleEpGetInitBundle(payload) {
   });
 }
 
+function callEpGeminiExtract_(images) {
+  const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!apiKey) {
+    return { success: false, retryable: false, error: '스크립트 속성에 GEMINI_API_KEY가 설정되어 있지 않습니다.' };
+  }
+  if (!Array.isArray(images) || images.length === 0) {
+    return { success: true, modelUsed: 'preset-only', data: { panels: [], chamber_dust: [], motors: [] } };
+  }
+
+  const systemPrompt = [
+    '당신은 발전소 EP-SMPS 및 보조 설비 점검 사진을 분석하여 구조화된 JSON만 반환하는 추출기입니다.',
+    '마크다운이나 설명 없이 유효한 JSON 객체 하나만 출력하세요.',
+    '규칙 1: 10~30번대(11~34), 40~50번대(41~54), 60번대(61~64) 모터 전류는 이미 고정값으로 처리되므로 추출하지 말고 motors는 []로 반환하세요.',
+    '규칙 2: 단위 표기 없이 숫자 1개만 단독 표시된 경우 전류(A) 값으로 간주하세요.',
+    '규칙 3: 3호기 SMPS 모듈 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 병렬 구조이므로 각 모듈의 전압, 전류, 온도, 누적 스파크(spark_cum) 원시 숫자를 빠짐없이 읽으세요. 온도 매핑을 절대 혼동하지 마세요: Temperature OIL(Oil Temp)=hv_temp, Temperature Main(Main Temp)=drive_temp, Dynamic T-Lim(T-Lim)=t_lim 입니다. Temperature Main 값을 hv_temp에 넣거나 drive_temp를 0으로 채우지 말고 화면 각 항목의 실제 숫자를 정확히 분리해 넣으세요.',
+    '규칙 4: 4호기 NWL TR 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 V AC(pri_v), A AC(pri_a), kV DC(sec_kv), mA DC(sec_ma), Tank T(hv_temp), IGBT T(drive_temp), SPM(spark_spm) 값을 읽으세요. panel 코드는 반드시 A11~B32 형식(예: A21, B11)으로 출력하세요.',
+    '규칙 5: 하전실 온도(A측/B측, TT-26, TT-27), Dust 농도, 4호기 분당 스파크(SPM)를 읽으세요.',
+    '규칙 6: 1,2,30번대 및 60번대 모터 전류 추출은 생략하고, motors 배열은 빈 배열([])로 두세요.',
+    '반환 JSON 형식:',
+    '{"panels":[{"unit":"3호기","panel":"A11","pri_v":[],"pri_a":[],"sec_kv":[],"sec_ma":[],"hv_temp":[],"drive_temp":[],"t_lim":[],"spark_cum":null,"spark_spm":null}],"chamber_dust":[{"unit":"3호기","tt_a":null,"tt_b":null,"dust":null}],"motors":[]}'
+  ].join('\n');
+
+  const parts = [{ text: systemPrompt }];
+  for (let i = 0; i < images.length; i++) {
+    const img = images[i];
+    if (!img || !img.base64) continue;
+    parts.push({
+      inlineData: {
+        mimeType: img.mimeType || 'image/jpeg',
+        data: img.base64
+      }
+    });
+  }
+
+  const reqBody = {
+    contents: [{ role: 'user', parts: parts }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json'
+    }
+  };
+
+  let lastErr = null;
+  let lastRetryable = false;
+  let modelUsed = '';
+  let parsedApi = null;
+
+  for (let m = 0; m < EP_GEMINI_MODELS.length; m++) {
+    const modelName = EP_GEMINI_MODELS[m];
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
+    try {
+      const res = UrlFetchApp.fetch(url, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(reqBody),
+        muteHttpExceptions: true
+      });
+      const code = res.getResponseCode();
+      const text = res.getContentText();
+      if (code >= 200 && code < 300) {
+        modelUsed = modelName;
+        parsedApi = JSON.parse(text);
+        break;
+      }
+      lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 220);
+      if (code === 429 || code === 503 || code === 404) {
+        lastRetryable = (code === 429 || code === 503);
+        Utilities.sleep(1200);
+        continue;
+      }
+      return { success: false, retryable: false, error: lastErr };
+    } catch (fetchErr) {
+      lastErr = String(fetchErr && fetchErr.message || fetchErr);
+      lastRetryable = true;
+      Utilities.sleep(1000);
+    }
+  }
+
+  if (!parsedApi) {
+    return { success: false, retryable: lastRetryable, error: lastErr || '모든 Gemini 후보 모델 호출에 실패했습니다.' };
+  }
+
+  const candParts = (parsedApi.candidates && parsedApi.candidates[0] && parsedApi.candidates[0].content && parsedApi.candidates[0].content.parts) || [];
+  const rawText = candParts.map(function (p) { return p.text || ''; }).join('').trim() || '{}';
+  const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  const extracted = JSON.parse(cleaned);
+  return { success: true, modelUsed: modelUsed, data: extracted };
+}
+
 function handleEpExtractBatch(payload) {
   try {
-    const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
-    if (!apiKey) {
-      return jsonResponse({ success: false, isEpOcr: true, error: '스크립트 속성에 GEMINI_API_KEY가 설정되어 있지 않습니다.' });
-    }
     const images = Array.isArray(payload && payload.images) ? payload.images : [];
     if (images.length === 0) {
       return jsonResponse({ success: false, isEpOcr: true, error: '전송할 이미지가 없습니다.' });
     }
-
-    const systemPrompt = [
-      '당신은 발전소 EP-SMPS 및 보조 설비 점검 사진을 분석하여 구조화된 JSON만 반환하는 추출기입니다.',
-      '마크다운이나 설명 없이 유효한 JSON 객체 하나만 출력하세요.',
-      '규칙 1: 10~30번대(11~34), 40~50번대(41~54), 60번대(61~64) 모터 전류는 이미 고정값으로 처리되므로 추출하지 말고 motors는 []로 반환하세요.',
-      '규칙 2: 단위 표기 없이 숫자 1개만 단독 표시된 경우 전류(A) 값으로 간주하세요.',
-      '규칙 3: 3호기 SMPS 모듈 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 병렬 구조이므로 각 모듈의 전압, 전류, 온도, 누적 스파크(spark_cum) 원시 숫자를 빠짐없이 읽으세요.',
-      '규칙 4: 4호기 NWL TR 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 V AC, A AC, mA DC, kV DC, IGBT T, Tank T, SPM 값을 읽으세요. panel 코드는 반드시 A11~B32 형식(예: A21, B11)으로 출력하세요.',
-      '규칙 5: 하전실 온도(A측/B측, TT-26, TT-27), Dust 농도, 4호기 분당 스파크(SPM)를 읽으세요.',
-      '규칙 6: 1,2,30번대 및 60번대 모터 전류 추출은 생략하고, motors 배열은 빈 배열([])로 두세요.',
-      '반환 JSON 형식:',
-      '{"panels":[{"unit":"3호기","panel":"A11","pri_v":[],"pri_a":[],"sec_kv":[],"sec_ma":[],"hv_temp":[],"drive_temp":[],"t_lim":[],"spark_cum":null,"spark_spm":null}],"chamber_dust":[{"unit":"3호기","tt_a":null,"tt_b":null,"dust":null}],"motors":[]}'
-    ].join('\n');
-
-    const parts = [{ text: systemPrompt }];
-    for (let i = 0; i < images.length; i++) {
-      const img = images[i];
-      if (!img || !img.base64) continue;
-      parts.push({
-        inlineData: {
-          mimeType: img.mimeType || 'image/jpeg',
-          data: img.base64
-        }
-      });
+    const res = callEpGeminiExtract_(images);
+    if (!res.success) {
+      return jsonResponse({ success: false, isEpOcr: true, error: res.error });
     }
-
-    const reqBody = {
-      contents: [{ role: 'user', parts: parts }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json'
-      }
-    };
-
-    let lastErr = null;
-    let modelUsed = '';
-    let parsedApi = null;
-
-    for (let m = 0; m < EP_GEMINI_MODELS.length; m++) {
-      const modelName = EP_GEMINI_MODELS[m];
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
-      try {
-        const res = UrlFetchApp.fetch(url, {
-          method: 'post',
-          contentType: 'application/json',
-          payload: JSON.stringify(reqBody),
-          muteHttpExceptions: true
-        });
-        const code = res.getResponseCode();
-        const text = res.getContentText();
-        if (code >= 200 && code < 300) {
-          modelUsed = modelName;
-          parsedApi = JSON.parse(text);
-          break;
-        }
-        lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 220);
-        if (code === 429 || code === 503 || code === 404) {
-          Utilities.sleep(1200);
-          continue;
-        }
-        return jsonResponse({ success: false, isEpOcr: true, error: lastErr });
-      } catch (fetchErr) {
-        lastErr = String(fetchErr && fetchErr.message || fetchErr);
-        Utilities.sleep(1000);
-      }
-    }
-
-    if (!parsedApi) {
-      return jsonResponse({ success: false, isEpOcr: true, error: lastErr || '모든 Gemini 후보 모델 호출에 실패했습니다.' });
-    }
-
-    const candParts = (parsedApi.candidates && parsedApi.candidates[0] && parsedApi.candidates[0].content && parsedApi.candidates[0].content.parts) || [];
-    const rawText = candParts.map(function (p) { return p.text || ''; }).join('').trim() || '{}';
-    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const extracted = JSON.parse(cleaned);
-
     return jsonResponse({
       success: true,
       isEpOcr: true,
-      modelUsed: modelUsed,
-      data: extracted
+      modelUsed: res.modelUsed,
+      data: res.data
     });
   } catch (err) {
     return jsonResponse({ success: false, isEpOcr: true, error: err.toString() });
   }
+}
+
+function epToNumArray_(val) {
+  if (val === null || val === undefined || val === '') return [];
+  const arr = Array.isArray(val) ? val : [val];
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i];
+    if (v === null || v === undefined || v === '') continue;
+    if (typeof v === 'number') {
+      if (!isNaN(v) && isFinite(v)) out.push(v);
+      continue;
+    }
+    const parts = String(v).trim().split(/[\/,\s]+/);
+    for (let j = 0; j < parts.length; j++) {
+      const cleaned = parts[j].replace(/[^0-9.\-]/g, '');
+      if (!cleaned) continue;
+      const n = Number(cleaned);
+      if (!isNaN(n) && isFinite(n)) out.push(n);
+    }
+  }
+  return out;
+}
+
+function epMaxNum_(arr) {
+  const nums = epToNumArray_(arr);
+  if (!nums.length) return null;
+  let m = nums[0];
+  for (let i = 1; i < nums.length; i++) if (nums[i] > m) m = nums[i];
+  return m;
+}
+
+function epSumNum_(arr) {
+  const nums = epToNumArray_(arr);
+  if (!nums.length) return null;
+  let s = 0;
+  for (let i = 0; i < nums.length; i++) s += nums[i];
+  return s;
+}
+
+function epFloorInt_(val) {
+  const n = Number(val);
+  return (!isNaN(n) && isFinite(n)) ? Math.floor(n) : null;
+}
+
+function epFloor1_(val) {
+  const n = Number(val);
+  return (!isNaN(n) && isFinite(n)) ? (Math.floor(n * 10) / 10).toFixed(1) : null;
+}
+
+function epComputeSheetItemMatchKey_(tabKey, item) {
+  const meta = Array.isArray(item.meta) ? item.meta : [];
+  const equip = String(meta[1] || item.label || '').trim();
+  const check = String(meta[2] || item.label || '').trim();
+  const normCheck = check.replace(/\s+/g, '').toLowerCase();
+  const normEquip = equip.replace(/\s+/g, '').toLowerCase();
+
+  if (tabKey === '#3(1)' || tabKey === '#4(1)') {
+    if (normEquip.indexOf('dust') !== -1 || normCheck.indexOf('dust') !== -1 || normCheck.indexOf('먼지') !== -1) {
+      return tabKey === '#3(1)' ? '3_dust' : '4_dust';
+    }
+    const panel = epNormalizePanelCode_(equip);
+    if (!/^[AB]\d{2}$/.test(panel)) return '';
+    const prefix = (tabKey === '#3(1)' ? '3_' : '4_') + panel + '_';
+    if (normCheck.indexOf('1차전압') !== -1) return prefix + 'pri_v';
+    if (normCheck.indexOf('1차전류') !== -1) return prefix + 'pri_a';
+    if (normCheck.indexOf('2차전압') !== -1) return prefix + 'sec_kv';
+    if (normCheck.indexOf('2차전류') !== -1) return prefix + 'sec_ma';
+    if (normCheck.indexOf('냉각수') !== -1) return prefix + 'coolant';
+    if (normCheck.indexOf('절연유') !== -1) return prefix + 'oil';
+    if (normCheck.indexOf('hvmodule') !== -1 || normCheck.indexOf('hv온도') !== -1 || normCheck.indexOf('tankt') !== -1) return prefix + 'hv_temp';
+    if (normCheck.indexOf('drivermodule') !== -1 || normCheck.indexOf('driv온도') !== -1 || normCheck.indexOf('igbtt') !== -1) return prefix + 'driv_temp';
+    if (normCheck.indexOf('t-lim') !== -1 || normCheck.indexOf('tlim') !== -1) return prefix + 't_lim';
+    if (normCheck.indexOf('스파크') !== -1 && normCheck.indexOf('전주') !== -1) return prefix + 'spark_prev';
+    if (normCheck.indexOf('스파크') !== -1 && normCheck.indexOf('금주') !== -1) return prefix + 'spark_curr';
+    if (normCheck.indexOf('spm') !== -1 || normCheck.indexOf('분당스파크') !== -1) return prefix + 'spm';
+    return '';
+  }
+
+  if (tabKey === '#3(2)' || tabKey === '#4(2)') {
+    const unitPfx = tabKey === '#3(2)' ? '3_' : '4_';
+    const mtrMatch = equip.toUpperCase().match(/\b(\d{2}[AB])\b/);
+    if (mtrMatch) {
+      if (normEquip.indexOf('de') !== -1) return unitPfx + 'DE_' + mtrMatch[1];
+      if (normEquip.indexOf('ce') !== -1) return unitPfx + 'CE_' + mtrMatch[1];
+      if (normEquip.indexOf('gas') !== -1 || normEquip.indexOf('gds') !== -1) return unitPfx + 'GDS_' + mtrMatch[1];
+      if (normEquip.indexOf('meep') !== -1) return unitPfx + 'MEEP_' + mtrMatch[1];
+    }
+    if (/purge\s+[ab]ir\s+blower/i.test(equip)) {
+      if (/-\s*b\b|\bb$/i.test(equip)) return unitPfx + 'PAB_B';
+      return unitPfx + 'PAB_A';
+    }
+    if (normEquip.indexOf('하전실') !== -1 || normCheck.indexOf('tt-26') !== -1 || normCheck.indexOf('tt-27') !== -1) {
+      if (normEquip.indexOf('bside') !== -1 || normCheck.indexOf('tt-27') !== -1) return unitPfx + 'CHAMBER_B';
+      return unitPfx + 'CHAMBER_A';
+    }
+    return '';
+  }
+
+  if (tabKey === '#3(3)') {
+    const pnlMatch = equip.toUpperCase().match(/(\d{2}[AB]|[AB]\d{2})/);
+    const modMatch = equip.match(/#\s*(\d+)/);
+    if (pnlMatch && modMatch) {
+      const panel = epNormalizePanelCode_(pnlMatch[1]);
+      const kind = normEquip.indexOf('hv') !== -1 ? 'hv' : 'driver';
+      return '3_PNL_' + panel + '_' + kind + '_' + modMatch[1];
+    }
+    return '';
+  }
+
+  return '';
+}
+
+function handleEnqueueEpPhotoBatch(payload) {
+  const props = PropertiesService.getScriptProperties();
+  const apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) {
+    return jsonResponse({ success: false, isEpOcr: true, error: 'Apps Script 속성에 GEMINI_API_KEY가 설정되어 있지 않습니다.' });
+  }
+
+  const images = Array.isArray(payload && payload.images) ? payload.images : [];
+  const applyDefaults = Boolean(payload && payload.applyDefaults);
+  if (images.length === 0 && !applyDefaults) {
+    return jsonResponse({ success: false, isEpOcr: true, error: '등록할 EP 사진 데이터가 비어 있습니다.' });
+  }
+
+  const sheetName = String((payload && payload.sheetName) || '보일러전기(주간)').trim();
+  const overwriteExisting = Boolean(payload && payload.overwriteExisting);
+  const dateLabel = String((payload && payload.dateLabel) || '').trim() || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy년 M월 d일 HH:mm');
+  const batchIndex = Number((payload && payload.batchIndex) || 0);
+  const totalBatches = Math.max(1, Number((payload && payload.totalBatches) || 1));
+
+  const batchJson = JSON.stringify({
+    images: images,
+    applyDefaults: applyDefaults,
+    batchIndex: batchIndex,
+    totalBatches: totalBatches
+  });
+
+  const chunks = [];
+  for (let i = 0; i < batchJson.length; i += OCR_CHUNK_SIZE) {
+    chunks.push(batchJson.substring(i, i + OCR_CHUNK_SIZE));
+  }
+
+  const lock = LockService.getScriptLock();
+  let hasLock = false;
+  let jobId = '';
+  let triggerScheduled = false;
+
+  try {
+    hasLock = lock.tryLock(15000);
+    if (!hasLock) {
+      return jsonResponse({ success: false, isEpOcr: true, error: '잠시 시트가 사용 중입니다. 2초 후 다시 시도해 주세요.' });
+    }
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const qSheet = getOrCreateOcrQueueSheet_(ss);
+
+    const neededCols = 12 + chunks.length;
+    if (qSheet.getMaxColumns() < neededCols) {
+      qSheet.insertColumnsAfter(qSheet.getMaxColumns(), neededCols - qSheet.getMaxColumns());
+    }
+
+    const now = new Date();
+    jobId = 'EP_' + Utilities.formatDate(now, 'Asia/Seoul', 'yyyyMMdd_HHmmss') + '_' + (batchIndex + 1) + 'of' + totalBatches + '_' + Math.floor(Math.random() * 900 + 100);
+    const createdAt = Utilities.formatDate(now, 'Asia/Seoul', 'MM/dd HH:mm:ss');
+    const summaryLabel = 'EP SMPS 배치 ' + (batchIndex + 1) + '/' + totalBatches + ' (' + images.length + '장' + (applyDefaults ? ' + 고정값·PNL' : '') + ' · 서버 자동 처리 대기)';
+
+    const rowValues = [
+      jobId,
+      createdAt,
+      sheetName,
+      'EP_SMPS_BATCH',
+      applyDefaults ? 'ep_init' : 'ep_batch',
+      overwriteExisting ? 'TRUE' : 'FALSE',
+      dateLabel,
+      '대기중',
+      summaryLabel,
+      0,
+      'application/ep-batch-json',
+      chunks.length
+    ].concat(chunks);
+
+    const targetRow = qSheet.getLastRow() + 1;
+    if (chunks.length > 0) {
+      qSheet.getRange(targetRow, 13, 1, chunks.length).setNumberFormat('@');
+    }
+    qSheet.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
+    SpreadsheetApp.flush();
+
+    triggerScheduled = scheduleOcrQueueWorker_(5000);
+  } catch (err) {
+    return jsonResponse({ success: false, isEpOcr: true, error: 'EP 대기열 등록 오류: ' + err.toString() });
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+
+  return jsonResponse({
+    success: true,
+    isEpOcr: true,
+    jobId: jobId,
+    status: '대기중',
+    triggerScheduled: triggerScheduled
+  });
+}
+
+function runEpQueueBatchCore_(rawBatchJson, targetSheet, parsed, applyDefaultsFlag) {
+  const startMs = Date.now();
+  let batchObj = null;
+  try {
+    batchObj = JSON.parse(String(rawBatchJson || '{}'));
+  } catch (e) {
+    return { success: false, retryable: false, error: 'EP 배치 데이터 파싱 실패: ' + e.toString() };
+  }
+
+  const images = Array.isArray(batchObj.images) ? batchObj.images : [];
+  const applyDefaults = Boolean(applyDefaultsFlag || batchObj.applyDefaults);
+  const batchNo = Number(batchObj.batchIndex || 0) + 1;
+  const totalBatches = Math.max(1, Number(batchObj.totalBatches || 1));
+
+  // 1. 시트 5개 전기집진기 블록의 446개 항목 인덱스 생성
+  const blockTabMap = {};
+  (parsed.blocks || []).forEach(function (b) {
+    const t = String(b.title || '').replace(/\s+/g, '');
+    if (t.indexOf('#3전기집진기(1)') !== -1) blockTabMap[b.id] = '#3(1)';
+    else if (t.indexOf('#3전기집진기(2)') !== -1) blockTabMap[b.id] = '#3(2)';
+    else if (t.indexOf('#3전기집진기(3)') !== -1) blockTabMap[b.id] = '#3(3)';
+    else if (t.indexOf('#4전기집진기(1)') !== -1) blockTabMap[b.id] = '#4(1)';
+    else if (t.indexOf('#4전기집진기(2)') !== -1) blockTabMap[b.id] = '#4(2)';
+  });
+
+  const itemByMatchKey = {};
+  const blockById = {};
+  (parsed.blocks || []).forEach(function (b) { blockById[b.id] = b; });
+  const prevSpark3 = {};
+
+  (parsed.items || []).forEach(function (it) {
+    const tabKey = blockTabMap[it.blockId];
+    if (!tabKey) return;
+    const mk = epComputeSheetItemMatchKey_(tabKey, it);
+    if (mk && !itemByMatchKey[mk]) {
+      itemByMatchKey[mk] = it;
+    }
+    if (tabKey === '#3(1)' && mk && /_spark_curr$/.test(mk)) {
+      const panel = mk.replace(/^3_/, '').replace(/_spark_curr$/, '');
+      const blk = blockById[it.blockId];
+      const prevDateObj = blk && blk.dates && blk.dates.length > 1 ? blk.dates[1] : null;
+      if (prevDateObj && it.valuesByDate && it.valuesByDate[prevDateObj.label]) {
+        const pv = String(it.valuesByDate[prevDateObj.label].value || '').trim();
+        if (pv !== '') prevSpark3[panel] = pv;
+      }
+    }
+  });
+
+  const valueByMatchKey = {};
+  const setVal = function (mk, v) {
+    if (!mk || v === null || v === undefined || String(v).trim() === '') return;
+    valueByMatchKey[mk] = String(v).trim();
+  };
+
+  // 2. 첫 번째 배치(applyDefaults=true)일 때 고정값 + 전주 스파크 + 외부 PNL 상태(#3(3)) 반영
+  if (applyDefaults) {
+    const PANELS = ['A11', 'A12', 'A21', 'A22', 'A31', 'A32', 'B11', 'B12', 'B21', 'B22', 'B31', 'B32'];
+    const COOLANT_3_PRESET = {
+      A11: '50% ~ 25%', A12: '~75%', A21: '75% ~ 50%', A22: '75% ~ 50%',
+      A31: '75% ~ 50%', A32: '75% ~ 50%', B21: '~75%', B22: '50% ~ 25%',
+      B31: '75% ~ 50%', B32: '75% ~ 50%'
+    };
+    PANELS.forEach(function (p) {
+      if (COOLANT_3_PRESET[p]) setVal('3_' + p + '_coolant', COOLANT_3_PRESET[p]);
+      setVal('3_' + p + '_oil', '양호');
+      setVal('3_' + p + '_spark_prev', prevSpark3[p] !== undefined ? prevSpark3[p] : '0');
+      setVal('4_' + p + '_oil', '양호');
+    });
+
+    const deIds = ['11A', '12A', '13A', '14A', '21A', '22A', '23A', '24A', '31A', '32A', '33A', '34A', '11B', '12B', '13B', '14B', '21B', '22B', '23B', '24B', '31B', '32B', '33B', '34B'];
+    const ceIds = ['41A', '42A', '43A', '44A', '41B', '42B', '43B', '44B'];
+    const gdsIds = ['51A', '52A', '53A', '54A', '51B', '52B', '53B', '54B'];
+    const meepIds = ['61A', '62A', '63A', '64A', '61B', '62B', '63B', '64B'];
+
+    deIds.forEach(function (id) { setVal('3_DE_' + id, '0.3'); setVal('4_DE_' + id, '0.5'); });
+    ceIds.forEach(function (id) { setVal('3_CE_' + id, 'N/A'); setVal('4_CE_' + id, 'N/A'); });
+    gdsIds.forEach(function (id) { setVal('3_GDS_' + id, 'N/A'); setVal('4_GDS_' + id, 'N/A'); });
+    meepIds.forEach(function (id) { setVal('3_MEEP_' + id, '1.1'); setVal('4_MEEP_' + id, '0.7'); });
+    setVal('3_PAB_A', 'N/A'); setVal('3_PAB_B', 'N/A');
+    setVal('4_PAB_A', 'N/A'); setVal('4_PAB_B', 'N/A');
+
+    // 외부 PNL 상태 시트(#3(3)) 연동 시도
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const pnlSheetId = props.getProperty('PNL_STATUS_SPREADSHEET_ID') || EP_DEFAULT_PNL_SHEET_ID;
+      if (pnlSheetId) {
+        const pss = SpreadsheetApp.openById(pnlSheetId);
+        const curYear = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy');
+        const psheet = pss.getSheetByName(curYear + '년') || pss.getSheetByName('2026년') || pss.getSheets()[0];
+        const maxRow = Math.min(80, psheet.getLastRow());
+        if (maxRow >= 3) {
+          const vals = psheet.getRange(3, 1, maxRow - 2, 3).getValues();
+          let currentPnl = '';
+          for (let r = 0; r < vals.length; r++) {
+            const pnlCell = String(vals[r][0] || '').trim();
+            if (pnlCell) currentPnl = pnlCell;
+            const modNo = String(vals[r][1] || '').trim();
+            if (currentPnl && modNo && /^\d+$/.test(modNo)) {
+              const pCode = epNormalizePanelCode_(currentPnl);
+              const mapped = epMapPnlStatus_(vals[r][2]);
+              setVal('3_PNL_' + pCode + '_driver_' + modNo, mapped);
+              setVal('3_PNL_' + pCode + '_hv_' + modNo, mapped);
+            }
+          }
+        }
+      }
+    } catch (pnlErr) {
+      Logger.log('EP bg PNL skip: ' + pnlErr);
+    }
+  }
+
+  // 3. Gemini EP 전용 사진 추출 (사진이 있는 배치)
+  let modelUsed = 'preset-only';
+  if (images.length > 0) {
+    const gemRes = callEpGeminiExtract_(images);
+    if (!gemRes.success) {
+      return { success: false, retryable: gemRes.retryable, error: gemRes.error };
+    }
+    modelUsed = gemRes.modelUsed || 'gemini';
+    const data = gemRes.data || {};
+
+    (data.panels || []).forEach(function (p) {
+      const unit = String(p.unit || '').trim();
+      const panel = epNormalizePanelCode_(p.panel);
+      if (!/^[AB]\d{2}$/.test(panel)) return;
+      if (unit.indexOf('3') !== -1) {
+        const v1 = epFloorInt_(epMaxNum_(p.pri_v));
+        const a1 = epFloorInt_(epSumNum_(p.pri_a));
+        const v2 = epFloorInt_(epMaxNum_(p.sec_kv));
+        const a2 = epFloorInt_(epSumNum_(p.sec_ma));
+        const rawHv = p.hv_temp !== undefined ? p.hv_temp : (p.oil_temp !== undefined ? p.oil_temp : p.temp_oil);
+        const rawDr = p.drive_temp !== undefined ? p.drive_temp : (p.driver_temp !== undefined ? p.driver_temp : (p.driv_temp !== undefined ? p.driv_temp : (p.main_temp !== undefined ? p.main_temp : p.temp_main)));
+        const rawTl = p.t_lim !== undefined ? p.t_lim : (p.tlim !== undefined ? p.tlim : p.dynamic_t_lim);
+        const hv = epFloorInt_(epMaxNum_(rawHv));
+        const dr = epFloorInt_(epMaxNum_(rawDr));
+        const tl = epFloorInt_(epMaxNum_(rawTl));
+        const sp = p.spark_cum != null ? epFloorInt_(epMaxNum_(p.spark_cum)) : null;
+
+        if (v1 !== null) setVal('3_' + panel + '_pri_v', v1);
+        if (a1 !== null) setVal('3_' + panel + '_pri_a', a1);
+        if (v2 !== null) setVal('3_' + panel + '_sec_kv', v2);
+        if (a2 !== null) setVal('3_' + panel + '_sec_ma', a2);
+        if (hv !== null) setVal('3_' + panel + '_hv_temp', hv);
+        if (dr !== null) setVal('3_' + panel + '_driv_temp', dr);
+        if (tl !== null) setVal('3_' + panel + '_t_lim', tl);
+        if (sp !== null) setVal('3_' + panel + '_spark_curr', sp);
+      } else if (unit.indexOf('4') !== -1) {
+        const v1 = epFloorInt_(epMaxNum_(p.pri_v));
+        const a1 = epFloorInt_(epSumNum_(p.pri_a));
+        const v2 = epFloorInt_(epMaxNum_(p.sec_kv));
+        const a2 = epFloorInt_(epSumNum_(p.sec_ma));
+        const rawHv = p.hv_temp !== undefined ? p.hv_temp : p.tank_temp;
+        const rawDr = p.drive_temp !== undefined ? p.drive_temp : (p.driver_temp !== undefined ? p.driver_temp : (p.driv_temp !== undefined ? p.driv_temp : p.igbt_temp));
+        const hv = epFloorInt_(epMaxNum_(rawHv));
+        const dr = epFloorInt_(epMaxNum_(rawDr));
+        const spm = p.spark_spm != null ? epFloorInt_(epMaxNum_(p.spark_spm)) : null;
+
+        if (v1 !== null) setVal('4_' + panel + '_pri_v', v1);
+        if (a1 !== null) setVal('4_' + panel + '_pri_a', a1);
+        if (v2 !== null) setVal('4_' + panel + '_sec_kv', v2);
+        if (a2 !== null) setVal('4_' + panel + '_sec_ma', a2);
+        if (hv !== null) setVal('4_' + panel + '_hv_temp', hv);
+        if (dr !== null) setVal('4_' + panel + '_driv_temp', dr);
+        if (spm !== null) setVal('4_' + panel + '_spm', spm);
+      }
+    });
+
+    (data.chamber_dust || []).forEach(function (c) {
+      const unit = String(c.unit || '').trim();
+      const valA = c.tt_a != null ? c.tt_a : c.tt26;
+      const valB = c.tt_b != null ? c.tt_b : c.tt27;
+      if (unit.indexOf('3') !== -1) {
+        if (valA != null) setVal('3_CHAMBER_A', epFloorInt_(valA));
+        if (valB != null) setVal('3_CHAMBER_B', epFloorInt_(valB));
+        if (c.dust != null) setVal('3_dust', epFloor1_(c.dust));
+      } else if (unit.indexOf('4') !== -1) {
+        if (valA != null) setVal('4_CHAMBER_A', epFloorInt_(valA));
+        if (valB != null) setVal('4_CHAMBER_B', epFloorInt_(valB));
+        if (c.dust != null) setVal('4_dust', epFloor1_(c.dust));
+      }
+    });
+
+    (data.motors || []).forEach(function (m) {
+      const num = parseInt(String(m.code || '').replace(/\D/g, ''), 10);
+      if (!isNaN(num)) {
+        const isFixed = (num >= 11 && num <= 34) || (num >= 61 && num <= 64) || (num >= 40 && num <= 59);
+        if (isFixed) return;
+      }
+      const unit = String(m.unit || '').trim();
+      const side = String(m.side || '').toUpperCase().indexOf('B') !== -1 ? 'B' : 'A';
+      const u = unit.indexOf('4') !== -1 ? '4' : '3';
+      const val = epFloor1_(m.current);
+      if (val !== null && String(m.group || '').toUpperCase() === 'PAB') {
+        setVal(u + '_PAB_' + side, val);
+      }
+    });
+  }
+
+  const matches = [];
+  Object.keys(valueByMatchKey).forEach(function (mk) {
+    const it = itemByMatchKey[mk];
+    if (it && it.key) {
+      matches.push({ key: it.key, value: valueByMatchKey[mk] });
+    }
+  });
+
+  return {
+    success: true,
+    matches: matches,
+    detectedTitle: 'EP 배치 ' + batchNo + '/' + totalBatches + ' (' + images.length + '장)',
+    model: modelUsed,
+    elapsedSec: Math.max(1, Math.round((Date.now() - startMs) / 1000))
+  };
 }
 
 /**

@@ -94,15 +94,37 @@
     return Number.isFinite(n) ? (Math.floor(n * 10) / 10).toFixed(1) : null;
   }
 
+  function toNumArray(val) {
+    if (val === null || val === undefined || val === '') return [];
+    const arr = Array.isArray(val) ? val : [val];
+    const out = [];
+    arr.forEach((v) => {
+      if (v === null || v === undefined || v === '') return;
+      if (typeof v === 'number') {
+        if (Number.isFinite(v)) out.push(v);
+        return;
+      }
+      const s = String(v).trim();
+      if (!s) return;
+      // "38/41" 같은 복수 온도 표기도 모두 숫자로 분해
+      const parts = s.split(/[\/,\s]+/);
+      parts.forEach((p) => {
+        const cleaned = p.replace(/[^0-9.\-]/g, '');
+        if (!cleaned) return;
+        const n = Number(cleaned);
+        if (Number.isFinite(n)) out.push(n);
+      });
+    });
+    return out;
+  }
+
   function maxNum(arr) {
-    if (!Array.isArray(arr) || !arr.length) return null;
-    const nums = arr.map(Number).filter(Number.isFinite);
+    const nums = toNumArray(arr);
     return nums.length ? Math.max.apply(null, nums) : null;
   }
 
   function sumNum(arr) {
-    if (!Array.isArray(arr) || !arr.length) return null;
-    const nums = arr.map(Number).filter(Number.isFinite);
+    const nums = toNumArray(arr);
     return nums.length ? nums.reduce((a, b) => a + b, 0) : null;
   }
 
@@ -407,10 +429,13 @@
         const a1 = floorInt(sumNum(p.pri_a));
         const v2 = floorInt(maxNum(p.sec_kv));
         const a2 = floorInt(sumNum(p.sec_ma));
-        const hv = floorInt(maxNum(p.hv_temp));
-        const dr = floorInt(maxNum(p.drive_temp));
-        const tl = floorInt(maxNum(p.t_lim));
-        const sp = p.spark_cum != null ? floorInt(p.spark_cum) : null;
+        const rawHv = p.hv_temp !== undefined ? p.hv_temp : (p.oil_temp !== undefined ? p.oil_temp : p.temp_oil);
+        const rawDr = p.drive_temp !== undefined ? p.drive_temp : (p.driver_temp !== undefined ? p.driver_temp : (p.driv_temp !== undefined ? p.driv_temp : (p.main_temp !== undefined ? p.main_temp : p.temp_main)));
+        const rawTl = p.t_lim !== undefined ? p.t_lim : (p.tlim !== undefined ? p.tlim : p.dynamic_t_lim);
+        const hv = floorInt(maxNum(rawHv));
+        const dr = floorInt(maxNum(rawDr));
+        const tl = floorInt(maxNum(rawTl));
+        const sp = p.spark_cum != null ? floorInt(maxNum(p.spark_cum)) : null;
 
         if (v1 !== null) setItemByMatchKey('#3(1)', `3_${panel}_pri_v`, v1);
         if (a1 !== null) setItemByMatchKey('#3(1)', `3_${panel}_pri_a`, a1);
@@ -425,9 +450,11 @@
         const a1 = floorInt(sumNum(p.pri_a));
         const v2 = floorInt(maxNum(p.sec_kv));
         const a2 = floorInt(sumNum(p.sec_ma));
-        const hv = floorInt(maxNum(p.hv_temp));
-        const dr = floorInt(maxNum(p.drive_temp));
-        const spm = p.spark_spm != null ? floorInt(p.spark_spm) : null;
+        const rawHv = p.hv_temp !== undefined ? p.hv_temp : p.tank_temp;
+        const rawDr = p.drive_temp !== undefined ? p.drive_temp : (p.driver_temp !== undefined ? p.driver_temp : (p.driv_temp !== undefined ? p.driv_temp : p.igbt_temp));
+        const hv = floorInt(maxNum(rawHv));
+        const dr = floorInt(maxNum(rawDr));
+        const spm = p.spark_spm != null ? floorInt(maxNum(p.spark_spm)) : null;
 
         if (v1 !== null) setItemByMatchKey('#4(1)', `4_${panel}_pri_v`, v1);
         if (a1 !== null) setItemByMatchKey('#4(1)', `4_${panel}_pri_a`, a1);
@@ -536,24 +563,71 @@
     return data;
   }
 
+  let bundleInitPromise = null;
+
+  function applyBundleToExistingPages(bundle) {
+    if (!state.pagesData['#3(1)'] || state.pagesData['#3(1)'].length === 0) {
+      buildDefaultPages(bundle);
+      return;
+    }
+    if (!bundle) return;
+
+    // 이미 추출된 AI 값이나 수동 수정값을 절대 덮어쓰지 않고 전주 스파크와 #3(3) PNL 상태만 병합
+    const localPrev = readLocalPrevSparkFromSheet();
+    const mergedPrev = Object.assign({}, localPrev, bundle.prevSpark3 || {});
+    state.prevSpark3 = mergedPrev;
+    (state.pagesData['#3(1)'] || []).forEach((row) => {
+      const m = String(row.matchKey || '').match(/^3_([AB]\d{2})_spark_prev$/);
+      if (m && !row.edited && mergedPrev[m[1]] != null && String(mergedPrev[m[1]]).trim() !== '') {
+        row.value = String(mergedPrev[m[1]]).trim();
+      }
+    });
+
+    if (Array.isArray(bundle.page3_3) && bundle.page3_3.length > 0) {
+      const pnlLookup = {};
+      bundle.page3_3.forEach((entry) => {
+        const panel = normalizePanelCode(entry.pnl || entry.device);
+        const modMatch = String(entry.modNo || entry.device || '').match(/(\d+)$/);
+        const kind = entry.kind || (String(entry.device || '').toLowerCase().indexOf('hv') !== -1 ? 'hv' : 'driver');
+        if (panel && modMatch) {
+          pnlLookup[`3_PNL_${panel}_${kind}_${modMatch[1]}`] = entry.value || '공백';
+        }
+      });
+      (state.pagesData['#3(3)'] || []).forEach((row) => {
+        if (!row.edited && row.matchKey && pnlLookup[row.matchKey]) {
+          row.value = pnlLookup[row.matchKey];
+          row.extracted = true;
+        }
+      });
+    }
+  }
+
   async function ensureInitBundleLoaded() {
     if (state.bundleLoaded) return;
+    if (bundleInitPromise) return bundleInitPromise;
+
     const bridge = getHostBridge();
     const sheetData = bridge ? bridge.getSheetData() : null;
     const sheetName = (sheetData && sheetData.activeSheet) || '보일러전기(주간)';
-    try {
-      const res = await callGasAction('epGetInitBundle', { sheetName });
-      state.pnlStatusOk = Boolean(res.pnlStatusOk);
-      state.pnlStatusNote = res.pnlStatusNote || '';
-      buildDefaultPages(res);
-      state.bundleLoaded = true;
-    } catch (err) {
-      // Apps Script 미배포 시에도 로컬 시트 기반 기본표 생성은 정상 동작
-      state.pnlStatusOk = false;
-      state.pnlStatusNote = err && err.message ? err.message : '초기화 연동 대기중';
-      buildDefaultPages(null);
-      state.bundleLoaded = true;
-    }
+
+    bundleInitPromise = (async () => {
+      try {
+        const res = await callGasAction('epGetInitBundle', { sheetName });
+        state.pnlStatusOk = Boolean(res.pnlStatusOk);
+        state.pnlStatusNote = res.pnlStatusNote || '';
+        applyBundleToExistingPages(res);
+        state.bundleLoaded = true;
+      } catch (err) {
+        state.pnlStatusOk = false;
+        state.pnlStatusNote = err && err.message ? err.message : '초기화 연동 대기중';
+        applyBundleToExistingPages(null);
+        state.bundleLoaded = true;
+      } finally {
+        bundleInitPromise = null;
+      }
+    })();
+
+    return bundleInitPromise;
   }
 
   function updateProgress(subText, pct, errText) {
@@ -563,13 +637,12 @@
     renderModalBody();
   }
 
-  async function runPipeline() {
+  async function compressPendingFiles() {
     if (state.isProcessing) return;
+    if (state.compressCursor >= state.rawFilesQueue.length) return;
     state.isProcessing = true;
     state.failedPhase = null;
     renderModalBody();
-
-    // 1단계: 1280px JPEG 압축
     try {
       while (state.compressCursor < state.rawFilesQueue.length) {
         const total = state.rawFilesQueue.length;
@@ -580,17 +653,93 @@
         state.compressCursor++;
         renderModalBody();
       }
-      updateProgress(`사진 압축 완료 (${state.rawFilesQueue.length}/${state.rawFilesQueue.length}장)`, 100, '');
+      updateProgress(`사진 ${state.compressedQueue.length}장 준비 완료 · 아래에서 [올리고 바로 닫기] 또는 [켜두고 바로 검수]를 선택하세요.`, 100, '');
     } catch (err) {
       state.failedPhase = 'compress';
-      state.isProcessing = false;
       updateProgress(
         `사진 압축 오류 (${state.compressCursor}/${state.rawFilesQueue.length}장)`,
         state.rawFilesQueue.length ? Math.round((state.compressCursor / state.rawFilesQueue.length) * 100) : 0,
         (err && err.message) || '압축 중 오류가 발생했습니다. 여기를 눌러 재시도하세요.'
       );
-      return;
+    } finally {
+      state.isProcessing = false;
+      renderModalBody();
     }
+  }
+
+  async function enqueueBackgroundBatches() {
+    if (state.isProcessing || state.isSaving) return;
+    const bridge = getHostBridge();
+    if (!bridge) return;
+
+    if (state.compressCursor < state.rawFilesQueue.length) {
+      await compressPendingFiles();
+      if (state.failedPhase === 'compress') return;
+    }
+
+    const totalPhotos = state.compressedQueue.length;
+    const sheetData = bridge.getSheetData();
+    const sheetName = (sheetData && sheetData.activeSheet) || '보일러전기(주간)';
+    const dateLabel = bridge.formatNowDateLabel();
+
+    if (totalPhotos === 0) {
+      if (!confirm('첨부된 사진이 없습니다. 고정값·전주 스파크·PNL 상태(#3(3))만 백그라운드로 자동 입력할까요?')) {
+        return;
+      }
+    }
+
+    const totalBatches = Math.max(1, Math.ceil(totalPhotos / BATCH_SIZE));
+    state.isProcessing = true;
+    state.failedPhase = null;
+    renderModalBody();
+
+    try {
+      for (let b = 0; b < totalBatches; b++) {
+        const chunk = state.compressedQueue.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
+        const pct = Math.round((b / totalBatches) * 100);
+        updateProgress(`백그라운드 대기열 접수 중 (${b + 1}/${totalBatches} 배치 · ${chunk.length}장)…`, pct, '');
+
+        await callGasAction('enqueueEpPhotoBatch', {
+          sheetName,
+          dateLabel,
+          overwriteExisting: state.overwriteExisting,
+          batchIndex: b,
+          totalBatches,
+          applyDefaults: b === 0,
+          images: chunk.map((c) => ({ mimeType: c.mimeType, base64: c.base64 }))
+        });
+      }
+
+      updateProgress(`접수 완료 (${totalBatches}개 배치 · ${totalPhotos}장)`, 100, '');
+      resetState();
+      closeModal();
+      bridge.showToast(`EP 배치 ${totalBatches}건(${totalPhotos}장) 접수 완료! 화면을 꺼도 서버가 자동 입력합니다. (상단 [현황] 확인)`);
+      if (typeof global.refreshOcrQueueBadge === 'function') {
+        try { global.refreshOcrQueueBadge(); } catch (e) {}
+      }
+    } catch (err) {
+      state.failedPhase = 'enqueue';
+      updateProgress(
+        '백그라운드 접수 중단 · 여기를 눌러 재시도하세요',
+        0,
+        (err && err.message) || '대기열 등록 중 오류가 발생했습니다.'
+      );
+    } finally {
+      state.isProcessing = false;
+      renderModalBody();
+    }
+  }
+
+  async function runPipeline(openStage2After) {
+    if (state.isProcessing) return;
+    if (state.compressCursor < state.rawFilesQueue.length) {
+      await compressPendingFiles();
+      if (state.failedPhase === 'compress') return;
+    }
+
+    state.isProcessing = true;
+    state.failedPhase = null;
+    renderModalBody();
 
     // 2단계: 7장씩 EP 전용 Gemini 추출
     try {
@@ -621,6 +770,9 @@
         100,
         ''
       );
+      if (openStage2After) {
+        state.stage = 2;
+      }
     } catch (err) {
       state.failedPhase = 'extract';
       const total = state.compressedQueue.length;
@@ -842,7 +994,7 @@
     state.bundleLoaded = false;
     state.lastModelUsed = '';
     state.currentPage = '#3(1)';
-    state.progressSub = '사진을 선택하면 자동으로 1280px 압축 후 EP 전용 AI 추출을 진행합니다.';
+    state.progressSub = '사진을 선택한 뒤 [올리고 바로 닫기] 또는 [켜두고 바로 검수]를 눌러주세요.';
     state.progressPct = 0;
     state.progressError = '';
   }
@@ -857,15 +1009,16 @@
 
     if (state.stage === 1) {
       const thumbsHtml = state.compressedQueue.length === 0
-        ? `<div class="py-10 text-center text-xs font-bold text-slate-400">
+        ? `<div class="py-9 text-center text-xs font-bold text-slate-400">
             3·4호기 EP SMPS / NWL TR / 하전실·Dust 사진을 여러 장 한 번에 선택해 주세요.<br>
-            <span class="text-[11px] font-semibold text-slate-400">자동으로 1280px 압축 후 7장씩 안전하게 추출됩니다.</span>
+            <span class="text-[11px] font-semibold text-slate-400">사진 선택 후 [🚀 올리고 바로 닫기]를 누르면 폰을 꺼도 서버가 자동 입력합니다.</span>
           </div>`
         : `<div class="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
             ${state.compressedQueue.map((it, i) => `
               <div class="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-[4/3]">
                 <img src="${it.dataUrl}" alt="" class="w-full h-full object-cover">
-                <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-slate-900/75 text-white text-[9px] font-black">${i + 1}</span>
+                <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-900/75 text-white text-[9px] font-black">${i + 1}</span>
+                ${(!state.isProcessing && i >= state.extractCursor) ? `<button type="button" data-ep-rm="${i}" class="ep-rm-thumb-btn absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white text-[9px] font-black flex items-center justify-center">✕</button>` : ''}
               </div>`).join('')}
           </div>`;
 
@@ -884,10 +1037,10 @@
         : '';
 
       body.innerHTML = `
-        <label class="flex items-center justify-between gap-2 px-4 py-3.5 rounded-xl bg-gradient-to-r from-sky-50 to-cyan-50 hover:from-sky-100 hover:to-cyan-100 border-2 border-dashed border-sky-300 cursor-pointer transition-colors">
+        <label class="flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-sky-50 to-cyan-50 hover:from-sky-100 hover:to-cyan-100 border-2 border-dashed border-sky-300 cursor-pointer transition-colors">
           <span class="flex items-center gap-2 text-xs sm:text-sm font-black text-sky-900">
             <span>📷</span>
-            <span>EP 점검 사진 선택 · 추가 (1280px 자동 압축)</span>
+            <span>EP 점검 사진 선택 · 추가 (${state.compressedQueue.length}장 대기)</span>
           </span>
           <span class="px-2.5 py-1 rounded-lg bg-sky-700 text-white text-[11px] font-black shrink-0">사진 선택</span>
           <input id="ep-ocr-file-input" type="file" accept="image/*" multiple class="hidden" ${state.isProcessing ? 'disabled' : ''}>
@@ -895,7 +1048,7 @@
 
         ${pnlPill}
 
-        <div class="rounded-xl bg-white border border-slate-200 p-2.5 min-h-[150px] max-h-[38vh] overflow-y-auto">
+        <div class="rounded-xl bg-white border border-slate-200 p-2.5 min-h-[135px] max-h-[34vh] overflow-y-auto">
           ${thumbsHtml}
         </div>
 
@@ -917,32 +1070,80 @@
           e.target.value = '';
           if (!files.length) return;
           state.rawFilesQueue.push.apply(state.rawFilesQueue, files);
-          if (!state.isProcessing) {
-            await runPipeline();
-          }
+          await compressPendingFiles();
         });
       }
+      body.querySelectorAll('.ep-rm-thumb-btn').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const idx = Number(btn.getAttribute('data-ep-rm'));
+          if (idx >= state.extractCursor && idx < state.compressedQueue.length) {
+            state.compressedQueue.splice(idx, 1);
+            if (idx < state.rawFilesQueue.length) {
+              state.rawFilesQueue.splice(idx, 1);
+              state.compressCursor = Math.max(0, state.compressCursor - 1);
+            }
+            renderModalBody();
+          }
+        });
+      });
       const progCard = document.getElementById('ep-ocr-progress-card');
       if (progCard && retryable) {
-        progCard.addEventListener('click', () => runPipeline());
+        progCard.addEventListener('click', () => {
+          if (state.failedPhase === 'enqueue') enqueueBackgroundBatches();
+          else if (state.failedPhase === 'compress') compressPendingFiles();
+          else runPipeline(true);
+        });
       }
 
+      const pendingExtract = state.compressedQueue.length - state.extractCursor;
+      const reviewBtnLabel = pendingExtract > 0
+        ? `켜두고 바로 검수 (${pendingExtract}장)`
+        : '검수 · 저장 화면 →';
+
       footer.innerHTML = `
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold text-slate-500">사진 없이도 [검수 · 저장 화면]에서 고정값·PNL 상태를 바로 반영할 수 있습니다.</span>
-          <button type="button" id="ep-go-stage2-btn" ${state.isProcessing ? 'disabled' : ''}
-            class="px-4 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:bg-slate-300 text-white text-xs font-black shadow-sm shrink-0 active:scale-95 transition-all">
-            검수 · 시트 저장 화면 →
-          </button>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer select-none">
+              <input type="checkbox" id="ep-stage1-overwrite-chk" ${state.overwriteExisting ? 'checked' : ''} class="w-3.5 h-3.5 rounded accent-sky-700">
+              <span>기존 입력칸 덮어쓰기 (고정값·PNL 포함)</span>
+            </label>
+            <span class="text-[10.5px] font-bold text-slate-400">${Math.max(1, Math.ceil(state.compressedQueue.length / BATCH_SIZE))}개 배치</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <button type="button" id="ep-bg-enqueue-btn" ${state.isProcessing ? 'disabled' : ''}
+              class="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:bg-slate-300 text-white text-xs font-black shadow-sm active:scale-95 transition-all">
+              🚀 올리고 바로 닫기 (꺼도 자동입력)
+            </button>
+            <button type="button" id="ep-go-stage2-btn" ${state.isProcessing ? 'disabled' : ''}
+              class="px-3.5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:bg-slate-300 text-white text-xs font-black shadow-sm active:scale-95 transition-all">
+              👀 ${reviewBtnLabel}
+            </button>
+          </div>
         </div>`;
+
+      const ov1 = document.getElementById('ep-stage1-overwrite-chk');
+      if (ov1) {
+        ov1.addEventListener('change', () => {
+          state.overwriteExisting = Boolean(ov1.checked);
+        });
+      }
+      const bgBtn = document.getElementById('ep-bg-enqueue-btn');
+      if (bgBtn) {
+        bgBtn.addEventListener('click', () => enqueueBackgroundBatches());
+      }
       const go2Btn = document.getElementById('ep-go-stage2-btn');
       if (go2Btn) {
         go2Btn.addEventListener('click', async () => {
-          if (!state.bundleLoaded) {
-            await ensureInitBundleLoaded();
+          if (state.compressedQueue.length > state.extractCursor) {
+            await runPipeline(true);
+          } else {
+            if (!state.bundleLoaded) {
+              await ensureInitBundleLoaded();
+            }
+            state.stage = 2;
+            renderModalBody();
           }
-          state.stage = 2;
-          renderModalBody();
         });
       }
       return;
