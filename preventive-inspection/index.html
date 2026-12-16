@@ -414,6 +414,12 @@
                             <span class="sm:hidden">일괄 채우기</span>
                             <span class="hidden sm:inline">미입력 일괄 채우기</span>
                         </button>
+                        <button type="button" id="ep-smps-ocr-btn" onclick="openEpSmpsOcrModal()" title="보일러전기 EP SMPS 전용 사진인식 (7장 배치 추출 · 5개 블록 바로 저장)"
+                            class="hidden px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                            <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                            <span class="sm:hidden">EP인식</span>
+                            <span class="hidden sm:inline">EP 사진인식</span>
+                        </button>
                         <button type="button" onclick="openPhotoOcrModal()"
                             class="px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
                             <i data-lucide="camera" class="w-3.5 h-3.5"></i>
@@ -2027,6 +2033,10 @@
             const scheduleLink = document.getElementById('schedule-page-link');
             if (scheduleLink) {
                 scheduleLink.href = `./schedule.html?part=${encodeURIComponent(activePart.id)}`;
+            }
+
+            if (window.OnePlantEpOcr && typeof window.OnePlantEpOcr.syncToolbarButtonVisibility === 'function') {
+                window.OnePlantEpOcr.syncToolbarButtonVisibility(sheetData.activeSheet);
             }
 
             renderTodayScheduleBoard();
@@ -4526,8 +4536,17 @@ ${sectionsHtml}
         function escapeAttr(str) {
             return escapeHtml(str).replace(/`/g, '&#96;');
         }
+
+        window.__ONEPLANT_PI_BRIDGE__ = {
+            getSheetData: () => sheetData,
+            getGasUrl: () => GAS_WEB_APP_URL,
+            formatNowDateLabel: () => formatCurrentDateTime(new Date()),
+            showToast: (msg) => showToast(msg),
+            reloadSheet: (sheetName) => loadFromSheet(true, sheetName || sheetData.activeSheet)
+        };
     </script>
     <script src="./photo-ocr.js?v=17"></script>
+    <script src="./ep-ocr.js?v=1"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="preventive" data-hide-bottom-nav="true"></script>
 </body>
 

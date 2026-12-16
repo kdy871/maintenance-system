@@ -138,6 +138,16 @@ function doPost(e) {
       return handleSendTestOverdueEmail(payload);
     }
 
+    // [신규] 보일러전기 EP SMPS 전용 사진인식 초기화 (전주 스파크 + 외부 PNL 상태 시트 고속 일괄 조회)
+    if (payload && payload.action === 'epGetInitBundle') {
+      return handleEpGetInitBundle(payload);
+    }
+
+    // [신규] 보일러전기 EP SMPS 전용 배치 사진 AI 추출 (gemini-3.6-flash / 3.8-flash)
+    if (payload && payload.action === 'epExtractBatch') {
+      return handleEpExtractBatch(payload);
+    }
+
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) {
       return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 2~3초 후 다시 눌러주세요.' });
@@ -3140,6 +3150,224 @@ function handleSendTestOverdueEmail(payload) {
     });
   } catch (err) {
     return jsonResponse({ success: false, isScheduleAlert: true, error: err.toString() });
+  }
+}
+
+/**
+ * =========================================================================
+ * [신규] 보일러전기 EP SMPS 전용 사진인식 엔진 (ONE PLANT 통합)
+ * - epGetInitBundle : 보일러전기(주간) 시트의 전주 금주스파크 + 외부 PNL 상태 시트(#3(3)) 일괄 조회
+ * - epExtractBatch  : 7장 단위 배치 사진 -> gemini-3.6-flash / gemini-3.8-flash 구조화 JSON 추출
+ * =========================================================================
+ */
+const EP_DEFAULT_PNL_SHEET_ID = '1mnIyV3T6tCx6Bro8hq41XkJKGVBH9LGS_RphiJYgnYk';
+const EP_GEMINI_MODELS = [
+  'gemini-3.6-flash',
+  'gemini-3.8-flash'
+];
+
+function epMapPnlStatus_(rawStatus) {
+  const s = String(rawStatus || '').trim();
+  if (!s || s === '정지') return '공백';
+  if (s.indexOf('불량') !== -1) return '불량';
+  if (s.indexOf('운전') !== -1 || s.indexOf('대기') !== -1) return '양호';
+  return '공백';
+}
+
+function epNormalizePanelCode_(rawPanel) {
+  const s = String(rawPanel || '').trim().toUpperCase().replace(/\s+/g, '');
+  const m1 = s.match(/([AB]\d{2})/);
+  if (m1) return m1[1];
+  const m2 = s.match(/(\d{2})([AB])/);
+  if (m2) return m2[2] + m2[1];
+  return s;
+}
+
+function handleEpGetInitBundle(payload) {
+  const prevSpark3 = {};
+  const page3_3 = [];
+  let pnlStatusOk = false;
+  let pnlStatusNote = '';
+
+  // 1. 보일러전기(주간) 시트에서 3호기 전기집진기(1) 직전 주 금주 스파크 자동 추출
+  try {
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const targetName = String((payload && payload.sheetName) || '보일러전기(주간)');
+    const sheet = ss.getSheetByName(targetName);
+    if (sheet) {
+      const parsed = parseInspectionSheet(sheet);
+      const blockById = {};
+      (parsed.blocks || []).forEach(function (b) { blockById[b.id] = b; });
+
+      for (let i = 0; i < (parsed.items || []).length; i++) {
+        const it = parsed.items[i];
+        const blk = blockById[it.blockId];
+        if (!blk || String(blk.title || '').indexOf('#3') === -1 || String(blk.title || '').indexOf('전기집진기(1)') === -1) continue;
+
+        const meta = Array.isArray(it.meta) ? it.meta : [];
+        const equip = String(meta[1] || it.label || '').trim();
+        const itemTitle = String(meta[2] || it.label || '').trim();
+        if (itemTitle.indexOf('스파크') === -1) continue;
+
+        const panel = epNormalizePanelCode_(equip);
+        if (!/^[AB]\d{2}$/.test(panel)) continue;
+
+        // 직전 주 열(dates[1])의 금주 스파크 우선 사용, 없으면 현재 열 전주 스파크 사용
+        if (itemTitle.indexOf('금주') !== -1) {
+          const prevDateObj = blk.dates && blk.dates.length > 1 ? blk.dates[1] : null;
+          if (prevDateObj && it.valuesByDate && it.valuesByDate[prevDateObj.label]) {
+            const pv = String(it.valuesByDate[prevDateObj.label].value || '').trim();
+            if (pv !== '') prevSpark3[panel] = pv;
+          }
+        } else if (itemTitle.indexOf('전주') !== -1 && prevSpark3[panel] === undefined) {
+          const cv = String(it.currentValue || '').trim();
+          if (cv !== '') prevSpark3[panel] = cv;
+        }
+      }
+    }
+  } catch (e1) {
+    Logger.log('epGetInitBundle prevSpark3 err: ' + e1);
+  }
+
+  // 2. 외부 PNL 상태 시트에서 #3(3) Driv / HV 모듈 운전여부 일괄 조회 (1회 getValues 고속 읽기)
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const pnlSheetId = props.getProperty('PNL_STATUS_SPREADSHEET_ID') || EP_DEFAULT_PNL_SHEET_ID;
+    if (pnlSheetId) {
+      const pss = SpreadsheetApp.openById(pnlSheetId);
+      const curYear = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy');
+      const psheet = pss.getSheetByName(curYear + '년') || pss.getSheetByName('2026년') || pss.getSheets()[0];
+      const maxRow = Math.min(80, psheet.getLastRow());
+      if (maxRow >= 3) {
+        const vals = psheet.getRange(3, 1, maxRow - 2, 3).getValues();
+        let currentPnl = '';
+        for (let r = 0; r < vals.length; r++) {
+          const pnlCell = String(vals[r][0] || '').trim();
+          if (pnlCell) currentPnl = pnlCell;
+          const modNo = String(vals[r][1] || '').trim();
+          const statusRaw = vals[r][2];
+          if (currentPnl && modNo && /^\d+$/.test(modNo)) {
+            const mapped = epMapPnlStatus_(statusRaw);
+            page3_3.push({ pnl: currentPnl, modNo: modNo, kind: 'driver', device: currentPnl + ' Driver Module #' + modNo, value: mapped });
+            page3_3.push({ pnl: currentPnl, modNo: modNo, kind: 'hv', device: currentPnl + ' HV Module #' + modNo, value: mapped });
+          }
+        }
+        pnlStatusOk = page3_3.length > 0;
+        pnlStatusNote = pnlStatusOk
+          ? ('PNL 상태 시트(' + psheet.getName() + ') ' + page3_3.length + '개 모듈 자동 연동 완료')
+          : 'PNL 상태 시트에서 모듈 데이터를 찾지 못했습니다.';
+      }
+    }
+  } catch (e2) {
+    pnlStatusOk = false;
+    pnlStatusNote = '외부 PNL 상태 시트 읽기 권한이 없어 #3(3)은 기존 시트값/수동 선택으로 표시됩니다. (' + String(e2.message || e2).slice(0, 80) + ')';
+    Logger.log('epGetInitBundle PNL err: ' + e2);
+  }
+
+  return jsonResponse({
+    success: true,
+    isEpOcr: true,
+    prevSpark3: prevSpark3,
+    page3_3: page3_3,
+    pnlStatusOk: pnlStatusOk,
+    pnlStatusNote: pnlStatusNote
+  });
+}
+
+function handleEpExtractBatch(payload) {
+  try {
+    const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+    if (!apiKey) {
+      return jsonResponse({ success: false, isEpOcr: true, error: '스크립트 속성에 GEMINI_API_KEY가 설정되어 있지 않습니다.' });
+    }
+    const images = Array.isArray(payload && payload.images) ? payload.images : [];
+    if (images.length === 0) {
+      return jsonResponse({ success: false, isEpOcr: true, error: '전송할 이미지가 없습니다.' });
+    }
+
+    const systemPrompt = [
+      '당신은 발전소 EP-SMPS 및 보조 설비 점검 사진을 분석하여 구조화된 JSON만 반환하는 추출기입니다.',
+      '마크다운이나 설명 없이 유효한 JSON 객체 하나만 출력하세요.',
+      '규칙 1: 10~30번대(11~34), 40~50번대(41~54), 60번대(61~64) 모터 전류는 이미 고정값으로 처리되므로 추출하지 말고 motors는 []로 반환하세요.',
+      '규칙 2: 단위 표기 없이 숫자 1개만 단독 표시된 경우 전류(A) 값으로 간주하세요.',
+      '규칙 3: 3호기 SMPS 모듈 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 병렬 구조이므로 각 모듈의 전압, 전류, 온도, 누적 스파크(spark_cum) 원시 숫자를 빠짐없이 읽으세요.',
+      '규칙 4: 4호기 NWL TR 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 V AC, A AC, mA DC, kV DC, IGBT T, Tank T, SPM 값을 읽으세요. panel 코드는 반드시 A11~B32 형식(예: A21, B11)으로 출력하세요.',
+      '규칙 5: 하전실 온도(A측/B측, TT-26, TT-27), Dust 농도, 4호기 분당 스파크(SPM)를 읽으세요.',
+      '규칙 6: 1,2,30번대 및 60번대 모터 전류 추출은 생략하고, motors 배열은 빈 배열([])로 두세요.',
+      '반환 JSON 형식:',
+      '{"panels":[{"unit":"3호기","panel":"A11","pri_v":[],"pri_a":[],"sec_kv":[],"sec_ma":[],"hv_temp":[],"drive_temp":[],"t_lim":[],"spark_cum":null,"spark_spm":null}],"chamber_dust":[{"unit":"3호기","tt_a":null,"tt_b":null,"dust":null}],"motors":[]}'
+    ].join('\n');
+
+    const parts = [{ text: systemPrompt }];
+    for (let i = 0; i < images.length; i++) {
+      const img = images[i];
+      if (!img || !img.base64) continue;
+      parts.push({
+        inlineData: {
+          mimeType: img.mimeType || 'image/jpeg',
+          data: img.base64
+        }
+      });
+    }
+
+    const reqBody = {
+      contents: [{ role: 'user', parts: parts }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json'
+      }
+    };
+
+    let lastErr = null;
+    let modelUsed = '';
+    let parsedApi = null;
+
+    for (let m = 0; m < EP_GEMINI_MODELS.length; m++) {
+      const modelName = EP_GEMINI_MODELS[m];
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
+      try {
+        const res = UrlFetchApp.fetch(url, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify(reqBody),
+          muteHttpExceptions: true
+        });
+        const code = res.getResponseCode();
+        const text = res.getContentText();
+        if (code >= 200 && code < 300) {
+          modelUsed = modelName;
+          parsedApi = JSON.parse(text);
+          break;
+        }
+        lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 220);
+        if (code === 429 || code === 503 || code === 404) {
+          Utilities.sleep(1200);
+          continue;
+        }
+        return jsonResponse({ success: false, isEpOcr: true, error: lastErr });
+      } catch (fetchErr) {
+        lastErr = String(fetchErr && fetchErr.message || fetchErr);
+        Utilities.sleep(1000);
+      }
+    }
+
+    if (!parsedApi) {
+      return jsonResponse({ success: false, isEpOcr: true, error: lastErr || '모든 Gemini 후보 모델 호출에 실패했습니다.' });
+    }
+
+    const candParts = (parsedApi.candidates && parsedApi.candidates[0] && parsedApi.candidates[0].content && parsedApi.candidates[0].content.parts) || [];
+    const rawText = candParts.map(function (p) { return p.text || ''; }).join('').trim() || '{}';
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const extracted = JSON.parse(cleaned);
+
+    return jsonResponse({
+      success: true,
+      isEpOcr: true,
+      modelUsed: modelUsed,
+      data: extracted
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, isEpOcr: true, error: err.toString() });
   }
 }
 
