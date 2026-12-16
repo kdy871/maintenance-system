@@ -386,18 +386,18 @@
                 </div>
             </div>
 
-            <!-- 검색 + 정리된 필터/액션 바 -->
-            <div class="flex flex-col lg:flex-row lg:items-center gap-2 pt-2 border-t border-slate-100">
-                <div class="relative flex-1 min-w-0 lg:max-w-[270px] xl:max-w-[310px]">
+            <!-- 검색 + 정리된 필터/액션 바 (모바일/스마트폰 앱에서는 검색·상태필터 숨김으로 공간 최소화) -->
+            <div class="flex flex-col md:flex-row md:items-center gap-2 pt-2 border-t border-slate-100">
+                <div class="hidden md:block relative flex-1 min-w-0 md:max-w-[260px] lg:max-w-[300px]">
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
                     <input type="text" id="search-input" oninput="debouncedSearchRender()"
                         onkeydown="if (event.key === 'Enter') { flushSearchRender(); }"
                         placeholder="사양/항목명 또는 점검내용 검색..."
                         class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs md:text-sm font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white">
                 </div>
-                <div class="flex flex-wrap items-center justify-between lg:justify-end gap-1.5 lg:ml-auto">
-                    <!-- 상태 필터 3종 세그먼트 탭 -->
-                    <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70 shrink-0">
+                <div class="flex items-center justify-between md:justify-end gap-1.5 md:ml-auto w-full md:w-auto">
+                    <!-- 상태 필터 3종 세그먼트 탭 (PC 전용) -->
+                    <div class="hidden md:inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70 shrink-0">
                         <button type="button" onclick="setStatusFilter('all')" data-sfilter="all"
                             class="status-filter-btn px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-slate-900 text-white shadow-sm shrink-0 transition-all">전체</button>
                         <button type="button" onclick="setStatusFilter('pending')" data-sfilter="pending"
@@ -407,30 +407,32 @@
                     </div>
 
                     <!-- 핵심 액션 버튼 + 더보기 메뉴 -->
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onclick="openBulkFillModal()" title="미입력 항목 일괄 채우기 (정상 / N/A / 정지중 / 직접 입력)"
-                            class="px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 shrink-0 flex items-center gap-1 active:scale-95 transition-all">
-                            <i data-lucide="check-check" class="w-3.5 h-3.5 text-emerald-600"></i>
-                            <span class="sm:hidden">일괄 채우기</span>
-                            <span class="hidden sm:inline">미입력 일괄 채우기</span>
-                        </button>
-                        <button type="button" id="ep-smps-ocr-btn" onclick="openEpSmpsOcrModal()" title="보일러전기 EP SMPS 전용 사진인식 (7장 배치 추출 · 5개 블록 바로 저장)"
-                            class="hidden px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
-                            <i data-lucide="zap" class="w-3.5 h-3.5"></i>
-                            <span class="sm:hidden">EP인식</span>
-                            <span class="hidden sm:inline">EP 사진인식</span>
-                        </button>
-                        <button type="button" onclick="openPhotoOcrModal()"
-                            class="px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
-                            <i data-lucide="camera" class="w-3.5 h-3.5"></i>
-                            <span>사진입력</span>
-                        </button>
-                        <button type="button" id="ocr-queue-monitor-btn" onclick="openOcrQueueMonitorModal()" title="백그라운드 사진 처리 전체 현황 확인"
-                            class="px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
-                            <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
-                            <span>현황</span>
-                            <span id="ocr-queue-badge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none"></span>
-                        </button>
+                    <div class="flex items-center justify-between md:justify-end gap-1.5 w-full md:w-auto shrink-0">
+                        <div class="flex items-center gap-1 sm:gap-1.5 flex-1 md:flex-none min-w-0">
+                            <button type="button" onclick="openBulkFillModal()" title="미입력 항목 일괄 채우기 (정상 / N/A / 정지중 / 직접 입력)"
+                                class="px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-extrabold bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                                <i data-lucide="check-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+                                <span class="sm:hidden">일괄채우기</span>
+                                <span class="hidden sm:inline">미입력 일괄 채우기</span>
+                            </button>
+                            <button type="button" id="ep-smps-ocr-btn" onclick="openEpSmpsOcrModal()" title="보일러전기 EP SMPS 전용 사진인식 (7장 배치 추출 · 5개 블록 바로 저장)"
+                                class="hidden px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-extrabold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                                <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                                <span class="sm:hidden">EP인식</span>
+                                <span class="hidden sm:inline">EP 사진인식</span>
+                            </button>
+                            <button type="button" onclick="openPhotoOcrModal()"
+                                class="px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-extrabold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                                <span>사진입력</span>
+                            </button>
+                            <button type="button" id="ocr-queue-monitor-btn" onclick="openOcrQueueMonitorModal()" title="백그라운드 사진 처리 전체 현황 확인"
+                                class="px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-extrabold bg-slate-800 text-white hover:bg-slate-900 shadow-sm shrink-0 flex items-center gap-1 active:scale-95 transition-all">
+                                <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+                                <span>현황</span>
+                                <span id="ocr-queue-badge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none"></span>
+                            </button>
+                        </div>
                         <div class="relative shrink-0" id="toolbar-more-wrap">
                             <button type="button" id="toolbar-more-btn" onclick="toggleToolbarMoreMenu(event)" title="추가 도구 (블록 인쇄 / 키보드 설정)"
                                 class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 flex items-center justify-center active:scale-95 transition-all">
@@ -1377,14 +1379,12 @@
             const myToken = ++latestLoadToken;
 
             errorBox.classList.add('hidden');
-            refreshIcon.classList.add('animate-spin');
 
             if (!GAS_WEB_APP_URL) {
                 isDemoMode = true;
                 document.getElementById('demo-badge').classList.remove('hidden');
                 document.getElementById('setup-banner').classList.remove('hidden');
                 loadDemoData(targetSheetName || '터빈전기(주간)');
-                refreshIcon.classList.remove('animate-spin');
                 return;
             }
 
@@ -1511,7 +1511,6 @@
                     if (sheetData.items.length > 0) {
                         sheetContainer.classList.remove('hidden');
                     }
-                    refreshIcon.classList.remove('animate-spin');
                 }
             }
         }

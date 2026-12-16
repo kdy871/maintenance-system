@@ -804,7 +804,6 @@
             const refreshIcon = document.getElementById('refresh-icon');
 
             errorBox.classList.add('hidden');
-            if (refreshIcon) refreshIcon.classList.add('animate-spin');
 
             const cached = !forceSpinner && targetSheet ? readSheetCache(targetSheet) : null;
             if (cached) {
@@ -847,7 +846,7 @@
                     showToast('최신 동기화에 실패해 저장된 캐시를 표시 중입니다.');
                 }
             } finally {
-                if (token === loadToken && refreshIcon) refreshIcon.classList.remove('animate-spin');
+                // 상단 새로고침 아이콘은 회전 없이 고정 표시
             }
         }
 

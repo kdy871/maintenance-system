@@ -670,8 +670,6 @@
 
         function setScheduleSyncBadge(state, detail) {
             const el = document.getElementById('schedule-sync-badge');
-            const icon = document.getElementById('schedule-sync-icon');
-            if (icon) icon.classList.toggle('animate-spin', state === 'loading' || state === 'saving');
             if (!el) return;
 
             if (state === 'loading') {
