@@ -25,7 +25,11 @@
     rowData: null,
     draft: {}, // { [col]: string }
     original: {}, // { [col]: string }
-    userEditedCols: new Set()
+    userEditedCols: new Set(),
+    titleNote: '',
+    originalTitleNote: '',
+    userEditedTitleNote: false,
+    noteExpanded: false
   };
 
   function escapeHtml(str) {
@@ -670,16 +674,26 @@
     if (gutterTd) gutterTd.classList.add('row-active');
   }
 
+  function isTitleNoteChanged() {
+    const cur = String(state.titleNote || '').trim();
+    const orig = String(state.originalTitleNote || '').trim();
+    return state.mode === 'create' ? cur !== '' : cur !== orig;
+  }
+
   function refreshChangeSummaryUI() {
     const summary = document.getElementById('wo-change-summary');
     if (!summary) return;
     const isCreate = state.mode === 'create';
     const cnt = getChangedUpdates().length;
-    summary.innerHTML = isCreate
-      ? `<span class="text-emerald-700">${cnt}개 셀 입력됨 · 등록 준비</span>`
-      : (cnt > 0
-        ? `<span class="text-emerald-700">${cnt}개 항목 변경됨 · 저장 준비 완료</span>`
-        : '비어있는 칸을 입력한 뒤 저장하세요');
+    const noteDirty = isTitleNoteChanged();
+    if (isCreate) {
+      summary.innerHTML = `<span class="text-emerald-700">${cnt}개 셀${noteDirty ? ' + 작업시방 메모' : ''} 입력됨 · 등록 준비</span>`;
+    } else {
+      const totalChanged = cnt + (noteDirty ? 1 : 0);
+      summary.innerHTML = totalChanged > 0
+        ? `<span class="text-emerald-700">${totalChanged}개 항목${noteDirty ? ' (시방 메모 포함)' : ''} 변경됨 · 저장 준비 완료</span>`
+        : '비어있는 칸을 입력한 뒤 저장하세요';
+    }
   }
 
   function renderModal() {
@@ -850,6 +864,33 @@
          </span>`
       : '';
 
+    const noteVal = String(state.titleNote || '');
+    const noteHasContent = noteVal.trim() !== '';
+    const noteDirty = isTitleNoteChanged();
+    const showNoteArea = Boolean(state.noteExpanded || noteHasContent);
+    const noteSectionHtml = `
+      <div class="px-4 py-2.5 border-t border-[#dadce0] ${noteHasContent ? 'bg-amber-50/40' : 'bg-white'}">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-xs font-extrabold ${noteHasContent ? 'text-amber-900' : 'text-slate-700'}">📄 작업시방 메모</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${noteHasContent ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-500'}">H열 오더제목 셀 메모</span>
+            ${noteDirty ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-700">저장 예정</span>' : ''}
+          </div>
+          <button type="button" id="wo-toggle-note-btn"
+            class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-600 shrink-0">
+            ${showNoteArea ? '접기' : '+ 시방 메모 작성'}
+          </button>
+        </div>
+        ${showNoteArea ? `
+          <div class="mt-2">
+            <textarea id="wo-title-note-input" rows="4"
+              placeholder="대상설비, 작업시방, 장비임차/자재 내역 등을 입력하면 기존 시트 열을 건드리지 않고 H열(오더제목) 셀 메모로 저장됩니다."
+              class="w-full px-3 py-2 rounded-xl border ${noteDirty ? 'border-emerald-400 bg-emerald-50/30' : 'border-amber-200 bg-white'} focus:border-blue-500 focus:outline-none text-xs leading-relaxed text-slate-800 font-medium resize-y">${escapeHtml(noteVal)}</textarea>
+          </div>` : ''}
+      </div>`;
+
+    const totalEditChanges = changes.length + (noteDirty ? 1 : 0);
+
     modal.innerHTML = `
       <!-- 구글 시트 상단 타이틀 바 -->
       <div class="px-4 py-2.5 border-b border-[#dadce0] bg-[#f8f9fa] flex flex-wrap items-center justify-between gap-2">
@@ -882,13 +923,16 @@
       <!-- 시트 본문 -->
       ${bodyHtml}
 
+      <!-- 작업시방 (H열 오더제목 시트 메모) -->
+      ${noteSectionHtml}
+
       <!-- 하단 시트 상태 바 & 등록 버튼 -->
       <div class="px-4 py-2.5 border-t border-[#dadce0] bg-[#f8f9fa] flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
           <span id="wo-change-summary">
             ${isCreate
-              ? `<span class="text-emerald-700">${changes.length}개 셀 입력됨 · 등록 준비</span>`
-              : (changes.length > 0 ? `<span class="text-emerald-700">${changes.length}개 항목 변경됨 · 저장 준비 완료</span>` : '비어있는 칸을 입력한 뒤 저장하세요')}
+              ? `<span class="text-emerald-700">${changes.length}개 셀${noteDirty ? ' + 작업시방 메모' : ''} 입력됨 · 등록 준비</span>`
+              : (totalEditChanges > 0 ? `<span class="text-emerald-700">${totalEditChanges}개 항목${noteDirty ? ' (시방 메모 포함)' : ''} 변경됨 · 저장 준비 완료</span>` : '비어있는 칸을 입력한 뒤 저장하세요')}
           </span>
           <span class="hidden md:inline text-[11px] font-semibold text-slate-400">· Tab / Enter로 옆 칸 이동 · 오더제목(H열) 필수</span>
         </div>
@@ -918,7 +962,38 @@
     const sheetSelect = modal.querySelector('#wo-new-sheet-select');
     if (sheetSelect) {
       sheetSelect.addEventListener('change', () => {
-        openWorkOrderNewRowEditor({ ...state.options, targetSheet: sheetSelect.value });
+        openWorkOrderNewRowEditor({ ...state.options, targetSheet: sheetSelect.value, prefillTitleNote: state.titleNote });
+      });
+    }
+    const toggleNoteBtn = modal.querySelector('#wo-toggle-note-btn');
+    if (toggleNoteBtn) {
+      toggleNoteBtn.addEventListener('click', () => {
+        if (state.noteExpanded || String(state.titleNote || '').trim() !== '') {
+          // 내용이 있어도 접기 누르면 일시 접기 토글 (단, 비어있을 때만 닫힘 상태 유지)
+          state.noteExpanded = !state.noteExpanded;
+          const wrap = modal.querySelector('#wo-title-note-input');
+          if (wrap) {
+            wrap.parentElement.classList.toggle('hidden');
+            toggleNoteBtn.textContent = wrap.parentElement.classList.contains('hidden') ? '펼치기' : '접기';
+            return;
+          }
+        }
+        state.noteExpanded = true;
+        renderModal();
+        const ta = document.getElementById('wo-title-note-input');
+        if (ta) setTimeout(() => ta.focus(), 30);
+      });
+    }
+    const noteInput = modal.querySelector('#wo-title-note-input');
+    if (noteInput) {
+      noteInput.addEventListener('input', () => {
+        state.titleNote = noteInput.value;
+        state.userEditedTitleNote = true;
+        const dirtyNow = isTitleNoteChanged();
+        noteInput.classList.toggle('border-emerald-400', dirtyNow);
+        noteInput.classList.toggle('bg-emerald-50/30', dirtyNow);
+        noteInput.classList.toggle('border-amber-200', !dirtyNow);
+        refreshChangeSummaryUI();
       });
     }
     modal.querySelector('#wo-toggle-view').addEventListener('click', () => {
@@ -1057,6 +1132,7 @@
     if (state.saving) return;
     const isCreate = state.mode === 'create';
     const updates = getChangedUpdates();
+    const noteChanged = isTitleNoteChanged();
 
     if (isCreate) {
       const titleVal = String(state.draft[8] || '').trim();
@@ -1066,7 +1142,7 @@
         if (titleEl) titleEl.focus();
         return;
       }
-    } else if (updates.length === 0) {
+    } else if (updates.length === 0 && !noteChanged) {
       showToast('입력하거나 변경된 내용이 없습니다.');
       return;
     }
@@ -1089,6 +1165,10 @@
             title: state.rowData.title,
             updates: updates
           };
+
+      if (noteChanged) {
+        payload.titleNote = String(state.titleNote || '').trim();
+      }
 
       const res = await fetch(state.options.gasUrl, {
         method: 'POST',
@@ -1147,6 +1227,8 @@
     const opts = options || {};
     const cachedRow = readCachedRow(opts.gasUrl, task.sheet, task.rowNumber);
 
+    const initialNote = String((cachedRow && cachedRow.titleNote) || (task && task.titleNote) || '').trim();
+
     state = {
       ...state,
       open: true,
@@ -1164,6 +1246,10 @@
       draft: {},
       original: {},
       userEditedCols: new Set(),
+      titleNote: initialNote,
+      originalTitleNote: initialNote,
+      userEditedTitleNote: false,
+      noteExpanded: Boolean(initialNote),
       error: null,
       errorHint: null
     };
@@ -1225,6 +1311,12 @@
         state.original[c.col] = c.value || '';
         state.draft[c.col] = prevEdited.has(c.col) ? prevDraft[c.col] : (c.value || '');
       });
+      const freshNote = String(data.titleNote || '').trim();
+      state.originalTitleNote = freshNote;
+      if (!state.userEditedTitleNote) {
+        state.titleNote = freshNote;
+        if (freshNote) state.noteExpanded = true;
+      }
       renderModal();
     } catch (err) {
       if (myToken !== state.loadToken || !state.open) return;
@@ -1253,6 +1345,8 @@
     const instantTemplate = readCachedNewTemplate(opts.gasUrl, defaultSheet)
       || buildFallbackNewRowTemplate(defaultSheet, opts.deptLabel);
 
+    const prefillNote = String((opts && opts.prefillTitleNote) || '').trim();
+
     state = {
       ...state,
       open: true,
@@ -1270,6 +1364,10 @@
       draft: {},
       original: {},
       userEditedCols: new Set(),
+      titleNote: prefillNote,
+      originalTitleNote: '',
+      userEditedTitleNote: Boolean(prefillNote),
+      noteExpanded: Boolean(prefillNote),
       error: null,
       errorHint: null
     };
@@ -1278,6 +1376,18 @@
       state.draft[c.col] = c.value || '';
       state.original[c.col] = '';
     });
+
+    // 사진 AI 인식 등 사전 입력값(prefillValues)이 있으면 자동 채움 + 백그라운드 양식 동기화 시 유지
+    if (opts.prefillValues && typeof opts.prefillValues === 'object') {
+      Object.keys(opts.prefillValues).forEach((colKey) => {
+        const colNum = Number(colKey);
+        const val = String(opts.prefillValues[colKey] == null ? '' : opts.prefillValues[colKey]).trim();
+        if (!Number.isNaN(colNum) && val !== '') {
+          state.draft[colNum] = val;
+          state.userEditedCols.add(colNum);
+        }
+      });
+    }
 
     const backdrop = document.getElementById('wo-row-editor-backdrop');
     backdrop.classList.add('open');

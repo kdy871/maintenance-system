@@ -1,11 +1,11 @@
 /**
- * [최종본 v3] 작업지시서 통합 관리 Apps Script
+ * [최종본 v4] 작업지시서 통합 관리 Apps Script
  * - 기존 기능 100% 유지: 대시보드 조회(P열 공량 포함), 로고 저장(App_Settings), 마감 알림 메일 발송(checkAllMonthsAndSendEmail)
  * - 신규 기능:
- *   1) GET  ?action=getRow&sheet=11월&row=18&orderNo=...   -> 기존 작업 행의 엑셀(A~Q열) 구조·값·드롭다운·수식 조회
+ *   1) GET  ?action=getRow&sheet=11월&row=18&orderNo=...   -> 기존 작업 행의 엑셀(A~Q열) 구조·값·드롭다운·수식 + H열 셀 메모(작업시방) 조회
  *   2) GET  ?action=getNewRow&sheet=12월                  -> 신규 등록용 첫 번째 빈 양식 행(순번/설계부서/수식 포함) 조회
- *   3) POST { action: "updateRow", ... }                  -> 기존 작업 행의 변경된 칸만 안전 저장 (수식 셀 자동 보호)
- *   4) POST { action: "createRow", ... }                  -> 첫 번째 빈 양식 행에 신규 작업 등록 (동시 등록 충돌 방지 + 서식/수식 유지)
+ *   3) POST { action: "updateRow", ..., titleNote }       -> 기존 작업 행의 변경된 칸 + H열 셀 메모(작업시방) 안전 저장 (수식 셀 자동 보호)
+ *   4) POST { action: "createRow", ..., titleNote }       -> 첫 번째 빈 양식 행에 신규 작업 등록 + H열 셀 메모(작업시방) 자동 기록 (시트 열 변경 없음)
  *
  * [적용 방법]
  * 1. 구글 시트 -> 확장 프로그램 -> Apps Script -> 기존 Code.gs 내용을 이 코드로 전체 교체 후 저장(Ctrl+S)
@@ -125,10 +125,12 @@ function getDashboardData() {
         if (lastRow < 10) return;
 
         const data = sheet.getRange(10, 1, lastRow - 9, 17).getValues();
+        const notesH = sheet.getRange(10, 8, lastRow - 9, 1).getNotes();
         data.forEach((row, idx) => {
             const deadlineRaw = row[3];  // D열
             const orderNo = row[5];      // F열
             const orderTitle = row[7] ? row[7].toString().trim() : ""; // H열
+            const titleNote = (notesH[idx] && notesH[idx][0]) ? String(notesH[idx][0]).trim() : ""; // H열 셀 메모 (작업시방)
             const designer = row[12] ? row[12].toString().trim() : "미지정"; // M열
             const manHour = (row[15] !== "" && !isNaN(row[15])) ? parseFloat(row[15]) : 0; // P열
             const status = row[16] ? row[16].toString().trim() : ""; // Q열
@@ -153,6 +155,7 @@ function getDashboardData() {
                     rowNumber: 10 + idx,
                     orderNo: orderNo,
                     title: orderTitle,
+                    titleNote: titleNote,
                     designer: designer,
                     manHour: manHour,
                     deadline: deadlineObj ? Utilities.formatDate(deadlineObj, "GMT+9", "yyyy-MM-dd") : "기한없음",
@@ -428,6 +431,7 @@ function getWorkOrderRowDetail(sheetName, requestedRow, orderNo, title) {
     }
 
     const rowDisplays = sheet.getRange(rowNumber, 1, 1, 17).getDisplayValues()[0];
+    const titleNote = String(sheet.getRange(rowNumber, 8).getNote() || "").trim();
     const columns = buildRowColumnsPayload(ss, sheet, rowNumber, false);
 
     return {
@@ -436,6 +440,7 @@ function getWorkOrderRowDetail(sheetName, requestedRow, orderNo, title) {
         rowNumber: rowNumber,
         orderNo: String(rowDisplays[5] || "").trim(),
         title: String(rowDisplays[7] || "").trim(),
+        titleNote: titleNote,
         columns: columns
     };
 }
@@ -530,17 +535,29 @@ function updateWorkOrderRow(ss, params) {
     }
 
     const updates = Array.isArray(params.updates) ? params.updates : [];
-    if (updates.length === 0) {
+    const hasTitleNote = typeof params.titleNote === "string";
+    if (updates.length === 0 && !hasTitleNote) {
         return { success: false, error: "저장할 변경 내용이 없습니다." };
     }
 
-    const res = applyUpdatesToRow(sheet, rowNumber, updates);
+    const res = updates.length > 0
+        ? applyUpdatesToRow(sheet, rowNumber, updates)
+        : { updatedCount: 0, skippedFormulas: [] };
+
+    let noteUpdated = false;
+    if (hasTitleNote) {
+        const cleanNote = params.titleNote.replace(/\r\n/g, "\n").trim();
+        sheet.getRange(rowNumber, 8).setNote(cleanNote);
+        SpreadsheetApp.flush();
+        noteUpdated = true;
+    }
 
     return {
         success: true,
         sheet: sheet.getName(),
         rowNumber: rowNumber,
-        updatedCount: res.updatedCount,
+        updatedCount: res.updatedCount + (noteUpdated ? 1 : 0),
+        noteUpdated: noteUpdated,
         skippedFormulas: res.skippedFormulas
     };
 }
@@ -582,11 +599,20 @@ function createWorkOrderRow(ss, params) {
     const nonEmptyUpdates = updates.filter(u => String(u.value === undefined || u.value === null ? "" : u.value).trim() !== "");
     const res = applyUpdatesToRow(sheet, targetRow, nonEmptyUpdates);
 
+    // 작업시방(H열 오더제목 셀 메모) 기록 — 시트 열/서식 변경 전혀 없음
+    let noteSaved = false;
+    if (typeof params.titleNote === "string" && params.titleNote.trim() !== "") {
+        sheet.getRange(targetRow, 8).setNote(params.titleNote.replace(/\r\n/g, "\n").trim());
+        SpreadsheetApp.flush();
+        noteSaved = true;
+    }
+
     return {
         success: true,
         sheet: sheet.getName(),
         rowNumber: targetRow,
         updatedCount: res.updatedCount,
+        noteSaved: noteSaved,
         skippedFormulas: res.skippedFormulas
     };
 }

@@ -153,6 +153,11 @@ function doPost(e) {
       return handleEnqueueEpPhotoBatch(payload);
     }
 
+    // [신규] 작업지시서 사진 AI 자동 인식 (시트 접근/Lock 없음 · 순수 글자 추출 공용 통로)
+    if (payload && payload.action === 'ocrWorkOrderPhoto') {
+      return handleOcrWorkOrderPhoto(payload);
+    }
+
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(15000)) {
       return jsonResponse({ success: false, error: '다른 저장 작업이 진행 중입니다. 2~3초 후 다시 눌러주세요.' });
@@ -3808,6 +3813,198 @@ function runEpQueueBatchCore_(rawBatchJson, targetSheet, parsed, applyDefaultsFl
     model: modelUsed,
     elapsedSec: Math.max(1, Math.round((Date.now() - startMs) / 1000))
   };
+}
+
+/**
+ * =========================================================================
+ * [신규] 작업지시서 사진 AI 자동 추출 (순수 읽기/추출 전용 · 시트 접근 없음 · 충돌 0%)
+ * - 한국중부발전(보령발전본부) 작업지시서 표준 양식 최적화:
+ *   설계일(designDate = 설계일정 시작일), 준공예정일(dueDate = 설계일정 종료일),
+ *   호기(unit), 오더번호(orderNo), 설비구분(equipType), 오더제목(title), 설계자(designer),
+ *   작업시방 메모(titleNote = H열 오더제목 셀 메모 저장용)
+ * - 정비내용, 고장원인, 실준공일, 정비원, 공량(M/H)은 의도적으로 추출 제외
+ * =========================================================================
+ */
+function handleOcrWorkOrderPhoto(payload) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+    if (!apiKey) {
+      return jsonResponse({ success: false, isWorkOrderOcr: true, error: '스크립트 속성에 GEMINI_API_KEY가 등록되어 있지 않습니다.' });
+    }
+
+    const imageBase64 = String((payload && payload.imageBase64) || '').trim();
+    const mimeType = String((payload && payload.mimeType) || 'image/jpeg').trim() || 'image/jpeg';
+    const deptHint = String((payload && payload.deptLabel) || '').trim();
+    if (!imageBase64) {
+      return jsonResponse({ success: false, isWorkOrderOcr: true, error: '전송된 사진 데이터가 비어 있습니다.' });
+    }
+
+    const todayStr = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+    const curYear = todayStr.slice(0, 4);
+
+    const promptText = [
+      '당신은 한국중부발전 보령발전본부 작업지시서(출력물, SAP/ERP 화면, 메모/캡처) 사진에서 신규 작업 등록용 정보를 정확히 추출하는 AI입니다.',
+      '마크다운이나 부가 설명 없이 유효한 JSON 객체 하나만 반환하세요.',
+      '오늘 날짜는 ' + todayStr + ' (' + curYear + '년) 입니다.' + (deptHint ? (' 현재 담당 과는 ' + deptHint + ' 입니다.') : ''),
+      '',
+      '[추출할 항목 및 정확한 위치 매핑 규칙]',
+      '1. designDate (설계일, YYYY-MM-DD):',
+      '   - 반드시 "설계일정 : YYYY-MM-DD ~ YYYY-MM-DD" 의 앞쪽 [시작 날짜]를 사용하세요! (예: "2026-12-16 ~ 2026-12-28" -> "2026-12-16")',
+      '   - "발행일자"가 따로 있더라도 "설계일정"이 있으면 무조건 설계일정의 시작 날짜를 우선 사용하세요. 설계일정이 아예 없을 때만 발행일자/요청일을 사용하세요.',
+      '2. dueDate (준공 예정일, YYYY-MM-DD):',
+      '   - 반드시 "설계일정 : YYYY-MM-DD ~ YYYY-MM-DD" 의 뒤쪽 [종료 날짜]를 사용하세요! (예: "2026-12-16 ~ 2026-12-28" -> "2026-12-28")',
+      '   - 설계일정이 없으면 완료예정일/마감일을 사용하고, 없으면 "".',
+      '3. unit (호기):',
+      '   - 우측 상단 박스(예: "보령3,4호기 공용설비", "보령3호기" 등) 또는 제목/대상설비를 보고 "#1", "#2", "#3", "#4", "공용" 중 하나로 정규화하세요.',
+      '   - 예: "보령3,4호기 공용설비" 또는 "공용" 또는 "#3,4" -> "공용", "보령3호기" -> "#3", "보령4호기" -> "#4". 알 수 없으면 "".',
+      '4. orderNo (오더번호):',
+      '   - "오더번호 : 1506242" 처럼 적힌 숫자·영문 원문 그대로 추출하세요. 없으면 "".',
+      '5. equipType (설비구분):',
+      '   - 시트에 부서 기본값이 자동 채워지므로, 사진에 명시적인 설비구분 칸이 없으면 빈 문자열("")로 두세요. ("경상오더", "중요작업" 같은 오더유형은 넣지 마세요.)',
+      '6. title (오더제목):',
+      '   - "오더제목 : [장비임차] 지게차 장비임차" 등 오더제목 원문 한 줄을 그대로 추출하세요.',
+      '7. designer (설계자):',
+      '   - "설계부서 : 전기기술부 터빈전기과 (여광재 : 2552)" 의 괄호 안 이름 또는 하단 결재란 "담당"의 사람 이름만 추출하세요. (예: "여광재" — 내선번호 ": 2552"는 제거!)',
+      '8. titleNote (작업시방 메모 — 시트 H열 오더제목 셀의 메모로 저장될 텍스트):',
+      '   - 사진에 있는 "□ 대상설비", "□ 작업시방" 본문 전체, 그리고 "□ 장비임차" 또는 "□ 자재" 표가 있으면 핵심 내역을 사람이 보기 좋게 줄바꿈(\\n)으로 정리해 담아주세요.',
+      '   - 형식 예시:',
+      '     [대상설비] 10420720 : AIR COMPRESSOR-D',
+      '     [작업시방]',
+      '     고압전동기 정비를 위한 Motor 이송 관련입니다.',
+      '     1. 작업대상: ...',
+      '     2. 작업내용: ...',
+      '     [장비임차] 지게차 7ton/1시간 2.00식 (200,000원, 전국지게차연)',
+      '   - 대상설비/작업시방/장비임차/자재 내용이 전혀 없는 단순 목록 사진이면 "".',
+      '',
+      '[절대 제외 규칙]',
+      '- 정비내용, 고장원인, 실준공일, 정비원, 공량(M/H)은 사용자가 정비 후 직접 입력하므로 절대 추출하지 마세요.',
+      '- 사진 1장에 작업지시서가 여러 건(목록/표) 보이면 orders 배열에 위에서부터 순서대로 모두 담아주세요.',
+      '- 사진에 없는 값은 추측해서 지어내지 말고 반드시 빈 문자열("")로 두세요.',
+      '',
+      '반환 JSON 형식:',
+      '{"orders":[{"designDate":"","dueDate":"","unit":"","orderNo":"","equipType":"","title":"","designer":"","titleNote":""}]}'
+    ].join('\n');
+
+    const reqBody = {
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: promptText },
+          { inlineData: { mimeType: mimeType, data: imageBase64 } }
+        ]
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json'
+      }
+    };
+
+    const models = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+    let lastErr = '';
+    let modelUsed = '';
+    let parsedApi = null;
+
+    for (let m = 0; m < models.length; m++) {
+      const modelName = models[m];
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
+      try {
+        const res = UrlFetchApp.fetch(url, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify(reqBody),
+          muteHttpExceptions: true
+        });
+        const code = res.getResponseCode();
+        const text = res.getContentText();
+        if (code >= 200 && code < 300) {
+          modelUsed = modelName;
+          parsedApi = JSON.parse(text);
+          break;
+        }
+        lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 200);
+        if (code === 429 || code === 503 || code === 404) {
+          Utilities.sleep(900);
+          continue;
+        }
+        return jsonResponse({ success: false, isWorkOrderOcr: true, error: lastErr });
+      } catch (fetchErr) {
+        lastErr = String(fetchErr && fetchErr.message || fetchErr);
+        Utilities.sleep(800);
+      }
+    }
+
+    if (!parsedApi) {
+      return jsonResponse({ success: false, isWorkOrderOcr: true, error: lastErr || 'AI 모델 호출에 실패했습니다.' });
+    }
+
+    const candParts = (parsedApi.candidates && parsedApi.candidates[0] && parsedApi.candidates[0].content && parsedApi.candidates[0].content.parts) || [];
+    const rawText = candParts.map(function (p) { return p.text || ''; }).join('').trim() || '{}';
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const parsedJson = JSON.parse(cleaned);
+
+    const rawOrders = Array.isArray(parsedJson.orders)
+      ? parsedJson.orders
+      : (parsedJson && (parsedJson.title || parsedJson.orderNo) ? [parsedJson] : []);
+
+    const normDate = function (raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const m1 = s.match(/(\d{4})[.\-\/년\s]+(\d{1,2})[.\-\/월\s]+(\d{1,2})/);
+      if (m1) {
+        return m1[1] + '-' + ('0' + m1[2]).slice(-2) + '-' + ('0' + m1[3]).slice(-2);
+      }
+      const m2 = s.match(/^(\d{1,2})[.\-\/](\d{1,2})$/);
+      if (m2) {
+        return curYear + '-' + ('0' + m2[1]).slice(-2) + '-' + ('0' + m2[2]).slice(-2);
+      }
+      return '';
+    };
+
+    const normUnit = function (raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (s.indexOf('공용') !== -1 || s.indexOf('공통') !== -1 || /[1-4]\s*[,·&~]\s*[1-4]/.test(s)) return '공용';
+      const m = s.match(/#?\s*([1-4])\s*호기?/);
+      if (m) return '#' + m[1];
+      return s;
+    };
+
+    const normDesigner = function (raw) {
+      let s = String(raw || '').trim();
+      if (!s) return '';
+      s = s.replace(/\s*[:：]\s*\d+.*$/, '').replace(/\([^)]*\d+[^)]*\)/g, '').trim();
+      return s;
+    };
+
+    const orders = [];
+    for (let i = 0; i < rawOrders.length; i++) {
+      const o = rawOrders[i] || {};
+      const title = String(o.title || '').trim();
+      const orderNo = String(o.orderNo || '').trim();
+      if (!title && !orderNo) continue;
+      const rawNote = String(o.titleNote || '').replace(/\r\n/g, '\n').trim();
+      orders.push({
+        designDate: normDate(o.designDate),
+        dueDate: normDate(o.dueDate),
+        unit: normUnit(o.unit),
+        orderNo: orderNo,
+        equipType: String(o.equipType || '').trim(),
+        title: title,
+        designer: normDesigner(o.designer),
+        titleNote: rawNote.length > 1800 ? (rawNote.slice(0, 1800) + '\n…') : rawNote
+      });
+    }
+
+    return jsonResponse({
+      success: true,
+      isWorkOrderOcr: true,
+      modelUsed: modelUsed,
+      orders: orders
+    });
+  } catch (err) {
+    return jsonResponse({ success: false, isWorkOrderOcr: true, error: err.toString() });
+  }
 }
 
 /**

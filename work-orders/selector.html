@@ -188,11 +188,19 @@
                     <h2 id="list-header-title" class="text-xs md:text-sm font-extrabold truncate">터빈전기 · 전체 작업 리스트</h2>
                     <span id="list-count-badge" class="text-[11px] font-black bg-white/15 text-white px-2.5 py-0.5 rounded-full shrink-0">0건</span>
                 </div>
-                <button type="button" onclick="openNewTaskModal()"
-                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                    <span>새 작업 등록</span>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="openPhotoRegisterModal()"
+                        class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0"
+                        title="작업지시서 사진 촬영/선택으로 자동 인식 등록">
+                        <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                        <span>사진 등록</span>
+                    </button>
+                    <button type="button" onclick="openNewTaskModal()"
+                        class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        <span>새 작업 등록</span>
+                    </button>
+                </div>
             </div>
 
             <!-- 리스트 본문 -->
@@ -402,6 +410,24 @@
             }).join('');
         }
 
+        function openPhotoRegisterModal() {
+            const part = getActivePart();
+            const targetSheet = activeMonth !== 'ALL' ? activeMonth : `${new Date().getMonth() + 1}월`;
+            if (typeof openWorkOrderPhotoRegister === 'function') {
+                openWorkOrderPhotoRegister({
+                    gasUrl: part.gasUrl,
+                    spreadsheetUrl: part.sheetUrl,
+                    deptLabel: part.fullName,
+                    targetSheet: targetSheet,
+                    onToast: showToast,
+                    onSaved: (savedSheet) => {
+                        if (savedSheet && activeMonth !== 'ALL') activeMonth = savedSheet;
+                        loadCurrentPart(true);
+                    }
+                });
+            }
+        }
+
         function openNewTaskModal() {
             const part = getActivePart();
             const targetSheet = activeMonth !== 'ALL' ? activeMonth : `${new Date().getMonth() + 1}월`;
@@ -534,6 +560,11 @@
                     ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 shrink-0">D-${task.daysLeft === 0 ? 'DAY' : task.daysLeft}</span>`
                     : '';
 
+                const hasSpecNote = Boolean(task.titleNote && String(task.titleNote).trim() !== '');
+                const specBadge = hasSpecNote
+                    ? `<button type="button" class="wo-spec-btn inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-extrabold transition-colors" title="작업시방 메모 보기">📄 시방</button>`
+                    : '';
+
                 row.innerHTML = `
                     <div class="flex-1 flex flex-col md:flex-row md:items-center gap-2 md:gap-4 min-w-0">
                         <div class="flex items-center gap-1.5 shrink-0">
@@ -542,7 +573,10 @@
                             ${dDayBadge}
                         </div>
                         <div class="flex-1 min-w-0">
-                            <p class="text-[10px] font-bold text-slate-400">오더: ${escapeHtml(task.orderNo || '-')}</p>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <p class="text-[10px] font-bold text-slate-400">오더: ${escapeHtml(task.orderNo || '-')}</p>
+                                ${specBadge}
+                            </div>
                             <h3 class="font-bold text-slate-900 text-sm md:text-[15px] truncate">${escapeHtml(task.title)}</h3>
                         </div>
                     </div>
@@ -556,6 +590,15 @@
                         </span>
                     </div>
                 `;
+                if (hasSpecNote) {
+                    const specBtn = row.querySelector('.wo-spec-btn');
+                    if (specBtn) {
+                        specBtn.addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            openSpecNotePreview(task, part);
+                        });
+                    }
+                }
                 listEl.appendChild(row);
             });
 
@@ -951,6 +994,49 @@
         }
 
         let toastTimer = null;
+        function openSpecNotePreview(task, part) {
+            let modal = document.getElementById('wo-spec-preview-modal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'wo-spec-preview-modal';
+                modal.className = 'hidden fixed inset-0 z-[9400] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4';
+                modal.addEventListener('click', (e) => {
+                    if (e.target === modal) modal.classList.add('hidden');
+                });
+                document.body.appendChild(modal);
+            }
+            modal.innerHTML = `
+                <div class="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[82dvh]">
+                    <div class="px-4 py-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white flex items-center justify-between gap-2 shrink-0">
+                        <div class="min-w-0">
+                            <div class="text-[10.5px] font-bold text-amber-100">📄 작업시방 (H열 시트 메모) · ${escapeHtml(task.sheet || '')} · 오더 ${escapeHtml(task.orderNo || '-')}</div>
+                            <h3 class="text-sm font-black truncate mt-0.5">${escapeHtml(task.title || '')}</h3>
+                        </div>
+                        <button type="button" id="wo-spec-close-x" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-black shrink-0">✕</button>
+                    </div>
+                    <div class="p-4 overflow-y-auto flex-1 bg-amber-50/25">
+                        <pre class="whitespace-pre-wrap break-words font-sans text-xs sm:text-[13px] leading-relaxed text-slate-800 font-medium">${escapeHtml(task.titleNote || '')}</pre>
+                    </div>
+                    <div class="px-4 py-2.5 bg-white border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+                        <button type="button" id="wo-spec-edit-btn" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold">수정 / 입력 열기</button>
+                        <button type="button" id="wo-spec-close-btn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">닫기</button>
+                    </div>
+                </div>`;
+            modal.classList.remove('hidden');
+            modal.querySelector('#wo-spec-close-x').addEventListener('click', () => modal.classList.add('hidden'));
+            modal.querySelector('#wo-spec-close-btn').addEventListener('click', () => modal.classList.add('hidden'));
+            modal.querySelector('#wo-spec-edit-btn').addEventListener('click', () => {
+                modal.classList.add('hidden');
+                if (typeof openWorkOrderRowEditor === 'function') {
+                    openWorkOrderRowEditor(task, {
+                        gasUrl: part.gasUrl,
+                        spreadsheetUrl: part.sheetUrl,
+                        onSaved: () => loadCurrentPart(true)
+                    });
+                }
+            });
+        }
+
         function showToast(msg) {
             const el = document.getElementById('toast');
             el.textContent = msg;
@@ -978,7 +1064,8 @@
             loadCurrentPart(false);
         });
     </script>
-    <script src="./row-editor.js?v=2"></script>
+    <script src="./row-editor.js?v=4"></script>
+    <script src="./photo-register.js?v=2"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>
 
