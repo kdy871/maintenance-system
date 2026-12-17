@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="ONE PLANT">
+    <meta name="theme-color" content="#f8fafc">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./icons/icon-180.png">
+    <link rel="stylesheet" href="./shared/pwa.css">
+    <title>ONE PLANT · 배경 테마 설정</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            min-height: 100vh;
+            padding-top: env(safe-area-inset-top, 0px);
+        }
+
+        .theme-card {
+            transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+        }
+
+        .theme-card:active {
+            transform: scale(0.98);
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex flex-col">
+    <!-- 상단 바 -->
+    <header class="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+        <div class="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <a href="./index.html"
+                    class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0 transition-colors active:scale-95"
+                    title="홈으로 돌아가기">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </a>
+                <div class="min-w-0">
+                    <h1 class="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate">배경 테마 설정</h1>
+                    <p class="text-[11px] font-semibold text-slate-500 truncate">ONE PLANT 모든 페이지 배경에 일괄 적용 · 인쇄 시 자동 순백</p>
+                </div>
+            </div>
+            <span id="active-theme-pill"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 text-white text-xs font-extrabold shadow-sm shrink-0">
+                <span>🎄</span>
+                <span>크리스마스</span>
+            </span>
+        </div>
+    </header>
+
+    <main class="max-w-4xl w-full mx-auto px-3 sm:px-6 pt-4 pb-24 space-y-4 flex-1">
+        <!-- 공통 동작 옵션 (날짜 자동 추천 + 배경 효과 ON/OFF) -->
+        <section class="bg-white/95 backdrop-blur-sm rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm">✨</span>
+                        <h2 class="text-sm font-black text-slate-900">날짜별 시즌 · 기념일 자동 전환</h2>
+                        <span id="auto-today-tag" class="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-[10px] font-black">오늘: 크리스마스</span>
+                    </div>
+                    <p class="text-xs font-medium text-slate-500 mt-0.5">
+                        12월 크리스마스 · 1월 새해 · 3·1절/광복절 · 봄·여름·가을·겨울에 맞춰 자동으로 배경을 바꿉니다.
+                    </p>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer shrink-0 select-none">
+                    <input type="checkbox" id="toggle-auto-mode" class="w-5 h-5 rounded accent-sky-600">
+                    <span class="text-xs font-extrabold text-slate-700">자동 모드</span>
+                </label>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-sm">🌦️</span>
+                        <h2 class="text-sm font-black text-slate-900">보령시 특보급 날씨 자동 테마</h2>
+                        <span id="weather-live-badge" class="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-extrabold">보령 기상 확인중…</span>
+                    </div>
+                    <p class="text-xs font-medium text-slate-500 mt-0.5">
+                        단순 비·눈에는 바뀌지 않고 <b>강수확률 100%(호우 3mm/h↑) · 온열질환(기온/체감 33℃↑) · 대설(강설 1cm/h↑)</b> 기준 초과 시에만 자동 적용됩니다.
+                    </p>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer shrink-0 select-none">
+                    <input type="checkbox" id="toggle-weather-auto" class="w-5 h-5 rounded accent-sky-600">
+                    <span class="text-xs font-extrabold text-slate-700">날씨 연동</span>
+                </label>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm">❄️</span>
+                        <h2 class="text-sm font-black text-slate-900">은은한 배경 움직임 효과</h2>
+                    </div>
+                    <p class="text-xs font-medium text-slate-500 mt-0.5">
+                        눈송이·빗줄기·벚꽃잎·단풍잎·빛 반짝임을 카드 뒤쪽 배경에만 표시합니다. 끄면 순수 그라데이션 배경만 깔끔하게 유지됩니다.
+                    </p>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer shrink-0 select-none">
+                    <input type="checkbox" id="toggle-fx-enabled" class="w-5 h-5 rounded accent-sky-600">
+                    <span class="text-xs font-extrabold text-slate-700">효과 켜기</span>
+                </label>
+            </div>
+        </section>
+
+        <!-- 테마 선택 그리드 (시즌·기념일 + 날씨 테마) -->
+        <section class="bg-white/95 backdrop-blur-sm rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-black text-slate-900">시즌 · 기념일 테마</h2>
+                    <p class="text-[11px] font-semibold text-slate-500">카드를 누르면 즉시 이 화면과 모든 메뉴 배경에 반영됩니다.</p>
+                </div>
+                <button type="button" onclick="resetToAutoTheme()"
+                    class="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] font-extrabold transition-colors active:scale-95">
+                    자동 기본값 복원
+                </button>
+            </div>
+
+            <div id="theme-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <!-- Dynamic Season/Holiday Theme Cards -->
+            </div>
+
+            <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-sm font-black text-slate-900">기상 · 안전 경고 테마 (보령시 기준)</h2>
+                        <p class="text-[11px] font-semibold text-slate-500">자동 모드에서 기준치 초과 시 발동되며, 아래에서 미리보기·수동 선택도 가능합니다.</p>
+                    </div>
+                    <button type="button" onclick="refreshBoryeongWeatherNow()"
+                        class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-[11px] font-extrabold transition-colors active:scale-95 shrink-0">
+                        기상 새로고침
+                    </button>
+                </div>
+                <div id="weather-theme-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <!-- Dynamic Weather Theme Cards -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 적용된 페이지 바로 확인 -->
+        <section class="bg-white/95 backdrop-blur-sm rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+            <div class="text-xs font-black text-slate-700">적용된 배경 바로 확인하기</div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <a href="./index.html"
+                    class="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-xs font-extrabold text-slate-800 flex items-center justify-between transition-colors">
+                    <span>🏠 홈 화면</span>
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                </a>
+                <a href="./preventive-inspection/index.html"
+                    class="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-xs font-extrabold text-slate-800 flex items-center justify-between transition-colors">
+                    <span>✅ 예방점검</span>
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                </a>
+                <a href="./work-orders/selector.html"
+                    class="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-xs font-extrabold text-slate-800 flex items-center justify-between transition-colors">
+                    <span>📋 작업지시서</span>
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                </a>
+                <a href="./brush-status/inspector.html"
+                    class="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-xs font-extrabold text-slate-800 flex items-center justify-between transition-colors">
+                    <span>⚡ 브러쉬</span>
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                </a>
+            </div>
+        </section>
+    </main>
+
+    <!-- 토스트 -->
+    <div id="theme-toast"
+        class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs font-bold shadow-xl opacity-0 pointer-events-none transition-all duration-300">
+    </div>
+
+    <script src="./shared/pwa-init.js" data-root="./" data-active="home"></script>
+    <script>
+        let toastTimer = null;
+        function showThemeToast(msg) {
+            const el = document.getElementById('theme-toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('opacity-0');
+            el.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.remove('opacity-100');
+                el.classList.add('opacity-0');
+            }, 2000);
+        }
+
+        function renderThemeSettings() {
+            const T = window.OnePlantTheme;
+            if (!T) return;
+            const cfg = T.getConfig();
+            const activeId = T.resolveActiveThemeId(cfg);
+            const autoId = T.resolveAutoThemeId();
+            const activeMeta = T.THEMES.find((x) => x.id === activeId) || T.THEMES[0];
+            const autoMeta = T.THEMES.find((x) => x.id === autoId) || T.THEMES[0];
+
+            const pill = document.getElementById('active-theme-pill');
+            if (pill) {
+                pill.innerHTML = `<span>${activeMeta.emoji}</span><span>${activeMeta.name}${cfg.mode === 'auto' ? ' (자동)' : ''}</span>`;
+            }
+
+            const autoTag = document.getElementById('auto-today-tag');
+            if (autoTag) {
+                autoTag.textContent = `오늘 추천: ${autoMeta.emoji} ${autoMeta.name}`;
+            }
+
+            const autoChk = document.getElementById('toggle-auto-mode');
+            if (autoChk) autoChk.checked = cfg.mode === 'auto';
+
+            const wAutoChk = document.getElementById('toggle-weather-auto');
+            if (wAutoChk) {
+                wAutoChk.checked = cfg.weatherAuto !== false;
+                wAutoChk.disabled = cfg.mode !== 'auto';
+            }
+
+            const fxChk = document.getElementById('toggle-fx-enabled');
+            if (fxChk) fxChk.checked = cfg.fxEnabled !== false;
+
+            const wBadge = document.getElementById('weather-live-badge');
+            if (wBadge && T.getWeatherSnapshot) {
+                const w = T.getWeatherSnapshot();
+                if (w && Number.isFinite(w.temp)) {
+                    const ev = T.evaluateWeatherTheme ? T.evaluateWeatherTheme(w) : { themeId: null, reason: '' };
+                    const summary = `보령 ${w.temp.toFixed(1)}℃ (체감 ${Number.isFinite(w.apparent) ? w.apparent.toFixed(1) : '-'}℃) · 강수확률 ${w.precipProb}%`;
+                    if (ev.themeId) {
+                        wBadge.className = 'px-2 py-0.5 rounded-full bg-rose-100 border border-rose-300 text-rose-800 text-[10px] font-black';
+                        wBadge.textContent = `${summary} → ${ev.reason}`;
+                    } else {
+                        wBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold';
+                        wBadge.textContent = `${summary} (특보 기준 미만 · 시즌 유지)`;
+                    }
+                } else {
+                    wBadge.textContent = '보령 기상 확인중…';
+                }
+            }
+
+            const renderCard = (item) => {
+                const isSelected = item.id === activeId;
+                const borderCls = isSelected
+                    ? 'border-slate-900 ring-2 ring-slate-900/15 bg-white shadow-md'
+                    : 'border-slate-200 hover:border-slate-300 bg-white/90 hover:shadow-sm';
+                return `
+                    <button type="button" onclick="pickManualTheme('${item.id}')"
+                        class="theme-card text-left rounded-2xl border p-3 flex items-center gap-3 ${borderCls}">
+                        <div class="w-14 h-14 rounded-xl border border-black/5 shadow-inner flex items-center justify-center text-2xl shrink-0"
+                            style="background: ${item.previewCss};">
+                            <span>${item.emoji}</span>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-sm font-black text-slate-900">${item.name}</span>
+                                <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-extrabold">${item.badge}</span>
+                                ${isSelected ? '<span class="px-1.5 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-black">적용중</span>' : ''}
+                            </div>
+                            <p class="text-[11px] font-medium text-slate-500 mt-1 leading-snug">${item.desc}</p>
+                        </div>
+                    </button>`;
+            };
+
+            const grid = document.getElementById('theme-grid');
+            if (grid) {
+                grid.innerHTML = T.THEMES.filter((x) => x.group !== 'weather').map(renderCard).join('');
+            }
+            const wGrid = document.getElementById('weather-theme-grid');
+            if (wGrid) {
+                wGrid.innerHTML = T.THEMES.filter((x) => x.group === 'weather').map(renderCard).join('');
+            }
+
+            lucide.createIcons();
+        }
+
+        function pickManualTheme(themeId) {
+            const T = window.OnePlantTheme;
+            if (!T) return;
+            T.setConfig({ mode: 'manual', themeId: themeId });
+            const meta = T.THEMES.find((x) => x.id === themeId);
+            renderThemeSettings();
+            if (meta) showThemeToast(`${meta.emoji} [${meta.name}] 배경 테마를 적용했습니다.`);
+        }
+
+        function resetToAutoTheme() {
+            const T = window.OnePlantTheme;
+            if (!T) return;
+            T.setConfig({ mode: 'auto', weatherAuto: true, fxEnabled: true });
+            renderThemeSettings();
+            showThemeToast('✨ 자동 모드 · 날씨 연동 · 효과 켜기 기본값으로 복원했습니다.');
+        }
+
+        async function refreshBoryeongWeatherNow() {
+            const T = window.OnePlantTheme;
+            if (!T || !T.refreshWeather) return;
+            showThemeToast('보령시 실시간 기상을 확인하는 중…');
+            await T.refreshWeather(true);
+            renderThemeSettings();
+            showThemeToast('보령시 최신 기상 정보를 반영했습니다.');
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const autoChk = document.getElementById('toggle-auto-mode');
+            if (autoChk) {
+                autoChk.addEventListener('change', () => {
+                    const T = window.OnePlantTheme;
+                    if (!T) return;
+                    const cur = T.getConfig();
+                    if (autoChk.checked) {
+                        T.setConfig({ mode: 'auto' });
+                        showThemeToast('✨ 날짜·날씨 자동 테마 모드를 켰습니다.');
+                    } else {
+                        T.setConfig({ mode: 'manual', themeId: T.resolveActiveThemeId(cur) });
+                        showThemeToast('현재 테마로 고정했습니다.');
+                    }
+                    renderThemeSettings();
+                });
+            }
+
+            const wAutoChk = document.getElementById('toggle-weather-auto');
+            if (wAutoChk) {
+                wAutoChk.addEventListener('change', () => {
+                    const T = window.OnePlantTheme;
+                    if (!T) return;
+                    T.setConfig({ weatherAuto: Boolean(wAutoChk.checked) });
+                    renderThemeSettings();
+                    showThemeToast(wAutoChk.checked ? '🌦️ 보령시 특보급 날씨 자동 연동을 켰습니다.' : '날씨 자동 연동을 껐습니다. (시즌·기념일만 적용)');
+                });
+            }
+
+            const fxChk = document.getElementById('toggle-fx-enabled');
+            if (fxChk) {
+                fxChk.addEventListener('change', () => {
+                    const T = window.OnePlantTheme;
+                    if (!T) return;
+                    T.setConfig({ fxEnabled: Boolean(fxChk.checked) });
+                    renderThemeSettings();
+                    showThemeToast(fxChk.checked ? '배경 움직임 효과를 켰습니다.' : '배경 움직임 효과를 껐습니다. (배경색만 유지)');
+                });
+            }
+
+            renderThemeSettings();
+            window.addEventListener('oneplant-theme-changed', renderThemeSettings);
+            if (window.OnePlantTheme && window.OnePlantTheme.refreshWeather) {
+                window.OnePlantTheme.refreshWeather(false).then(() => renderThemeSettings());
+            }
+        });
+    </script>
+</body>
+
+</html>

@@ -84,7 +84,12 @@
                 <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
                 <span>캐시 초기화</span>
             </button>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <a href="./theme.html" id="home-theme-btn" title="시즌 · 기념일 배경 테마 설정"
+                    class="hidden md:flex h-9 px-3 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 text-slate-700 hover:text-slate-900 hover:bg-white shadow-sm items-center gap-1 text-xs font-extrabold active:scale-95 transition-all">
+                    <span id="home-theme-emoji" class="text-sm leading-none">🎄</span>
+                    <span>테마</span>
+                </a>
                 <button type="button" onclick="openSearchModal()" title="통합 검색"
                     class="h-9 px-3 rounded-full bg-white/90 backdrop-blur-md border border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-white shadow-sm flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all">
                     <i data-lucide="search" class="w-3.5 h-3.5"></i>
@@ -303,6 +308,13 @@
         </div>
 
         <footer class="mt-10 md:mt-20 border-t border-slate-100 pt-6 md:pt-8 text-center pb-8 md:pb-0">
+            <div class="md:hidden mb-4 flex justify-center">
+                <a href="./theme.html" id="home-theme-btn-mobile" title="시즌 · 날씨 배경 테마 설정"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/80 text-slate-700 hover:bg-white shadow-sm text-xs font-extrabold active:scale-95 transition-all">
+                    <span id="home-theme-emoji-mobile" class="text-sm leading-none">🎄</span>
+                    <span>배경 테마 설정</span>
+                </a>
+            </div>
             <p class="text-slate-400 text-[10px] md:text-xs font-medium uppercase tracking-widest">
                 &copy; 2026 One Plant Corp. Integrated System.
             </p>
@@ -634,6 +646,23 @@
         });
     </script>
     <script src="./shared/pwa-init.js" data-root="./" data-active="home" data-install-prompt="true"></script>
+    <script>
+        (function () {
+            function syncHomeThemePill() {
+                const T = window.OnePlantTheme;
+                if (!T) return;
+                const id = T.resolveActiveThemeId();
+                const meta = T.THEMES.find((x) => x.id === id);
+                if (!meta) return;
+                const el = document.getElementById('home-theme-emoji');
+                const mob = document.getElementById('home-theme-emoji-mobile');
+                if (el) el.textContent = meta.emoji;
+                if (mob) mob.textContent = meta.emoji;
+            }
+            document.addEventListener('DOMContentLoaded', syncHomeThemePill);
+            window.addEventListener('oneplant-theme-changed', syncHomeThemePill);
+        })();
+    </script>
 </body>
 
 </html>

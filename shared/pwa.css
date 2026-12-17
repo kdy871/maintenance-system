@@ -296,7 +296,218 @@ body.op-has-bottom-nav {
   flex-shrink: 0;
 }
 
+/* ================= ONE PLANT 전역 시즌 · 기념일 배경 테마 ================= */
+/* html 캔버스에 배경 적용 + body 투명 + #op-theme-fx(z-index:-1)로 모든 카드·표 가독성 100% 유지 */
+html[data-op-theme]:not([data-op-theme="default"]) {
+  min-height: 100%;
+  background-attachment: fixed;
+  transition: background-color 0.35s ease;
+}
+
+html[data-op-theme]:not([data-op-theme="default"]) body {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* 1. 크리스마스 (포근한 트리 그린 · 크림슨 · 골드 윈터 글로우) */
+html[data-op-theme="christmas"] {
+  background-color: #f6f8f5;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(220, 38, 38, 0.16) 0px, transparent 48%),
+    radial-gradient(at 100% 0%, rgba(21, 128, 61, 0.22) 0px, transparent 52%),
+    radial-gradient(at 100% 100%, rgba(234, 179, 8, 0.18) 0px, transparent 50%),
+    radial-gradient(at 0% 100%, rgba(22, 163, 74, 0.16) 0px, transparent 48%),
+    linear-gradient(160deg, #fff8f6 0%, #f2f8f4 52%, #fefce8 100%);
+}
+
+/* 2. 봄 · 벚꽃 (화사한 벚꽃 핑크 · 연보라 · 햇살 아이보리) */
+html[data-op-theme="spring"] {
+  background-color: #fff7fa;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(244, 114, 182, 0.22) 0px, transparent 50%),
+    radial-gradient(at 100% 5%, rgba(251, 207, 232, 0.45) 0px, transparent 52%),
+    radial-gradient(at 100% 100%, rgba(216, 180, 254, 0.24) 0px, transparent 50%),
+    radial-gradient(at 0% 100%, rgba(187, 247, 208, 0.28) 0px, transparent 48%),
+    linear-gradient(155deg, #fff5f8 0%, #fdf4ff 55%, #f0fdf4 100%);
+}
+
+/* 3. 여름 · 보령 바다 (청량한 서해 아쿠아 · 스카이 · 에메랄드) */
+html[data-op-theme="summer"] {
+  background-color: #ecfeff;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.24) 0px, transparent 52%),
+    radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.24) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(56, 189, 248, 0.22) 0px, transparent 52%),
+    radial-gradient(at 0% 100%, rgba(45, 212, 191, 0.22) 0px, transparent 50%),
+    linear-gradient(160deg, #e0f2fe 0%, #ecfeff 50%, #e0f7fa 100%);
+}
+
+/* 4. 가을 · 단풍 (따뜻한 앰버 · 살구 · 코랄 단풍빛) */
+html[data-op-theme="autumn"] {
+  background-color: #fff8f1;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(234, 88, 12, 0.18) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.22) 0px, transparent 52%),
+    radial-gradient(at 100% 100%, rgba(225, 29, 72, 0.13) 0px, transparent 48%),
+    radial-gradient(at 0% 100%, rgba(251, 191, 36, 0.22) 0px, transparent 50%),
+    linear-gradient(155deg, #fff7ed 0%, #fef3c7 55%, #fff1f2 100%);
+}
+
+/* 5. 겨울 · 설경 (차분한 아이스블루 · 실버 · 설원 화이트) */
+html[data-op-theme="winter"] {
+  background-color: #f1f6fb;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(147, 197, 253, 0.34) 0px, transparent 52%),
+    radial-gradient(at 100% 0%, rgba(199, 210, 254, 0.34) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(186, 230, 253, 0.32) 0px, transparent 52%),
+    radial-gradient(at 0% 100%, rgba(226, 232, 240, 0.55) 0px, transparent 48%),
+    linear-gradient(165deg, #eff6ff 0%, #f8fafc 50%, #eef2ff 100%);
+}
+
+/* 6. 독립기념일 · 광복절/삼일절 (품격 있는 태극 청·홍 · 순백) */
+html[data-op-theme="independence"] {
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(220, 38, 38, 0.17) 0px, transparent 48%),
+    radial-gradient(at 100% 0%, rgba(37, 99, 235, 0.20) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(29, 78, 216, 0.16) 0px, transparent 50%),
+    radial-gradient(at 0% 100%, rgba(239, 68, 68, 0.14) 0px, transparent 48%),
+    linear-gradient(155deg, #fff7f7 0%, #ffffff 50%, #eff6ff 100%);
+}
+
+/* 7. 새해 · 일출 (희망찬 일출 골드 · 피치 · 맑은 여명 블루) */
+html[data-op-theme="newyear"] {
+  background-color: #fffbeb;
+  background-image:
+    radial-gradient(at 50% 0%, rgba(251, 146, 60, 0.26) 0px, transparent 55%),
+    radial-gradient(at 0% 100%, rgba(250, 204, 21, 0.22) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(56, 189, 248, 0.22) 0px, transparent 50%),
+    linear-gradient(170deg, #fff7ed 0%, #fefce8 48%, #f0f9ff 100%);
+}
+
+/* 8. 호우 · 비 오는 날 (강수확률 100% / 호우 — 차분한 레인 슬레이트 · 스틸블루) */
+html[data-op-theme="rain"] {
+  background-color: #eef3f8;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(71, 85, 105, 0.24) 0px, transparent 52%),
+    radial-gradient(at 100% 0%, rgba(3, 105, 161, 0.22) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(100, 116, 139, 0.22) 0px, transparent 52%),
+    radial-gradient(at 0% 100%, rgba(14, 116, 144, 0.16) 0px, transparent 48%),
+    linear-gradient(170deg, #e2e8f0 0%, #edf2f7 52%, #e0f2fe 100%);
+}
+
+/* 9. 폭염 · 온열질환 주의 (기온·체감온도 33℃ 이상 — 따뜻한 선셋 코랄 · 히트 앰버) */
+html[data-op-theme="heatwave"] {
+  background-color: #fff5f2;
+  background-image:
+    radial-gradient(at 50% 0%, rgba(239, 68, 68, 0.24) 0px, transparent 55%),
+    radial-gradient(at 0% 30%, rgba(249, 115, 22, 0.22) 0px, transparent 50%),
+    radial-gradient(at 100% 80%, rgba(245, 158, 11, 0.24) 0px, transparent 52%),
+    linear-gradient(165deg, #fee2e2 0%, #ffedd5 50%, #fef3c7 100%);
+}
+
+/* 10. 대설 · 폭설 주의 (기준치 이상 강설 — 깊은 윈터 아이스 · 함박눈 화이트) */
+html[data-op-theme="heavysnow"] {
+  background-color: #edf4fc;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(96, 165, 250, 0.34) 0px, transparent 52%),
+    radial-gradient(at 100% 0%, rgba(129, 140, 248, 0.30) 0px, transparent 52%),
+    radial-gradient(at 50% 100%, rgba(226, 232, 240, 0.72) 0px, transparent 58%),
+    linear-gradient(170deg, #dbeafe 0%, #f1f5f9 50%, #e0e7ff 100%);
+}
+
+/* 은은한 배경 장식 레이어 (모든 카드·표 뒤쪽 z-index:-1 고정, 클릭 방해 0%) */
+#op-theme-fx {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#op-theme-fx .op-fx-item {
+  position: absolute;
+  top: -12%;
+  will-change: transform, opacity;
+  animation-name: opThemeFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+#op-theme-fx .op-fx-sparkle {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+  animation-name: opThemeTwinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+#op-theme-fx .op-fx-raindrop {
+  position: absolute;
+  top: -15%;
+  width: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0) 0%, rgba(3, 105, 161, 0.55) 100%);
+  will-change: transform, opacity;
+  animation-name: opThemeRainFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes opThemeRainFall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(12deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.65;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(-42px, 115vh, 0) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes opThemeFall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--op-fx-alpha, 0.55);
+  }
+  88% {
+    opacity: var(--op-fx-alpha, 0.55);
+  }
+  100% {
+    transform: translate3d(var(--op-fx-drift, 28px), 112vh, 0) rotate(var(--op-fx-rot, 180deg));
+    opacity: 0;
+  }
+}
+
+@keyframes opThemeTwinkle {
+  0%, 100% {
+    transform: scale(0.7);
+    opacity: 0.12;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.55;
+  }
+}
+
 @media print {
+  html[data-op-theme] {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+  #op-theme-fx,
   #op-bottom-nav,
   #op-install-banner,
   #op-ios-guide-modal,

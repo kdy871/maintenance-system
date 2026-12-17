@@ -16,6 +16,442 @@
     return rootPrefix.replace(/\/?$/, '/') + rel.replace(/^\.?\//, '');
   }
 
+  // 0. 전역 시즌 · 기념일 배경 테마 엔진 (모든 페이지 배경 자동 적용 · 카드/표 가독성 유지)
+  const THEME_STORAGE_KEY = 'oneplant_bg_theme_cfg_v1';
+  const OP_THEMES = [
+    {
+      id: 'default',
+      name: '기본 (ONE PLANT)',
+      badge: '기본',
+      emoji: '💠',
+      desc: '깔끔한 기본 스카이 · 민트 그라데이션 배경',
+      previewCss: 'linear-gradient(135deg, #e0f2fe 0%, #f8fafc 50%, #dcfce7 100%)',
+      accent: '#0284c7',
+      fxType: 'none'
+    },
+    {
+      id: 'christmas',
+      name: '크리스마스',
+      badge: '12월 시즌',
+      emoji: '🎄',
+      desc: '포근한 에버그린 · 크림슨 · 골드 글로우 & 은은한 눈송이',
+      previewCss: 'linear-gradient(135deg, #fee2e2 0%, #dcfce7 52%, #fef9c3 100%)',
+      accent: '#dc2626',
+      fxType: 'christmas'
+    },
+    {
+      id: 'spring',
+      name: '봄 · 벚꽃',
+      badge: '3~5월',
+      emoji: '🌸',
+      desc: '화사한 벚꽃 핑크 · 연보라 파스텔 & 흩날리는 꽃잎',
+      previewCss: 'linear-gradient(135deg, #fce7f3 0%, #f3e8ff 55%, #dcfce7 100%)',
+      accent: '#db2777',
+      fxType: 'spring'
+    },
+    {
+      id: 'summer',
+      name: '여름 · 보령 바다',
+      badge: '6~8월',
+      emoji: '🌊',
+      desc: '청량한 서해 아쿠아 · 스카이 · 에메랄드 바다빛',
+      previewCss: 'linear-gradient(135deg, #bae6fd 0%, #cffafe 50%, #99f6e4 100%)',
+      accent: '#0284c7',
+      fxType: 'summer'
+    },
+    {
+      id: 'autumn',
+      name: '가을 · 단풍',
+      badge: '9~11월',
+      emoji: '🍁',
+      desc: '따뜻한 앰버 · 살구 · 단풍빛 그라데이션 & 낙엽',
+      previewCss: 'linear-gradient(135deg, #ffedd5 0%, #fef3c7 55%, #ffe4e6 100%)',
+      accent: '#ea580c',
+      fxType: 'autumn'
+    },
+    {
+      id: 'winter',
+      name: '겨울 · 설경',
+      badge: '12~2월',
+      emoji: '❄️',
+      desc: '차분한 아이스블루 · 실버 설원 & 고요한 눈송이',
+      previewCss: 'linear-gradient(135deg, #dbeafe 0%, #f8fafc 50%, #e0e7ff 100%)',
+      accent: '#2563eb',
+      fxType: 'winter'
+    },
+    {
+      id: 'independence',
+      name: '독립기념일 · 광복절',
+      badge: '3·1 / 8·15',
+      emoji: '🇰🇷',
+      desc: '품격 있는 태극 청·홍 · 순백 애국 테마 배경',
+      previewCss: 'linear-gradient(135deg, #fee2e2 0%, #ffffff 50%, #dbeafe 100%)',
+      accent: '#1d4ed8',
+      fxType: 'independence'
+    },
+    {
+      id: 'newyear',
+      name: '새해 · 일출',
+      badge: '1월 신정',
+      emoji: '🌅',
+      desc: '희망찬 일출 골드 · 피치 · 맑은 여명 배경',
+      previewCss: 'linear-gradient(135deg, #fed7aa 0%, #fef9c3 50%, #e0f2fe 100%)',
+      accent: '#d97706',
+      fxType: 'newyear',
+      group: 'season'
+    },
+    {
+      id: 'rain',
+      name: '호우 · 비 오는 날',
+      badge: '강수 100% / 호우',
+      emoji: '🌧️',
+      desc: '강수확률 100% · 시간당 3mm↑ 호우 시 자동 적용되는 레인 배경',
+      previewCss: 'linear-gradient(135deg, #cbd5e1 0%, #bae6fd 52%, #e2e8f0 100%)',
+      accent: '#0369a1',
+      fxType: 'rain',
+      group: 'weather'
+    },
+    {
+      id: 'heatwave',
+      name: '폭염 · 온열질환 주의',
+      badge: '체감·기온 33℃↑',
+      emoji: '🔥',
+      desc: '보령시 기온·체감온도 33℃ 이상 온열질환 위험 시 자동 적용',
+      previewCss: 'linear-gradient(135deg, #fecaca 0%, #fed7aa 50%, #fde68a 100%)',
+      accent: '#dc2626',
+      fxType: 'heatwave',
+      group: 'weather'
+    },
+    {
+      id: 'heavysnow',
+      name: '대설 · 폭설 주의',
+      badge: '강설 1cm/h↑ · 폭설',
+      emoji: '🌨️',
+      desc: '기준치 이상 강설(1.0cm/h↑) 또는 폭설 특보 시 자동 적용',
+      previewCss: 'linear-gradient(135deg, #bfdbfe 0%, #f1f5f9 50%, #c7d2fe 100%)',
+      accent: '#2563eb',
+      fxType: 'heavysnow',
+      group: 'weather'
+    }
+  ];
+
+  const WEATHER_CACHE_KEY = 'oneplant_bg_theme_weather_v1';
+  const WEATHER_TTL_MS = 15 * 60 * 1000;
+
+  function readCachedThemeWeather() {
+    try {
+      const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.fetchedAt) return parsed;
+    } catch {}
+    return null;
+  }
+
+  // 충남 보령시 기준치 초과 기상 판정 (약한 비·약한 눈 제외, 특보급 기준만 발동)
+  function evaluateWeatherTheme(w) {
+    if (!w || typeof w !== 'object') return { themeId: null, reason: '' };
+    const temp = Number(w.temp);
+    const apparent = Number(w.apparent);
+    const precipProb = Number(w.precipProb);
+    const precip = Number(w.precipitation);
+    const snowfall = Number(w.snowfall);
+    const code = Number(w.code);
+
+    // 1. 온열질환 한계 온도 (기온 또는 체감온도 33℃ 이상)
+    if ((Number.isFinite(apparent) && apparent >= 33) || (Number.isFinite(temp) && temp >= 33)) {
+      const peak = Math.max(Number.isFinite(apparent) ? apparent : -99, Number.isFinite(temp) ? temp : -99);
+      return { themeId: 'heatwave', reason: `폭염·온열질환 주의 (${peak.toFixed(1)}℃)` };
+    }
+    // 2. 기준치 이상 눈 (시간당 강설 1.0cm 이상 또는 WMO 폭설 코드 75/86)
+    if ((Number.isFinite(snowfall) && snowfall >= 1.0) || code === 75 || code === 86) {
+      return { themeId: 'heavysnow', reason: `대설 주의 (강설 ${Number.isFinite(snowfall) ? snowfall.toFixed(1) : '-'}cm/h)` };
+    }
+    // 3. 강수확률 100% 또는 시간당 3.0mm 이상 호우 / 뇌우(65, 82, 95, 96, 99)
+    const isHeavyRainCode = code === 65 || code === 82 || code === 95 || code === 96 || code === 99;
+    if ((Number.isFinite(precipProb) && precipProb >= 100) || (Number.isFinite(precip) && precip >= 3.0) || isHeavyRainCode) {
+      const detail = (Number.isFinite(precipProb) && precipProb >= 100)
+        ? '강수확률 100%'
+        : (Number.isFinite(precip) && precip >= 3.0 ? `강수 ${precip.toFixed(1)}mm/h` : '호우·뇌우');
+      return { themeId: 'rain', reason: `호우 자동 적용 (${detail})` };
+    }
+    return { themeId: null, reason: '' };
+  }
+
+  function resolveSeasonThemeId(dateObj) {
+    const d = dateObj || new Date();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    if (m === 12 && day >= 10 && day <= 27) return 'christmas';
+    if (m === 1 && day <= 7) return 'newyear';
+    if ((m === 3 && day === 1) || (m === 8 && day >= 14 && day <= 16)) return 'independence';
+    if (m >= 3 && m <= 5) return 'spring';
+    if (m >= 6 && m <= 8) return 'summer';
+    if (m >= 9 && m <= 11) return 'autumn';
+    return 'winter';
+  }
+
+  function resolveAutoThemeId(dateObj, includeWeather) {
+    if (includeWeather !== false) {
+      const cachedW = readCachedThemeWeather();
+      if (cachedW && (Date.now() - cachedW.fetchedAt) < 2 * 60 * 60 * 1000) {
+        const wEval = evaluateWeatherTheme(cachedW);
+        if (wEval.themeId) return wEval.themeId;
+      }
+    }
+    return resolveSeasonThemeId(dateObj);
+  }
+
+  function getThemeConfig() {
+    try {
+      const raw = localStorage.getItem(THEME_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const mode = parsed.mode === 'manual' ? 'manual' : 'auto';
+          const validIds = OP_THEMES.map((t) => t.id);
+          const themeId = validIds.includes(parsed.themeId) ? parsed.themeId : 'christmas';
+          return {
+            mode: mode,
+            themeId: themeId,
+            fxEnabled: parsed.fxEnabled !== false,
+            weatherAuto: parsed.weatherAuto !== false
+          };
+        }
+      }
+    } catch {}
+    // 최초 접속 기본값: 자동 모드 ON + 기상 특보 자동 ON + 효과 켜기 ON
+    return { mode: 'auto', themeId: resolveSeasonThemeId(), fxEnabled: true, weatherAuto: true };
+  }
+
+  function resolveActiveThemeId(cfg) {
+    const c = cfg || getThemeConfig();
+    if (c.mode === 'auto') {
+      return resolveAutoThemeId(new Date(), c.weatherAuto !== false);
+    }
+    return c.themeId;
+  }
+
+  async function refreshThemeWeather(force) {
+    const cached = readCachedThemeWeather();
+    if (!force && cached && (Date.now() - cached.fetchedAt) < WEATHER_TTL_MS) {
+      return cached;
+    }
+    try {
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude=36.3334&longitude=126.6129&current=temperature_2m,apparent_temperature,precipitation,rain,snowfall,weather_code&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FSeoul';
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return cached;
+      const data = await res.json();
+      const cur = data && data.current ? data.current : {};
+      let precipProb = null;
+      if (data && data.hourly && Array.isArray(data.hourly.time) && Array.isArray(data.hourly.precipitation_probability)) {
+        const curHourPrefix = String(cur.time || '').slice(0, 13);
+        let idx = data.hourly.time.findIndex((t) => String(t).slice(0, 13) === curHourPrefix);
+        if (idx < 0) {
+          const hNow = new Date().getHours();
+          idx = Math.min(hNow, data.hourly.precipitation_probability.length - 1);
+        }
+        if (idx >= 0) precipProb = Number(data.hourly.precipitation_probability[idx]);
+      }
+      const next = {
+        temp: Number(cur.temperature_2m),
+        apparent: Number(cur.apparent_temperature),
+        precipitation: Number(cur.precipitation || 0),
+        snowfall: Number(cur.snowfall || 0),
+        code: Number(cur.weather_code || 0),
+        precipProb: Number.isFinite(precipProb) ? precipProb : 0,
+        fetchedAt: Date.now()
+      };
+      try { localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(next)); } catch {}
+      applyTheme();
+      return next;
+    } catch {
+      return cached;
+    }
+  }
+
+  function renderThemeFxLayer(themeId, fxEnabled) {
+    if (!document.body) return;
+    let layer = document.getElementById('op-theme-fx');
+    if (!fxEnabled || themeId === 'default') {
+      if (layer) layer.remove();
+      return;
+    }
+
+    const theme = OP_THEMES.find((t) => t.id === themeId);
+    if (!theme || theme.fxType === 'none') {
+      if (layer) layer.remove();
+      return;
+    }
+
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'op-theme-fx';
+      layer.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(layer, document.body.firstChild);
+    }
+
+    if (layer.getAttribute('data-rendered-theme') === themeId) return;
+    layer.setAttribute('data-rendered-theme', themeId);
+
+    const frag = document.createDocumentFragment();
+    const isMobile = window.innerWidth < 768;
+    const count = isMobile ? 12 : 20;
+
+    if (themeId === 'christmas' || themeId === 'winter' || themeId === 'heavysnow') {
+      const isHeavy = themeId === 'heavysnow';
+      const snowCount = isHeavy ? (isMobile ? 22 : 34) : count;
+      const symbols = themeId === 'christmas'
+        ? ['❄', '❅', '✦', '❄', '•']
+        : (isHeavy ? ['❄', '❅', '❆', '❄', '●'] : ['❄', '❅', '❆', '•']);
+      const colors = themeId === 'christmas'
+        ? ['#dc2626', '#15803d', '#d97706', '#60a5fa', '#94a3b8']
+        : (isHeavy ? ['#3b82f6', '#60a5fa', '#93c5fd', '#6366f1'] : ['#60a5fa', '#93c5fd', '#94a3b8', '#818cf8']);
+      for (let i = 0; i < snowCount; i++) {
+        const el = document.createElement('span');
+        el.className = 'op-fx-item';
+        el.textContent = symbols[i % symbols.length];
+        el.style.left = ((i * 100) / snowCount + (i % 3) * 1.6) % 98 + '%';
+        el.style.fontSize = (isHeavy ? (12 + (i % 4) * 5) : (10 + (i % 4) * 4)) + 'px';
+        el.style.color = colors[i % colors.length];
+        el.style.setProperty('--op-fx-alpha', isHeavy ? '0.58' : (themeId === 'christmas' ? '0.42' : '0.45'));
+        el.style.setProperty('--op-fx-drift', ((i % 2 === 0 ? 1 : -1) * (16 + (i % 4) * 10)) + 'px');
+        el.style.setProperty('--op-fx-rot', (120 + (i % 3) * 90) + 'deg');
+        el.style.animationDuration = (isHeavy ? (6.5 + (i % 5) * 1.5) : (11 + (i % 6) * 2.4)) + 's';
+        el.style.animationDelay = (-(i * 0.9)) + 's';
+        frag.appendChild(el);
+      }
+    } else if (themeId === 'rain') {
+      const rainCount = isMobile ? 20 : 34;
+      for (let i = 0; i < rainCount; i++) {
+        const drop = document.createElement('span');
+        drop.className = 'op-fx-raindrop';
+        drop.style.left = ((i * 100) / rainCount + (i % 3) * 1.3) % 99 + '%';
+        drop.style.height = (18 + (i % 4) * 8) + 'px';
+        drop.style.animationDuration = (1.1 + (i % 5) * 0.25) + 's';
+        drop.style.animationDelay = (-(i * 0.17)) + 's';
+        frag.appendChild(drop);
+      }
+    } else if (themeId === 'spring') {
+      const colors = ['#f472b6', '#f9a8d4', '#fbcfe8', '#c084fc'];
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('span');
+        el.className = 'op-fx-item';
+        el.textContent = i % 3 === 0 ? '🌸' : '✿';
+        el.style.left = ((i * 100) / count + (i % 4) * 1.5) % 97 + '%';
+        el.style.fontSize = (10 + (i % 3) * 4) + 'px';
+        el.style.color = colors[i % colors.length];
+        el.style.setProperty('--op-fx-alpha', '0.42');
+        el.style.setProperty('--op-fx-drift', (24 + (i % 4) * 12) + 'px');
+        el.style.setProperty('--op-fx-rot', (180 + (i % 3) * 60) + 'deg');
+        el.style.animationDuration = (10 + (i % 5) * 2.2) + 's';
+        el.style.animationDelay = (-(i * 1.1)) + 's';
+        frag.appendChild(el);
+      }
+    } else if (themeId === 'autumn') {
+      const symbols = ['🍁', '🍂', '•'];
+      const colors = ['#ea580c', '#d97706', '#dc2626', '#b45309'];
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('span');
+        el.className = 'op-fx-item';
+        el.textContent = symbols[i % symbols.length];
+        el.style.left = ((i * 100) / count + (i % 3) * 2) % 97 + '%';
+        el.style.fontSize = (11 + (i % 3) * 4) + 'px';
+        el.style.color = colors[i % colors.length];
+        el.style.setProperty('--op-fx-alpha', '0.40');
+        el.style.setProperty('--op-fx-drift', ((i % 2 === 0 ? 1 : -1) * (20 + (i % 3) * 14)) + 'px');
+        el.style.setProperty('--op-fx-rot', (200 + (i % 3) * 70) + 'deg');
+        el.style.animationDuration = (11 + (i % 5) * 2.5) + 's';
+        el.style.animationDelay = (-(i * 1.4)) + 's';
+        frag.appendChild(el);
+      }
+    } else {
+      // summer / independence / newyear / heatwave: 은은한 빛 입자 반짝임
+      const paletteMap = {
+        summer: ['#38bdf8', '#22d3ee', '#2dd4bf', '#60a5fa'],
+        independence: ['#dc2626', '#2563eb', '#ef4444', '#1d4ed8'],
+        newyear: ['#f59e0b', '#fb923c', '#facc15', '#38bdf8'],
+        heatwave: ['#ef4444', '#f97316', '#f59e0b', '#fb7185']
+      };
+      const cols = paletteMap[themeId] || paletteMap.summer;
+      for (let i = 0; i < count; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'op-fx-sparkle';
+        const sz = 6 + (i % 4) * 4;
+        dot.style.width = sz + 'px';
+        dot.style.height = sz + 'px';
+        dot.style.left = ((i * 100) / count + (i % 5) * 1.7) % 96 + '%';
+        dot.style.top = ((i * 37) % 92) + '%';
+        dot.style.background = cols[i % cols.length];
+        dot.style.animationDuration = (3.4 + (i % 5) * 1.1) + 's';
+        dot.style.animationDelay = (-(i * 0.6)) + 's';
+        frag.appendChild(dot);
+      }
+    }
+
+    layer.innerHTML = '';
+    layer.appendChild(frag);
+  }
+
+  function applyTheme(cfgOverride) {
+    const cfg = cfgOverride || getThemeConfig();
+    const activeId = resolveActiveThemeId(cfg);
+    document.documentElement.setAttribute('data-op-theme', activeId);
+    if (document.body) {
+      renderThemeFxLayer(activeId, cfg.fxEnabled);
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('oneplant-theme-changed', {
+        detail: { activeId: activeId, config: cfg }
+      }));
+    } catch {}
+    return activeId;
+  }
+
+  function setThemeConfig(nextCfg) {
+    const cur = getThemeConfig();
+    const merged = {
+      mode: nextCfg && nextCfg.mode ? (nextCfg.mode === 'manual' ? 'manual' : 'auto') : cur.mode,
+      themeId: nextCfg && nextCfg.themeId ? nextCfg.themeId : cur.themeId,
+      fxEnabled: nextCfg && typeof nextCfg.fxEnabled === 'boolean' ? nextCfg.fxEnabled : cur.fxEnabled,
+      weatherAuto: nextCfg && typeof nextCfg.weatherAuto === 'boolean' ? nextCfg.weatherAuto : cur.weatherAuto
+    };
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(merged));
+    } catch {}
+    applyTheme(merged);
+    if (merged.mode === 'auto' && merged.weatherAuto) {
+      refreshThemeWeather(false);
+    }
+    return merged;
+  }
+
+  window.OnePlantTheme = {
+    THEMES: OP_THEMES,
+    STORAGE_KEY: THEME_STORAGE_KEY,
+    getConfig: getThemeConfig,
+    setConfig: setThemeConfig,
+    resolveSeasonThemeId: resolveSeasonThemeId,
+    resolveAutoThemeId: resolveAutoThemeId,
+    resolveActiveThemeId: resolveActiveThemeId,
+    getWeatherSnapshot: readCachedThemeWeather,
+    evaluateWeatherTheme: evaluateWeatherTheme,
+    refreshWeather: refreshThemeWeather,
+    applyTheme: applyTheme
+  };
+
+  // 페이지 로드 직후 즉시 배경 적용 (깜빡임 방지)
+  applyTheme();
+  if (getThemeConfig().mode === 'auto' && getThemeConfig().weatherAuto) {
+    setTimeout(() => refreshThemeWeather(false), 600);
+  }
+
+  window.addEventListener('storage', (e) => {
+    if (e && e.key === THEME_STORAGE_KEY) {
+      applyTheme();
+    }
+  });
+
   // 1. Service Worker 등록 (http/https 환경에서만 동작, file:// 로컬 열기 시 조용히 무시)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', () => {
@@ -401,6 +837,7 @@
   } catch {}
 
   document.addEventListener('DOMContentLoaded', () => {
+    applyTheme();
     initOfflineBanner();
     initBottomNav();
 
