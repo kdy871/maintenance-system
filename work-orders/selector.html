@@ -191,9 +191,10 @@
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" onclick="openPhotoRegisterModal()"
                         class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0"
-                        title="작업지시서 사진 촬영/선택으로 자동 인식 등록">
+                        title="작업지시서 사진 촬영/선택으로 자동 인식 등록 (화면 꺼도 백그라운드 자동 처리)">
                         <i data-lucide="camera" class="w-3.5 h-3.5"></i>
                         <span>사진 등록</span>
+                        <span id="wo-photo-queue-badge" class="hidden ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-black leading-none animate-pulse"></span>
                     </button>
                     <button type="button" onclick="openNewTaskModal()"
                         class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0">
@@ -1062,10 +1063,31 @@
             renderPartButtons();
             setStatusFilter('all');
             loadCurrentPart(false);
+
+            // 백그라운드 사진 자동등록 대기열 상태 모니터링 (폰 껐다 켜도 진행 배지·완료 시 자동 새로고침)
+            if (typeof window.initWorkOrderPhotoQueueMonitor === 'function') {
+                window.initWorkOrderPhotoQueueMonitor({
+                    onBadge: (snap) => {
+                        const badge = document.getElementById('wo-photo-queue-badge');
+                        if (!badge) return;
+                        const pend = Number((snap && snap.pendingCount) || 0);
+                        if (pend > 0) {
+                            badge.textContent = `${pend}`;
+                            badge.classList.remove('hidden');
+                        } else {
+                            badge.classList.add('hidden');
+                        }
+                    },
+                    onCompleted: () => {
+                        showToast('✅ 백그라운드 작업지시서 자동 등록 완료! 목록을 갱신합니다.');
+                        loadCurrentPart(true);
+                    }
+                });
+            }
         });
     </script>
     <script src="./row-editor.js?v=4"></script>
-    <script src="./photo-register.js?v=2"></script>
+    <script src="./photo-register.js?v=3"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>
 

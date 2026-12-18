@@ -1,29 +1,54 @@
 /**
- * ONE PLANT 작업지시서 - 사진 AI 자동 등록 모듈
- * - SAP/ERP 화면, 출력물, 메모/캡처 사진에서 신규 등록용 7개 항목만 정확히 추출:
- *   설계일(C열), 준공예정일(D열), 호기(E열), 오더번호(F열), 설비구분(G열), 오더제목(H열), 설계자(M열)
+ * ONE PLANT 작업지시서 - 사진 AI 자동 등록 모듈 (v3 · 백그라운드 자동등록 지원)
+ * - 기본 모드 [🚀 올리고 바로 닫기]: 사진을 1~10장 올리면 1초 만에 서버 대기열에 접수되고,
+ *   바로 폰 화면을 꺼도 구글 서버가 AI 인식 → 해당 과 시트 신규 등록 + H열 작업시방 메모 저장까지 자동 처리!
+ * - 선택 모드 [👁️ 확인 후 등록]: 화면에서 바로 인식 결과를 보고 [새 작업 등록] 창에서 수정 후 등록
  * - 정비내용(I), 고장원인(J), 실준공일(K), 정비원(L), 공량(P)은 직접 입력 항목으로 자동 추출 제외
- * - 1건 인식 시: 기존 [새 작업 등록] 팝업에 자동 채워져 즉시 1초 확인 후 등록
- * - 다건(2건+) 인식 시: 체크리스트에서 확인/수정 후 해당 과 작업지시서 시트에 일괄 등록
  */
 (function (global) {
   'use strict';
 
   const SHARED_AI_GAS_URL = 'https://script.google.com/macros/s/AKfycby5JI00cAiE2VLEvwDnlqBzoz6URpDkjvilPLRD7w7dvi2plk82cOav9GSAeGPEIN5taA/exec';
+  const MODE_STORAGE_KEY = 'wo_photo_mode_v1';
   const MAX_IMG_WIDTH = 1400;
   const JPEG_QUALITY = 0.82;
 
+  function readSavedMode() {
+    try {
+      const m = localStorage.getItem(MODE_STORAGE_KEY);
+      if (m === 'queue' || m === 'instant') return m;
+    } catch {}
+    return 'queue'; // 기본: 올리고 바로 닫기 (폰 꺼도 자동등록)
+  }
+
+  function saveMode(m) {
+    try { localStorage.setItem(MODE_STORAGE_KEY, m); } catch {}
+  }
+
   const state = {
     open: false,
+    mode: readSavedMode(), // 'queue' | 'instant'
     stage: 'upload', // 'upload' | 'multi'
     analyzing: false,
+    uploadingQueue: false,
+    uploadProgressText: '',
+    queuedNotice: '',
     savingBatch: false,
     options: null,
     previewUrl: '',
     errorMsg: '',
     modelUsed: '',
-    orders: [], // [{ checked, designDate, dueDate, unit, orderNo, equipType, title, designer }]
+    orders: [], // [{ checked, designDate, dueDate, unit, orderNo, equipType, title, designer, titleNote }]
     targetSheet: ''
+  };
+
+  const queueMonitor = {
+    timer: null,
+    fetching: false,
+    prevPending: 0,
+    snapshot: null,
+    onBadge: null,
+    onCompleted: null
   };
 
   function escapeHtml(str) {
@@ -82,7 +107,8 @@
           resolve({
             dataUrl,
             mimeType: 'image/jpeg',
-            base64: dataUrl.split(',')[1]
+            base64: dataUrl.split(',')[1],
+            fileName: file.name || ''
           });
         };
         img.onerror = () => reject(new Error('이미지를 불러오지 못했습니다.'));
@@ -93,6 +119,90 @@
     });
   }
 
+  function applyQueueSnapshot(snap) {
+    if (!snap || snap.success === false) return;
+    const prev = queueMonitor.prevPending;
+    const nextPending = Number(snap.pendingCount || 0);
+    queueMonitor.snapshot = snap;
+    queueMonitor.prevPending = nextPending;
+
+    if (typeof queueMonitor.onBadge === 'function') {
+      try { queueMonitor.onBadge(snap); } catch {}
+    }
+
+    // 대기/처리 중이던 항목이 줄어들면 작업지시서 목록 자동 새로고침!
+    if (prev > 0 && nextPending < prev) {
+      if (typeof queueMonitor.onCompleted === 'function') {
+        try { queueMonitor.onCompleted(snap); } catch {}
+      }
+      if (state.options && typeof state.options.onSaved === 'function') {
+        try { state.options.onSaved(); } catch {}
+      }
+    }
+
+    // 폴링 주기 동적 조절 (진행 중 7초, 완료되면 중단하고 모달 열 때만 조회)
+    scheduleNextQueuePoll(nextPending > 0 ? 7000 : 0);
+
+    if (state.open && state.stage === 'upload') {
+      renderQueuePanelOnly();
+    }
+  }
+
+  function scheduleNextQueuePoll(delayMs) {
+    if (queueMonitor.timer) {
+      clearTimeout(queueMonitor.timer);
+      queueMonitor.timer = null;
+    }
+    if (delayMs > 0) {
+      queueMonitor.timer = setTimeout(() => {
+        fetchWorkOrderQueueStatus();
+      }, delayMs);
+    }
+  }
+
+  async function fetchWorkOrderQueueStatus() {
+    if (queueMonitor.fetching) return queueMonitor.snapshot;
+    queueMonitor.fetching = true;
+    try {
+      const url = `${SHARED_AI_GAS_URL}?action=ocrQueueStatus&scope=work_order&_t=${Date.now()}`;
+      const res = await fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.success !== false) {
+        applyQueueSnapshot(data);
+        return data;
+      }
+    } catch (e) {
+      console.warn('WO queue status check failed:', e);
+    } finally {
+      queueMonitor.fetching = false;
+    }
+    return null;
+  }
+
+  async function runQueueAction(actionName, extra) {
+    try {
+      const res = await fetch(SHARED_AI_GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ action: actionName, scope: 'work_order' }, extra || {}))
+      });
+      const data = await res.json();
+      if (data && data.success !== false) {
+        applyQueueSnapshot(data);
+        return data;
+      }
+      if (data && data.error) {
+        state.errorMsg = data.error;
+        renderModal();
+      }
+    } catch (e) {
+      state.errorMsg = `대기열 요청 오류: ${e.message || e}`;
+      renderModal();
+    }
+    return null;
+  }
+
   function ensureModal() {
     let modal = document.getElementById('wo-photo-register-modal');
     if (modal) return modal;
@@ -101,7 +211,7 @@
     modal.id = 'wo-photo-register-modal';
     modal.className = 'hidden fixed inset-0 z-[9500] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4';
     modal.addEventListener('click', (e) => {
-      if (e.target === modal && !state.analyzing && !state.savingBatch) {
+      if (e.target === modal && !state.analyzing && !state.uploadingQueue && !state.savingBatch) {
         closeModal();
       }
     });
@@ -124,17 +234,95 @@
     document.body.appendChild(modal);
 
     document.getElementById('wo-photo-close-btn').addEventListener('click', () => {
-      if (state.analyzing || state.savingBatch) return;
+      if (state.analyzing || state.uploadingQueue || state.savingBatch) return;
       closeModal();
     });
 
     return modal;
   }
 
-  async function handleFileSelected(file) {
+  async function handleFilesForQueue(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0 || state.uploadingQueue) return;
+
+    const opts = state.options || {};
+    state.uploadingQueue = true;
+    state.errorMsg = '';
+    state.queuedNotice = '';
+    renderModal();
+
+    let okCount = 0;
+    const failMsgs = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      state.uploadProgressText = files.length > 1
+        ? `${i + 1} / ${files.length}장 서버 대기열에 접수 중…`
+        : '사진을 서버 대기열에 접수 중… (1~2초)';
+      renderModal();
+
+      try {
+        const compressed = await compressPhoto(f);
+        state.previewUrl = compressed.dataUrl;
+
+        const res = await fetch(SHARED_AI_GAS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'enqueueWorkOrderPhoto',
+            workOrderGasUrl: opts.gasUrl || '',
+            deptLabel: opts.deptLabel || '작업지시서',
+            targetSheet: opts.targetSheet || 'AUTO',
+            imageBase64: compressed.base64,
+            mimeType: compressed.mimeType,
+            fileName: compressed.fileName || `사진_${i + 1}`
+          })
+        });
+
+        const rawText = await res.text();
+        let data = null;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error('서버 응답 오류입니다. 예방점검 WebApp.gs를 최신 버전으로 재배포해 주세요.');
+        }
+
+        if (!res.ok || !data || data.success === false) {
+          throw new Error((data && data.error) || `접수 오류 (HTTP ${res.status})`);
+        }
+        if (data.isWorkOrderOcr !== true) {
+          throw new Error('백그라운드 자동등록 기능이 서버에 아직 반영되지 않았습니다. 예방점검 WebApp.gs를 새 버전으로 배포해 주세요.');
+        }
+        okCount++;
+      } catch (err) {
+        failMsgs.push((err && err.message) ? err.message : String(err));
+      }
+    }
+
+    state.uploadingQueue = false;
+    state.uploadProgressText = '';
+
+    if (okCount > 0) {
+      const deptName = opts.deptLabel || '작업지시서';
+      state.queuedNotice = `✅ ${okCount}장 서버 접수 완료! 지금 화면을 꺼도 구글 서버가 자동으로 인식해 [${deptName}] 시트(+H열 작업시방 메모)에 등록합니다.`;
+      if (typeof opts.onToast === 'function') {
+        opts.onToast(`🚀 ${okCount}장 접수 완료! 화면을 꺼도 자동 등록됩니다.`);
+      }
+      queueMonitor.prevPending = Math.max(queueMonitor.prevPending, okCount);
+      fetchWorkOrderQueueStatus();
+    }
+    if (failMsgs.length > 0) {
+      state.errorMsg = failMsgs[0];
+    }
+
+    renderModal();
+  }
+
+  async function handleFileInstant(file) {
     if (!file || state.analyzing) return;
     state.analyzing = true;
     state.errorMsg = '';
+    state.queuedNotice = '';
     renderModal();
 
     try {
@@ -157,15 +345,15 @@
       let data = null;
       try {
         data = JSON.parse(rawText);
-      } catch (e) {
-        throw new Error('AI 응답 형식이 올바르지 않습니다. 예방점검 Apps Script를 최신 버전으로 재배포해 주세요.');
+      } catch {
+        throw new Error('AI 응답 형식이 올바르지 않습니다. 예방점검 WebApp.gs를 최신 버전으로 재배포해 주세요.');
       }
 
       if (!res.ok || !data || data.success === false) {
         throw new Error((data && data.error) || `AI 인식 오류 (HTTP ${res.status})`);
       }
       if (data.isWorkOrderOcr !== true) {
-        throw new Error('작업지시서 사진 인식 기능이 아직 서버에 반영되지 않았습니다. 예방점검 Apps Script를 새 버전으로 배포해 주세요.');
+        throw new Error('작업지시서 사진 인식 기능이 아직 서버에 반영되지 않았습니다. 예방점검 WebApp.gs를 새 버전으로 배포해 주세요.');
       }
 
       const orders = Array.isArray(data.orders) ? data.orders : [];
@@ -320,6 +508,98 @@
     }
   }
 
+  function buildQueuePanelHtml() {
+    const snap = queueMonitor.snapshot;
+    const jobs = (snap && Array.isArray(snap.jobs)) ? snap.jobs.slice(0, 8) : [];
+    const pending = snap ? Number(snap.pendingCount || 0) : 0;
+    const stalled = snap && snap.queueHealth === 'stalled';
+    const hasFinished = jobs.some((j) => j.status === '완료' || j.status === '오류' || j.status === '취소됨');
+
+    if (jobs.length === 0 && pending === 0) {
+      return `
+        <div class="rounded-xl bg-white border border-slate-200 px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span class="font-bold">📡 백그라운드 자동등록 대기열 · 진행 중인 작업 없음</span>
+          <button type="button" id="wo-q-refresh-btn" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-[10.5px]">새로고침</button>
+        </div>`;
+    }
+
+    const itemsHtml = jobs.map((j) => {
+      let badgeCls = 'bg-slate-100 text-slate-600';
+      if (j.status === '완료') badgeCls = 'bg-emerald-100 text-emerald-700';
+      else if (j.status === '처리중') badgeCls = 'bg-sky-100 text-sky-700 animate-pulse';
+      else if (j.status === '대기중' || j.status === '재시도대기') badgeCls = 'bg-amber-100 text-amber-800';
+      else if (j.status === '오류' || j.status === '취소됨') badgeCls = 'bg-rose-100 text-rose-700';
+
+      const actionBtns = [];
+      if ((j.status === '오류' || j.isStuck) && j.hasChunks) {
+        actionBtns.push(`<button type="button" data-wo-q-retry="${escapeHtml(j.jobId)}" class="wo-q-retry-btn px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-extrabold">재시도</button>`);
+      }
+      if (j.status === '대기중' || j.status === '재시도대기' || j.status === '처리중') {
+        actionBtns.push(`<button type="button" data-wo-q-cancel="${escapeHtml(j.jobId)}" class="wo-q-cancel-btn px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-extrabold">취소</button>`);
+      }
+
+      return `
+        <div class="px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-2 text-[11px]">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-black ${badgeCls}">${escapeHtml(j.status)}</span>
+              <span class="font-extrabold text-slate-700 truncate">${escapeHtml(j.sheetName || '')}</span>
+              <span class="text-[10px] text-slate-400 font-semibold">${escapeHtml(j.createdAt || '')}</span>
+            </div>
+            <p class="text-[11px] text-slate-600 font-medium mt-0.5 break-words">${escapeHtml(j.summary || '')}</p>
+          </div>
+          ${actionBtns.length ? `<div class="flex items-center gap-1 shrink-0">${actionBtns.join('')}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    return `
+      <div class="rounded-xl bg-white border ${pending > 0 ? 'border-sky-300' : 'border-slate-200'} p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-black text-slate-800">📡 백그라운드 자동등록 현황</span>
+            ${pending > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700 text-[10px] font-black">진행 ${pending}건</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1">
+            ${(stalled || pending > 0) ? `<button type="button" id="wo-q-kick-btn" class="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-[10.5px]">${stalled ? '멈춤 복구' : '지금 바로 처리'}</button>` : ''}
+            ${hasFinished ? `<button type="button" id="wo-q-clear-btn" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-[10.5px]">완료 정리</button>` : ''}
+            <button type="button" id="wo-q-refresh-btn" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-[10.5px]">새로고침</button>
+          </div>
+        </div>
+        <div class="space-y-1.5 max-h-[180px] overflow-y-auto">${itemsHtml}</div>
+      </div>`;
+  }
+
+  function bindQueuePanelEvents(container) {
+    if (!container) return;
+    const refBtn = container.querySelector('#wo-q-refresh-btn');
+    if (refBtn) refBtn.addEventListener('click', () => fetchWorkOrderQueueStatus());
+    const kickBtn = container.querySelector('#wo-q-kick-btn');
+    if (kickBtn) {
+      kickBtn.addEventListener('click', async () => {
+        kickBtn.disabled = true;
+        kickBtn.textContent = '실행 중…';
+        await runQueueAction('runOcrQueueNow', { forceRecover: true });
+      });
+    }
+    const clearBtn = container.querySelector('#wo-q-clear-btn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => runQueueAction('clearFinishedOcrJobs'));
+    }
+    container.querySelectorAll('.wo-q-retry-btn').forEach((btn) => {
+      btn.addEventListener('click', () => runQueueAction('retryOcrJob', { jobId: btn.getAttribute('data-wo-q-retry') }));
+    });
+    container.querySelectorAll('.wo-q-cancel-btn').forEach((btn) => {
+      btn.addEventListener('click', () => runQueueAction('cancelOcrJob', { jobId: btn.getAttribute('data-wo-q-cancel') }));
+    });
+  }
+
+  function renderQueuePanelOnly() {
+    const slot = document.getElementById('wo-photo-queue-slot');
+    if (!slot) return;
+    slot.innerHTML = buildQueuePanelHtml();
+    bindQueuePanelEvents(slot);
+  }
+
   function renderModal() {
     if (!state.open) return;
     const titleEl = document.getElementById('wo-photo-title');
@@ -328,20 +608,45 @@
     if (!body || !footer) return;
 
     const deptLabel = (state.options && state.options.deptLabel) || '작업지시서';
-    if (titleEl) titleEl.textContent = `${deptLabel} · 사진으로 새 작업 등록`;
+    if (titleEl) titleEl.textContent = `${deptLabel} · 사진으로 작업지시서 등록`;
 
     if (state.stage === 'upload') {
-      const previewHtml = state.previewUrl
-        ? `<div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 max-h-[220px] flex items-center justify-center">
-            <img src="${state.previewUrl}" alt="선택한 사진" class="max-h-[220px] w-auto object-contain">
+      const isQueue = state.mode === 'queue';
+      const isBusy = state.analyzing || state.uploadingQueue;
+
+      const modeSwitchHtml = `
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-200/80">
+          <button type="button" id="wo-mode-queue-btn" ${isBusy ? 'disabled' : ''}
+            class="px-2.5 py-2 rounded-lg text-xs font-black transition-all ${isQueue ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70'}">
+            🚀 올리고 바로 닫기 <span class="hidden sm:inline font-bold opacity-90">(폰 꺼도 OK)</span>
+          </button>
+          <button type="button" id="wo-mode-instant-btn" ${isBusy ? 'disabled' : ''}
+            class="px-2.5 py-2 rounded-lg text-xs font-black transition-all ${!isQueue ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70'}">
+            👁️ 화면에서 확인 후 등록
+          </button>
+        </div>`;
+
+      const noticeHtml = state.queuedNotice
+        ? `<div class="rounded-xl bg-emerald-50 border border-emerald-300 px-3.5 py-3 text-xs font-extrabold text-emerald-900 leading-relaxed space-y-2">
+            <div>${escapeHtml(state.queuedNotice)}</div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="wo-queued-close-now" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black">바로 닫기</button>
+              <span class="text-[11px] font-semibold text-emerald-700">또는 위 버튼으로 한 장 더 촬영하세요.</span>
+            </div>
           </div>`
         : '';
 
-      const loadingHtml = state.analyzing
+      const loadingHtml = isBusy
         ? `<div class="rounded-xl bg-sky-50 border border-sky-200 p-4 text-center space-y-2">
             <div class="w-7 h-7 border-3 border-sky-200 border-t-sky-600 rounded-full animate-spin mx-auto"></div>
-            <div class="text-xs font-black text-sky-900">AI가 작업지시서 항목을 읽는 중입니다… (2~4초)</div>
-            <div class="text-[11px] font-semibold text-sky-700">오더번호 · 호기 · 작업명 · 설계일 · 준공예정일 · 설계자 추출 중</div>
+            <div class="text-xs font-black text-sky-900">${escapeHtml(state.uploadingQueue ? (state.uploadProgressText || '서버 대기열 접수 중…') : 'AI가 작업지시서 항목을 읽는 중입니다… (2~4초)')}</div>
+            <div class="text-[11px] font-semibold text-sky-700">${state.uploadingQueue ? '접수가 끝나면 바로 화면을 끄셔도 됩니다.' : '설계일정 · 호기 · 오더번호 · 오더제목 · 설계자 · 작업시방 추출 중'}</div>
+          </div>`
+        : '';
+
+      const previewHtml = (!state.queuedNotice && state.previewUrl)
+        ? `<div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 max-h-[180px] flex items-center justify-center">
+            <img src="${state.previewUrl}" alt="선택한 사진" class="max-h-[180px] w-auto object-contain">
           </div>`
         : '';
 
@@ -350,24 +655,29 @@
         : '';
 
       body.innerHTML = `
+        ${modeSwitchHtml}
+
         <div class="grid grid-cols-2 gap-2.5">
-          <label class="flex flex-col items-center justify-center gap-1.5 py-5 px-3 rounded-2xl bg-gradient-to-br from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white shadow-sm cursor-pointer transition-all active:scale-95 ${state.analyzing ? 'opacity-50 pointer-events-none' : ''}">
+          <label class="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-2xl ${isQueue ? 'bg-gradient-to-br from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700' : 'bg-gradient-to-br from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700'} text-white shadow-sm cursor-pointer transition-all active:scale-95 ${isBusy ? 'opacity-50 pointer-events-none' : ''}">
             <span class="text-2xl leading-none">📷</span>
-            <span class="text-xs sm:text-sm font-black">카메라로 촬영</span>
-            <span class="text-[10px] text-sky-100 font-semibold">종이 지시서 · 모니터</span>
-            <input id="wo-photo-camera-inp" type="file" accept="image/*" capture="environment" class="hidden" ${state.analyzing ? 'disabled' : ''}>
+            <span class="text-xs sm:text-sm font-black">${isQueue ? '찍고 바로 올리기' : '카메라로 촬영'}</span>
+            <span class="text-[10px] text-white/85 font-semibold">${isQueue ? '접수 1초 · 바로 폰 꺼도 OK' : '종이 지시서 · 모니터'}</span>
+            <input id="wo-photo-camera-inp" type="file" accept="image/*" capture="environment" class="hidden" ${isBusy ? 'disabled' : ''}>
           </label>
-          <label class="flex flex-col items-center justify-center gap-1.5 py-5 px-3 rounded-2xl bg-white hover:bg-sky-50 border-2 border-dashed border-sky-300 text-sky-900 cursor-pointer transition-all active:scale-95 ${state.analyzing ? 'opacity-50 pointer-events-none' : ''}">
+          <label class="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-2xl bg-white hover:bg-sky-50 border-2 border-dashed ${isQueue ? 'border-emerald-300 text-emerald-900' : 'border-sky-300 text-sky-900'} cursor-pointer transition-all active:scale-95 ${isBusy ? 'opacity-50 pointer-events-none' : ''}">
             <span class="text-2xl leading-none">🖼️</span>
-            <span class="text-xs sm:text-sm font-black">앨범 · 캡처 선택</span>
-            <span class="text-[10px] text-slate-500 font-semibold">갤러리 · PC 이미지</span>
-            <input id="wo-photo-gallery-inp" type="file" accept="image/*" class="hidden" ${state.analyzing ? 'disabled' : ''}>
+            <span class="text-xs sm:text-sm font-black">${isQueue ? '앨범 선택 (여러 장 가능)' : '앨범 · 캡처 선택'}</span>
+            <span class="text-[10px] text-slate-500 font-semibold">${isQueue ? '한 번에 여러 장 자동등록' : '갤러리 · PC 이미지'}</span>
+            <input id="wo-photo-gallery-inp" type="file" accept="image/*" ${isQueue ? 'multiple' : ''} class="hidden" ${isBusy ? 'disabled' : ''}>
           </label>
         </div>
 
-        ${previewHtml}
+        ${noticeHtml}
         ${loadingHtml}
+        ${previewHtml}
         ${errHtml}
+
+        <div id="wo-photo-queue-slot">${buildQueuePanelHtml()}</div>
 
         <div class="rounded-xl bg-white border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1">
           <div class="font-extrabold text-slate-800">자동 인식 항목 (중부발전 작업지시서 맞춤)</div>
@@ -376,15 +686,41 @@
           <div class="text-slate-400 font-semibold">※ 정비내용 · 고장원인 · 실준공일 · 정비원 · 공량은 직접 입력 항목이므로 자동 인식에서 제외됩니다.</div>
         </div>`;
 
+      const modeQ = document.getElementById('wo-mode-queue-btn');
+      const modeI = document.getElementById('wo-mode-instant-btn');
+      if (modeQ) modeQ.addEventListener('click', () => { state.mode = 'queue'; saveMode('queue'); state.errorMsg = ''; renderModal(); });
+      if (modeI) modeI.addEventListener('click', () => { state.mode = 'instant'; saveMode('instant'); state.errorMsg = ''; state.queuedNotice = ''; renderModal(); });
+
+      const closeNowBtn = document.getElementById('wo-queued-close-now');
+      if (closeNowBtn) closeNowBtn.addEventListener('click', closeModal);
+
       const camInp = document.getElementById('wo-photo-camera-inp');
       const galInp = document.getElementById('wo-photo-gallery-inp');
-      if (camInp) camInp.addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) handleFileSelected(f); });
-      if (galInp) galInp.addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) handleFileSelected(f); });
+      if (camInp) {
+        camInp.addEventListener('change', (e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = '';
+          if (files.length === 0) return;
+          if (state.mode === 'queue') handleFilesForQueue(files);
+          else handleFileInstant(files[0]);
+        });
+      }
+      if (galInp) {
+        galInp.addEventListener('change', (e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = '';
+          if (files.length === 0) return;
+          if (state.mode === 'queue') handleFilesForQueue(files);
+          else handleFileInstant(files[0]);
+        });
+      }
+
+      bindQueuePanelEvents(document.getElementById('wo-photo-queue-slot'));
 
       footer.innerHTML = `
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold text-slate-400">1건 인식 시 [새 작업 등록] 창으로 바로 연결됩니다.</span>
-          <button type="button" id="wo-photo-cancel-btn" ${state.analyzing ? 'disabled' : ''}
+          <span class="text-[11px] font-bold text-slate-400">${isQueue ? '접수 완료 후 바로 앱/화면을 꺼도 서버가 자동 등록합니다.' : '1건 인식 시 [새 작업 등록] 창으로 바로 연결됩니다.'}</span>
+          <button type="button" id="wo-photo-cancel-btn" ${isBusy ? 'disabled' : ''}
             class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">닫기</button>
         </div>`;
       const cancelBtn = document.getElementById('wo-photo-cancel-btn');
@@ -392,7 +728,7 @@
       return;
     }
 
-    // Stage: multi (2건 이상 인식)
+    // Stage: multi (2건 이상 즉시 확인 모드)
     const months = Array.from({ length: 12 }, (_, i) => `${i + 1}월`);
     const selectedCnt = state.orders.filter((o) => o.checked && String(o.title || '').trim()).length;
 
@@ -479,6 +815,9 @@
     state.open = true;
     state.stage = 'upload';
     state.analyzing = false;
+    state.uploadingQueue = false;
+    state.uploadProgressText = '';
+    state.queuedNotice = '';
     state.savingBatch = false;
     state.options = options || {};
     state.previewUrl = '';
@@ -489,6 +828,7 @@
       : `${new Date().getMonth() + 1}월`;
     modal.classList.remove('hidden');
     renderModal();
+    fetchWorkOrderQueueStatus();
   }
 
   function closeModal() {
@@ -497,5 +837,14 @@
     if (modal) modal.classList.add('hidden');
   }
 
+  function initQueueMonitor(callbacks) {
+    if (callbacks) {
+      queueMonitor.onBadge = callbacks.onBadge || null;
+      queueMonitor.onCompleted = callbacks.onCompleted || null;
+    }
+    fetchWorkOrderQueueStatus();
+  }
+
   global.openWorkOrderPhotoRegister = openModal;
+  global.initWorkOrderPhotoQueueMonitor = initQueueMonitor;
 })(window);

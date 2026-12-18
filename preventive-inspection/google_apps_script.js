@@ -22,7 +22,8 @@ function doGet(e) {
   try {
     const action = e && e.parameter && e.parameter.action ? String(e.parameter.action) : '';
     if (action === 'ocrQueueStatus') {
-      return handleGetOcrQueueStatus();
+      const scope = e && e.parameter && e.parameter.scope ? String(e.parameter.scope).trim() : '';
+      return handleGetOcrQueueStatus(scope);
     }
     if (action === 'getReviewLogs') {
       return handleGetReviewLogs(e && e.parameter ? e.parameter.sheet : '');
@@ -90,7 +91,7 @@ function doPost(e) {
     // [신규] 대기열 수동 즉시 실행 (테스트·빠른 확인·멈춘 작업 강제 재개용)
     if (payload && payload.action === 'runOcrQueueNow') {
       processOcrQueue(Boolean(payload.forceRecover));
-      return handleGetOcrQueueStatus();
+      return handleGetOcrQueueStatus(payload.scope || '');
     }
 
     // [신규] 특정 OCR 대기열 작업 재시도
@@ -105,7 +106,7 @@ function doPost(e) {
 
     // [신규] 완료·오류·취소 로그 정리 (대기·진행중 항목은 유지)
     if (payload && payload.action === 'clearFinishedOcrJobs') {
-      return handleClearFinishedOcrJobs();
+      return handleClearFinishedOcrJobs(payload && payload.scope ? payload.scope : '');
     }
 
     // [신규] 브러쉬 교체 입력 시 3/4호기 발전기 주간점검 5번 항목 '점검내용(F열)' 자동 기입
@@ -156,6 +157,11 @@ function doPost(e) {
     // [신규] 작업지시서 사진 AI 자동 인식 (시트 접근/Lock 없음 · 순수 글자 추출 공용 통로)
     if (payload && payload.action === 'ocrWorkOrderPhoto') {
       return handleOcrWorkOrderPhoto(payload);
+    }
+
+    // [신규] 작업지시서 사진 백그라운드 자동 등록 대기열 접수 (올리고 바로 화면 꺼도 자동 인식+시트 등록)
+    if (payload && payload.action === 'enqueueWorkOrderPhoto') {
+      return handleEnqueueWorkOrderPhoto(payload);
     }
 
     const lock = LockService.getScriptLock();
@@ -1207,8 +1213,9 @@ function hasOcrQueueTrigger_() {
   return false;
 }
 
-function handleGetOcrQueueStatus() {
+function handleGetOcrQueueStatus(scope) {
   try {
+    const scopeMode = String(scope || '').trim().toLowerCase(); // ''/'preventive' | 'work_order' | 'all'
     const nowMs = Date.now();
     const nowKst = Utilities.formatDate(new Date(nowMs), 'Asia/Seoul', 'MM/dd HH:mm:ss');
     const lockInfo = readOcrWorkerLockInfo_();
@@ -1259,6 +1266,10 @@ function handleGetOcrQueueStatus() {
       const r = vals[i];
       if (!r[0]) continue;
       const jobId = String(r[0] || '').trim();
+      const rowSec = String(r[3] || '').trim();
+      const isWoRow = (rowSec === 'WORK_ORDER_AUTO' || jobId.indexOf('WO_') === 0);
+      if (scopeMode === 'work_order' && !isWoRow) continue;
+      if (scopeMode !== 'work_order' && scopeMode !== 'all' && isWoRow) continue;
       const st = String(r[7] || '').trim();
       const chunkCount = Number(r[11] || 0);
       const createdAtMs = parseOcrJobCreatedMs_(jobId);
@@ -1383,11 +1394,12 @@ function handleRetryOcrJob(payload) {
     lock.releaseLock();
   }
 
-  return handleGetOcrQueueStatus();
+  return handleGetOcrQueueStatus(payload && payload.scope ? payload.scope : '');
 }
 
 function handleCancelOcrJob(payload) {
   const targetJobId = String((payload && payload.jobId) || '').trim();
+  const scope = (payload && payload.scope) ? String(payload.scope) : '';
   if (!targetJobId) {
     return jsonResponse({ success: false, error: '취소할 작업 ID가 비어 있습니다.' });
   }
@@ -1401,7 +1413,7 @@ function handleCancelOcrJob(payload) {
     const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const qSheet = ss.getSheetByName(OCR_QUEUE_SHEET_NAME);
     if (!qSheet || qSheet.getLastRow() <= 1) {
-      return handleGetOcrQueueStatus();
+      return handleGetOcrQueueStatus(scope);
     }
 
     const lastRow = qSheet.getLastRow();
@@ -1425,10 +1437,11 @@ function handleCancelOcrJob(payload) {
     lock.releaseLock();
   }
 
-  return handleGetOcrQueueStatus();
+  return handleGetOcrQueueStatus(scope);
 }
 
-function handleClearFinishedOcrJobs() {
+function handleClearFinishedOcrJobs(scope) {
+  const scopeMode = String(scope || '').trim().toLowerCase();
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) {
     return jsonResponse({ success: false, error: '시트가 사용 중입니다. 잠시 후 다시 시도해 주세요.' });
@@ -1439,10 +1452,15 @@ function handleClearFinishedOcrJobs() {
     const qSheet = ss.getSheetByName(OCR_QUEUE_SHEET_NAME);
     if (qSheet && qSheet.getLastRow() > 1) {
       const lastRow = qSheet.getLastRow();
-      const statuses = qSheet.getRange(2, 8, lastRow - 1, 1).getValues();
+      const rowsMeta = qSheet.getRange(2, 1, lastRow - 1, 8).getValues();
       // 아래 행부터 역순 삭제해야 행 번호가 밀리지 않음
-      for (let i = statuses.length - 1; i >= 0; i--) {
-        const st = String(statuses[i][0] || '').trim();
+      for (let i = rowsMeta.length - 1; i >= 0; i--) {
+        const jId = String(rowsMeta[i][0] || '').trim();
+        const sec = String(rowsMeta[i][3] || '').trim();
+        const isWoRow = (sec === 'WORK_ORDER_AUTO' || jId.indexOf('WO_') === 0);
+        if (scopeMode === 'work_order' && !isWoRow) continue;
+        if (scopeMode !== 'work_order' && scopeMode !== 'all' && isWoRow) continue;
+        const st = String(rowsMeta[i][7] || '').trim();
         if (st === '완료' || st === '오류' || st === '취소됨') {
           qSheet.deleteRow(i + 2);
         }
@@ -1455,7 +1473,7 @@ function handleClearFinishedOcrJobs() {
     lock.releaseLock();
   }
 
-  return handleGetOcrQueueStatus();
+  return handleGetOcrQueueStatus(scopeMode);
 }
 
 function clearOcrQueueTriggers_() {
@@ -1574,6 +1592,32 @@ function processOcrQueue(forceRecover) {
 
         const chunkRow = qSheet.getRange(rowNum, 13, 1, chunkCount).getValues()[0];
         const imageBase64 = chunkRow.map(function (c) { return String(c || ''); }).join('');
+
+        // [작업지시서 백그라운드 자동 등록 분기] 예방점검 시트를 건드리지 않고 해당 과 작업지시서 GAS로 직접 등록
+        const isWorkOrderJob = (sectionTitle === 'WORK_ORDER_AUTO' || mimeType === 'application/wo-photo-json');
+        if (isWorkOrderJob) {
+          const woRes = runWorkOrderQueueJobCore_(imageBase64);
+          if (woRes && woRes.success) {
+            qSheet.getRange(rowNum, 8, 1, 2).setValues([['완료', woRes.summary || '작업지시서 자동등록 완료']]);
+            qSheet.getRange(rowNum, 13, 1, chunkCount).clearContent();
+            qSheet.getRange(rowNum, 12).setValue(0);
+            SpreadsheetApp.flush();
+          } else {
+            const nextRetryWo = retryCount + 1;
+            const canRetryWo = Boolean(woRes && woRes.retryable) && nextRetryWo < 5;
+            const errMsgWo = (woRes && woRes.error) ? String(woRes.error).substring(0, 220) : '작업지시서 자동등록 실패';
+            if (canRetryWo) {
+              qSheet.getRange(rowNum, 8, 1, 3).setValues([['재시도대기', '자동 재시도 예정 (' + nextRetryWo + '/5): ' + errMsgWo, nextRetryWo]]);
+              if (!needRescheduleDelay || needRescheduleDelay > 60000) needRescheduleDelay = 60000;
+            } else {
+              qSheet.getRange(rowNum, 8, 1, 3).setValues([['오류', errMsgWo, nextRetryWo]]);
+              qSheet.getRange(rowNum, 13, 1, chunkCount).clearContent();
+              qSheet.getRange(rowNum, 12).setValue(0);
+            }
+            SpreadsheetApp.flush();
+          }
+          continue;
+        }
 
         const targetSheet = (sheetName && ss.getSheetByName(sheetName)) || ss.getSheets().filter(function (s) {
           return !s.isSheetHidden() && s.getName() !== '점검이력_DB' && s.getName() !== OCR_QUEUE_SHEET_NAME && s.getName() !== REVIEW_LOG_SHEET_NAME;
@@ -3825,19 +3869,16 @@ function runEpQueueBatchCore_(rawBatchJson, targetSheet, parsed, applyDefaultsFl
  * - 정비내용, 고장원인, 실준공일, 정비원, 공량(M/H)은 의도적으로 추출 제외
  * =========================================================================
  */
-function handleOcrWorkOrderPhoto(payload) {
+function extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint) {
+  const startMs = Date.now();
   try {
     const props = PropertiesService.getScriptProperties();
     const apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
     if (!apiKey) {
-      return jsonResponse({ success: false, isWorkOrderOcr: true, error: '스크립트 속성에 GEMINI_API_KEY가 등록되어 있지 않습니다.' });
+      return { success: false, retryable: false, error: '스크립트 속성에 GEMINI_API_KEY가 등록되어 있지 않습니다.' };
     }
-
-    const imageBase64 = String((payload && payload.imageBase64) || '').trim();
-    const mimeType = String((payload && payload.mimeType) || 'image/jpeg').trim() || 'image/jpeg';
-    const deptHint = String((payload && payload.deptLabel) || '').trim();
     if (!imageBase64) {
-      return jsonResponse({ success: false, isWorkOrderOcr: true, error: '전송된 사진 데이터가 비어 있습니다.' });
+      return { success: false, retryable: false, error: '전송된 사진 데이터가 비어 있습니다.' };
     }
 
     const todayStr = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
@@ -3891,7 +3932,7 @@ function handleOcrWorkOrderPhoto(payload) {
         role: 'user',
         parts: [
           { text: promptText },
-          { inlineData: { mimeType: mimeType, data: imageBase64 } }
+          { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } }
         ]
       }],
       generationConfig: {
@@ -3902,6 +3943,7 @@ function handleOcrWorkOrderPhoto(payload) {
 
     const models = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
     let lastErr = '';
+    let retryable = false;
     let modelUsed = '';
     let parsedApi = null;
 
@@ -3923,19 +3965,21 @@ function handleOcrWorkOrderPhoto(payload) {
           break;
         }
         lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 200);
-        if (code === 429 || code === 503 || code === 404) {
+        if (code === 429 || code === 503 || code === 404 || code >= 500) {
+          retryable = true;
           Utilities.sleep(900);
           continue;
         }
-        return jsonResponse({ success: false, isWorkOrderOcr: true, error: lastErr });
+        return { success: false, retryable: false, error: lastErr };
       } catch (fetchErr) {
+        retryable = true;
         lastErr = String(fetchErr && fetchErr.message || fetchErr);
         Utilities.sleep(800);
       }
     }
 
     if (!parsedApi) {
-      return jsonResponse({ success: false, isWorkOrderOcr: true, error: lastErr || 'AI 모델 호출에 실패했습니다.' });
+      return { success: false, retryable: retryable, error: lastErr || 'AI 모델 호출에 실패했습니다.' };
     }
 
     const candParts = (parsedApi.candidates && parsedApi.candidates[0] && parsedApi.candidates[0].content && parsedApi.candidates[0].content.parts) || [];
@@ -3996,15 +4040,283 @@ function handleOcrWorkOrderPhoto(payload) {
       });
     }
 
-    return jsonResponse({
+    return {
       success: true,
-      isWorkOrderOcr: true,
       modelUsed: modelUsed,
+      elapsedSec: Math.max(1, Math.round((Date.now() - startMs) / 1000)),
       orders: orders
-    });
+    };
   } catch (err) {
-    return jsonResponse({ success: false, isWorkOrderOcr: true, error: err.toString() });
+    return { success: false, retryable: false, error: err.toString() };
   }
+}
+
+function handleOcrWorkOrderPhoto(payload) {
+  const imageBase64 = String((payload && payload.imageBase64) || '').trim();
+  const mimeType = String((payload && payload.mimeType) || 'image/jpeg').trim() || 'image/jpeg';
+  const deptHint = String((payload && payload.deptLabel) || '').trim();
+  const res = extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint);
+  if (!res.success) {
+    return jsonResponse({ success: false, isWorkOrderOcr: true, error: res.error || 'AI 인식 실패' });
+  }
+  return jsonResponse({
+    success: true,
+    isWorkOrderOcr: true,
+    modelUsed: res.modelUsed,
+    orders: res.orders
+  });
+}
+
+function handleEnqueueWorkOrderPhoto(payload) {
+  const imageBase64 = String((payload && payload.imageBase64) || '').trim();
+  const mimeType = String((payload && payload.mimeType) || 'image/jpeg').trim() || 'image/jpeg';
+  const workOrderGasUrl = String((payload && payload.workOrderGasUrl) || '').trim();
+  const deptLabel = String((payload && payload.deptLabel) || '작업지시서').trim();
+  const targetSheet = String((payload && payload.targetSheet) || 'AUTO').trim();
+  const fileName = String((payload && payload.fileName) || '').trim();
+
+  if (!imageBase64) {
+    return jsonResponse({ success: false, isWorkOrderOcr: true, error: '전송된 사진 데이터가 비어 있습니다.' });
+  }
+  if (!workOrderGasUrl || workOrderGasUrl.indexOf('https://script.google.com/') !== 0) {
+    return jsonResponse({ success: false, isWorkOrderOcr: true, error: '유효한 작업지시서 시트 연동 주소가 아닙니다.' });
+  }
+
+  const jobPayloadJson = JSON.stringify({
+    imageBase64: imageBase64,
+    mimeType: mimeType,
+    workOrderGasUrl: workOrderGasUrl,
+    deptLabel: deptLabel,
+    targetSheet: targetSheet,
+    fileName: fileName
+  });
+
+  const chunks = [];
+  for (let i = 0; i < jobPayloadJson.length; i += OCR_CHUNK_SIZE) {
+    chunks.push(jobPayloadJson.substring(i, i + OCR_CHUNK_SIZE));
+  }
+
+  const lock = LockService.getScriptLock();
+  let hasLock = false;
+  let jobId = '';
+  let triggerScheduled = false;
+
+  try {
+    hasLock = lock.tryLock(15000);
+    if (!hasLock) {
+      return jsonResponse({ success: false, isWorkOrderOcr: true, error: '잠시 대기열이 사용 중입니다. 2초 후 다시 시도해 주세요.' });
+    }
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const qSheet = getOrCreateOcrQueueSheet_(ss);
+
+    const neededCols = 12 + chunks.length;
+    if (qSheet.getMaxColumns() < neededCols) {
+      qSheet.insertColumnsAfter(qSheet.getMaxColumns(), neededCols - qSheet.getMaxColumns());
+    }
+
+    const now = new Date();
+    jobId = 'WO_' + Utilities.formatDate(now, 'Asia/Seoul', 'yyyyMMdd_HHmmss') + '_' + Math.floor(Math.random() * 900 + 100);
+    const createdAt = Utilities.formatDate(now, 'Asia/Seoul', 'MM/dd HH:mm:ss');
+    const summaryLabel = deptLabel + ' 작업지시서 자동등록 대기중' + (fileName ? (' (' + fileName.slice(0, 20) + ')') : '');
+
+    const rowValues = [
+      jobId,
+      createdAt,
+      '작업지시서 · ' + deptLabel,
+      'WORK_ORDER_AUTO',
+      targetSheet,
+      'FALSE',
+      fileName || deptLabel,
+      '대기중',
+      summaryLabel,
+      0,
+      'application/wo-photo-json',
+      chunks.length
+    ].concat(chunks);
+
+    const targetRow = qSheet.getLastRow() + 1;
+    if (chunks.length > 0) {
+      qSheet.getRange(targetRow, 13, 1, chunks.length).setNumberFormat('@');
+    }
+    qSheet.getRange(targetRow, 1, 1, rowValues.length).setValues([rowValues]);
+    SpreadsheetApp.flush();
+
+    triggerScheduled = scheduleOcrQueueWorker_(3000);
+  } catch (err) {
+    return jsonResponse({ success: false, isWorkOrderOcr: true, error: '작업지시서 대기열 접수 오류: ' + err.toString() });
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+
+  return jsonResponse({
+    success: true,
+    isWorkOrderOcr: true,
+    jobId: jobId,
+    status: '대기중',
+    triggerScheduled: triggerScheduled
+  });
+}
+
+function runWorkOrderQueueJobCore_(rawPayloadJson) {
+  const startMs = Date.now();
+  let jobObj = null;
+  try {
+    jobObj = JSON.parse(String(rawPayloadJson || '{}'));
+  } catch (e) {
+    return { success: false, retryable: false, error: '작업지시서 대기열 데이터 파싱 실패: ' + e.toString() };
+  }
+
+  const imageBase64 = String(jobObj.imageBase64 || '').trim();
+  const mimeType = String(jobObj.mimeType || 'image/jpeg').trim() || 'image/jpeg';
+  const workOrderGasUrl = String(jobObj.workOrderGasUrl || '').trim();
+  const deptLabel = String(jobObj.deptLabel || '작업지시서').trim();
+  const fallbackSheet = String(jobObj.targetSheet || '').trim();
+
+  if (!imageBase64 || !workOrderGasUrl) {
+    return { success: false, retryable: false, error: '사진 또는 대상 시트 연동 정보가 누락되었습니다.' };
+  }
+
+  const ocrRes = extractWorkOrderPhotoCore_(imageBase64, mimeType, deptLabel);
+  if (!ocrRes || !ocrRes.success) {
+    return {
+      success: false,
+      retryable: Boolean(ocrRes && ocrRes.retryable),
+      error: (ocrRes && ocrRes.error) || 'AI 인식 실패'
+    };
+  }
+
+  const orders = Array.isArray(ocrRes.orders) ? ocrRes.orders : [];
+  if (orders.length === 0) {
+    return { success: false, retryable: false, error: '사진에서 작업지시서(오더번호·오더제목)를 찾지 못했습니다.' };
+  }
+
+  const todayStr = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  const curMonthName = parseInt(todayStr.slice(5, 7), 10) + '월';
+  const templateCache = {};
+  const registeredLabels = [];
+  const failErrors = [];
+  let savedNoteCount = 0;
+
+  for (let i = 0; i < orders.length; i++) {
+    const o = orders[i];
+    let sheetToUse = curMonthName;
+    const dm = String(o.designDate || '').match(/^\d{4}-(\d{2})-\d{2}$/);
+    if (dm) {
+      const mNum = parseInt(dm[1], 10);
+      if (mNum >= 1 && mNum <= 12) sheetToUse = mNum + '월';
+    } else if (fallbackSheet && fallbackSheet !== 'ALL' && fallbackSheet !== 'AUTO') {
+      sheetToUse = fallbackSheet;
+    }
+
+    // 해당 과 시트의 기본값(순번·설계부서·설비구분·수식 제외)을 안전하게 조회
+    if (!Object.prototype.hasOwnProperty.call(templateCache, sheetToUse)) {
+      let tplCols = null;
+      try {
+        const tplUrl = workOrderGasUrl + '?action=getNewRow&sheet=' + encodeURIComponent(sheetToUse) + '&_t=' + Date.now();
+        const tplRes = UrlFetchApp.fetch(tplUrl, { method: 'get', followRedirects: true, muteHttpExceptions: true });
+        if (tplRes.getResponseCode() >= 200 && tplRes.getResponseCode() < 300) {
+          const tplJson = JSON.parse(tplRes.getContentText() || '{}');
+          if (tplJson && tplJson.success !== false && Array.isArray(tplJson.columns)) {
+            tplCols = tplJson.columns;
+          }
+        }
+      } catch (tplErr) {
+        Logger.log('WO bg getNewRow skip: ' + tplErr);
+      }
+      templateCache[sheetToUse] = tplCols;
+    }
+
+    const colMap = {};
+    const formulaCols = {};
+    const tplCols = templateCache[sheetToUse];
+    if (Array.isArray(tplCols)) {
+      for (let c = 0; c < tplCols.length; c++) {
+        const tc = tplCols[c];
+        if (tc.hasFormula) {
+          formulaCols[tc.col] = true;
+          continue;
+        }
+        // 1(순번)은 시트 양식 기존값 유지 또는 신규 행에서 빈 경우만 자동, 2(설계부서)·7(설비구분)·17(비고) 기본값 상속
+        if ((tc.col === 1 || tc.col === 2 || tc.col === 7 || tc.col === 17) && String(tc.value || '').trim() !== '') {
+          colMap[tc.col] = String(tc.value).trim();
+        }
+      }
+    }
+
+    const titleText = String(o.title || '').trim() || (o.orderNo ? ('오더 ' + o.orderNo) : '');
+    if (!titleText) continue;
+
+    if (!formulaCols[3]) colMap[3] = o.designDate || todayStr;
+    if (o.dueDate && !formulaCols[4]) colMap[4] = o.dueDate;
+    if (o.unit && !formulaCols[5]) colMap[5] = o.unit;
+    if (o.orderNo && !formulaCols[6]) colMap[6] = o.orderNo;
+    if (o.equipType && !formulaCols[7]) colMap[7] = o.equipType;
+    if (!formulaCols[8]) colMap[8] = titleText;
+    if (o.designer && !formulaCols[13]) colMap[13] = o.designer;
+    if (!formulaCols[17] && !colMap[17]) colMap[17] = '미완료';
+
+    const updates = [];
+    Object.keys(colMap).forEach(function (k) {
+      const colNum = Number(k);
+      const val = String(colMap[k] || '').trim();
+      if (!isNaN(colNum) && val !== '') {
+        updates.push({ col: colNum, value: val });
+      }
+    });
+
+    const postBody = {
+      action: 'createRow',
+      sheet: sheetToUse,
+      updates: updates
+    };
+    if (o.titleNote && String(o.titleNote).trim() !== '') {
+      postBody.titleNote = String(o.titleNote).trim();
+    }
+
+    try {
+      const saveRes = UrlFetchApp.fetch(workOrderGasUrl, {
+        method: 'post',
+        contentType: 'text/plain;charset=utf-8',
+        payload: JSON.stringify(postBody),
+        followRedirects: true,
+        muteHttpExceptions: true
+      });
+      const saveCode = saveRes.getResponseCode();
+      const saveText = saveRes.getContentText() || '';
+      let saveJson = null;
+      try { saveJson = JSON.parse(saveText); } catch (e) {}
+
+      if (saveCode >= 200 && saveCode < 300 && saveJson && saveJson.success !== false) {
+        if (saveJson.noteSaved) savedNoteCount++;
+        const idTag = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
+        registeredLabels.push((saveJson.sheet || sheetToUse) + ' ' + (saveJson.rowNumber || '?') + '행 ' + idTag);
+      } else {
+        failErrors.push((saveJson && saveJson.error) || ('시트 저장 오류 HTTP ' + saveCode));
+      }
+    } catch (postErr) {
+      failErrors.push(String(postErr && postErr.message || postErr));
+    }
+  }
+
+  const elapsedSec = Math.max(1, Math.round((Date.now() - startMs) / 1000));
+  if (registeredLabels.length === 0) {
+    return {
+      success: false,
+      retryable: true,
+      error: failErrors[0] || '작업지시서 시트 등록에 실패했습니다.'
+    };
+  }
+
+  const noteSuffix = savedNoteCount > 0 ? ' · 시방메모 포함' : '';
+  const failSuffix = failErrors.length > 0 ? (' · 실패 ' + failErrors.length + '건') : '';
+  const previewLabel = registeredLabels.length <= 2
+    ? registeredLabels.join(', ')
+    : (registeredLabels[0] + ' 외 ' + (registeredLabels.length - 1) + '건');
+
+  return {
+    success: true,
+    summary: deptLabel + ' · ' + previewLabel + ' 자동등록 완료 (' + ocrRes.modelUsed + noteSuffix + failSuffix + ', ' + elapsedSec + '초)'
+  };
 }
 
 /**
