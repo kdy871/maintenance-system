@@ -4194,8 +4194,35 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
   const curMonthName = parseInt(todayStr.slice(5, 7), 10) + '월';
   const templateCache = {};
   const registeredLabels = [];
+  const dupLabels = [];
   const failErrors = [];
   let savedNoteCount = 0;
+
+  // [중복 등록 자동 방지] 해당 과 시트에 이미 등록된 오더번호 / (월+오더제목) 목록 사전 조회
+  const normKey = function (v) { return String(v == null ? '' : v).replace(/\s+/g, '').toLowerCase(); };
+  const existingByOrderNo = {};
+  const existingBySheetTitle = {};
+  try {
+    const listUrl = workOrderGasUrl + '?_t=' + Date.now();
+    const listRes = UrlFetchApp.fetch(listUrl, { method: 'get', followRedirects: true, muteHttpExceptions: true });
+    if (listRes.getResponseCode() >= 200 && listRes.getResponseCode() < 300) {
+      const listJson = JSON.parse(listRes.getContentText() || '{}');
+      const existingTasks = Array.isArray(listJson.tasks) ? listJson.tasks : [];
+      for (let t = 0; t < existingTasks.length; t++) {
+        const et = existingTasks[t] || {};
+        const ekOrder = normKey(et.orderNo);
+        const ekTitle = normKey(et.title);
+        const eSheet = String(et.sheet || '').trim();
+        const info = { sheet: eSheet, rowNumber: et.rowNumber || '?', orderNo: String(et.orderNo || '').trim(), title: String(et.title || '').trim() };
+        if (ekOrder && !existingByOrderNo[ekOrder]) existingByOrderNo[ekOrder] = info;
+        if (eSheet && ekTitle && !existingBySheetTitle[eSheet + '::' + ekTitle]) {
+          existingBySheetTitle[eSheet + '::' + ekTitle] = info;
+        }
+      }
+    }
+  } catch (dupErr) {
+    Logger.log('WO bg duplicate check fetch skip: ' + dupErr);
+  }
 
   for (let i = 0; i < orders.length; i++) {
     const o = orders[i];
@@ -4206,6 +4233,24 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
       if (mNum >= 1 && mNum <= 12) sheetToUse = mNum + '월';
     } else if (fallbackSheet && fallbackSheet !== 'ALL' && fallbackSheet !== 'AUTO') {
       sheetToUse = fallbackSheet;
+    }
+
+    const titleText = String(o.title || '').trim() || (o.orderNo ? ('오더 ' + o.orderNo) : '');
+    if (!titleText) continue;
+
+    // 중복 검사: 1) 같은 오더번호(전체 월) 2) 오더번호 없을 때는 같은 월 + 같은 오더제목
+    const kOrder = normKey(o.orderNo);
+    const kTitle = normKey(titleText);
+    let dupHit = null;
+    if (kOrder && existingByOrderNo[kOrder]) {
+      dupHit = existingByOrderNo[kOrder];
+    } else if (!kOrder && kTitle && existingBySheetTitle[sheetToUse + '::' + kTitle]) {
+      dupHit = existingBySheetTitle[sheetToUse + '::' + kTitle];
+    }
+    if (dupHit) {
+      const dTag = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
+      dupLabels.push((dupHit.sheet || sheetToUse) + ' ' + dupHit.rowNumber + '행 ' + dTag);
+      continue;
     }
 
     // 해당 과 시트의 기본값(순번·설계부서·설비구분·수식 제외)을 안전하게 조회
@@ -4242,9 +4287,6 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
         }
       }
     }
-
-    const titleText = String(o.title || '').trim() || (o.orderNo ? ('오더 ' + o.orderNo) : '');
-    if (!titleText) continue;
 
     if (!formulaCols[3]) colMap[3] = o.designDate || todayStr;
     if (o.dueDate && !formulaCols[4]) colMap[4] = o.dueDate;
@@ -4288,8 +4330,14 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
 
       if (saveCode >= 200 && saveCode < 300 && saveJson && saveJson.success !== false) {
         if (saveJson.noteSaved) savedNoteCount++;
+        const savedSheet = saveJson.sheet || sheetToUse;
+        const savedRow = saveJson.rowNumber || '?';
         const idTag = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
-        registeredLabels.push((saveJson.sheet || sheetToUse) + ' ' + (saveJson.rowNumber || '?') + '행 ' + idTag);
+        registeredLabels.push(savedSheet + ' ' + savedRow + '행 ' + idTag);
+        // 같은 사진 내 중복 항목도 바로 차단
+        const addedInfo = { sheet: savedSheet, rowNumber: savedRow, orderNo: o.orderNo || '', title: titleText };
+        if (kOrder) existingByOrderNo[kOrder] = addedInfo;
+        if (kTitle) existingBySheetTitle[savedSheet + '::' + kTitle] = addedInfo;
       } else {
         failErrors.push((saveJson && saveJson.error) || ('시트 저장 오류 HTTP ' + saveCode));
       }
@@ -4299,6 +4347,15 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
   }
 
   const elapsedSec = Math.max(1, Math.round((Date.now() - startMs) / 1000));
+  if (registeredLabels.length === 0 && dupLabels.length > 0 && failErrors.length === 0) {
+    const dupPreview = dupLabels.length <= 2
+      ? dupLabels.join(', ')
+      : (dupLabels[0] + ' 외 ' + (dupLabels.length - 1) + '건');
+    return {
+      success: true,
+      summary: deptLabel + ' · 이미 등록됨 (' + dupPreview + ') · 중복 등록 방지됨 (' + elapsedSec + '초)'
+    };
+  }
   if (registeredLabels.length === 0) {
     return {
       success: false,
@@ -4308,6 +4365,7 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
   }
 
   const noteSuffix = savedNoteCount > 0 ? ' · 시방메모 포함' : '';
+  const dupSuffix = dupLabels.length > 0 ? (' · 중복 ' + dupLabels.length + '건 건너뜀') : '';
   const failSuffix = failErrors.length > 0 ? (' · 실패 ' + failErrors.length + '건') : '';
   const previewLabel = registeredLabels.length <= 2
     ? registeredLabels.join(', ')
@@ -4315,7 +4373,7 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
 
   return {
     success: true,
-    summary: deptLabel + ' · ' + previewLabel + ' 자동등록 완료 (' + ocrRes.modelUsed + noteSuffix + failSuffix + ', ' + elapsedSec + '초)'
+    summary: deptLabel + ' · ' + previewLabel + ' 자동등록 완료 (' + ocrRes.modelUsed + noteSuffix + dupSuffix + failSuffix + ', ' + elapsedSec + '초)'
   };
 }
 

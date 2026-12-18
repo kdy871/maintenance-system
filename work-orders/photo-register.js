@@ -76,6 +76,28 @@
     return `${new Date().getMonth() + 1}월`;
   }
 
+  function normDupKey(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').toLowerCase();
+  }
+
+  function findDuplicateTask(order, targetSheet, existingTasks) {
+    const list = Array.isArray(existingTasks) ? existingTasks : [];
+    const kOrder = normDupKey(order && order.orderNo);
+    const kTitle = normDupKey(order && order.title);
+    if (kOrder) {
+      for (let i = 0; i < list.length; i++) {
+        if (normDupKey(list[i] && list[i].orderNo) === kOrder) return list[i];
+      }
+    } else if (kTitle && targetSheet) {
+      for (let i = 0; i < list.length; i++) {
+        if (String((list[i] && list[i].sheet) || '').trim() === targetSheet && normDupKey(list[i] && list[i].title) === kTitle) {
+          return list[i];
+        }
+      }
+    }
+    return null;
+  }
+
   function buildPrefillMapFromOrder(order) {
     const prefill = {};
     if (order.designDate) prefill[3] = order.designDate;
@@ -222,7 +244,7 @@
             <span class="w-7 h-7 rounded-lg bg-white/15 border border-white/25 flex items-center justify-center text-sm shrink-0">📷</span>
             <div class="min-w-0">
               <h3 id="wo-photo-title" class="text-sm font-black tracking-tight truncate">사진으로 작업지시서 등록</h3>
-              <p class="text-[10.5px] text-sky-200/90 font-semibold truncate">설계일정(시작·종료) · 호기 · 오더번호 · 오더제목 · 설계자 + 작업시방(H열 메모)</p>
+              <p class="text-[10.5px] text-sky-200/90 font-semibold truncate">설계일정(시작·종료) · 호기 · 오더번호 · 오더제목 · 설계자 + 작업 상세(H열 메모)</p>
             </div>
           </div>
           <button type="button" id="wo-photo-close-btn"
@@ -304,7 +326,7 @@
 
     if (okCount > 0) {
       const deptName = opts.deptLabel || '작업지시서';
-      state.queuedNotice = `✅ ${okCount}장 서버 접수 완료! 지금 화면을 꺼도 구글 서버가 자동으로 인식해 [${deptName}] 시트(+H열 작업시방 메모)에 등록합니다.`;
+      state.queuedNotice = `✅ ${okCount}장 서버 접수 완료! 지금 화면을 꺼도 구글 서버가 자동으로 인식해 [${deptName}] 시트(+H열 작업 상세 메모)에 등록합니다.`;
       if (typeof opts.onToast === 'function') {
         opts.onToast(`🚀 ${okCount}장 접수 완료! 화면을 꺼도 자동 등록됩니다.`);
       }
@@ -366,11 +388,35 @@
         return;
       }
 
-      // 1건 인식 -> 기존 [새 작업 등록] 창에 자동 채워져 1초 확인 후 바로 등록!
+      // 1건 인식 -> 기존 등록 여부 중복 확인 후 [새 작업 등록] 창 연결
       if (orders.length === 1) {
         const single = orders[0];
         const opts = state.options || {};
         const sheetToUse = resolveSheetFromOrder(single, opts.targetSheet);
+        const dup = findDuplicateTask(single, sheetToUse, opts.existingTasks);
+        if (dup) {
+          state.analyzing = false;
+          const dupLoc = `${dup.sheet || sheetToUse}${dup.rowNumber ? ` ${dup.rowNumber}행` : ''}`;
+          const openExisting = confirm(
+            `⚠️ 이미 등록된 작업지시서입니다!\n\n` +
+            `• 위치: ${dupLoc}\n` +
+            `• 오더번호: ${dup.orderNo || single.orderNo || '-'}\n` +
+            `• 제목: ${dup.title || single.title || '-'}\n\n` +
+            `[확인] 기존 작업 수정창 열기\n[취소] 중복 등록 취소`
+          );
+          closeModal();
+          if (openExisting && typeof global.openWorkOrderRowEditor === 'function') {
+            global.openWorkOrderRowEditor(dup, {
+              gasUrl: opts.gasUrl,
+              spreadsheetUrl: opts.spreadsheetUrl,
+              onSaved: opts.onSaved
+            });
+          } else if (typeof opts.onToast === 'function') {
+            opts.onToast(`이미 등록된 오더(${dupLoc})입니다. 중복 등록을 방지했습니다.`);
+          }
+          return;
+        }
+
         const prefillValues = buildPrefillMapFromOrder(single);
         state.analyzing = false;
         closeModal();
@@ -387,25 +433,31 @@
         }
         if (typeof opts.onToast === 'function') {
           opts.onToast(single.titleNote
-            ? '사진 인식 완료! 작업시방(H열 메모)까지 자동 채워졌습니다. 확인 후 [신규 작업 등록]을 눌러주세요.'
+            ? '사진 인식 완료! 작업 상세(H열 메모)까지 자동 채워졌습니다. 확인 후 [신규 작업 등록]을 눌러주세요.'
             : '사진 인식 완료! 내용을 1초 확인한 뒤 [신규 작업 등록]을 눌러주세요.');
         }
         return;
       }
 
-      // 2건 이상 인식 -> 다건 선택 일괄 등록 화면
-      state.orders = orders.map((o) => ({
-        checked: true,
-        designDate: o.designDate || getTodayISO(),
-        dueDate: o.dueDate || '',
-        unit: o.unit || '',
-        orderNo: o.orderNo || '',
-        equipType: o.equipType || '',
-        title: o.title || '',
-        designer: o.designer || '',
-        titleNote: o.titleNote || ''
-      }));
-      state.targetSheet = resolveSheetFromOrder(orders[0], state.options && state.options.targetSheet);
+      // 2건 이상 인식 -> 다건 선택 일괄 등록 화면 (이미 등록된 오더는 자동 체크 해제 + 배지 표시)
+      const resolvedMultiSheet = resolveSheetFromOrder(orders[0], state.options && state.options.targetSheet);
+      const existingList = (state.options && state.options.existingTasks) || [];
+      state.orders = orders.map((o) => {
+        const dup = findDuplicateTask(o, resolvedMultiSheet, existingList);
+        return {
+          checked: !dup,
+          duplicateLabel: dup ? `${dup.sheet || ''}${dup.rowNumber ? ` ${dup.rowNumber}행` : ''}` : '',
+          designDate: o.designDate || getTodayISO(),
+          dueDate: o.dueDate || '',
+          unit: o.unit || '',
+          orderNo: o.orderNo || '',
+          equipType: o.equipType || '',
+          title: o.title || '',
+          designer: o.designer || '',
+          titleNote: o.titleNote || ''
+        };
+      });
+      state.targetSheet = resolvedMultiSheet;
       state.stage = 'multi';
     } catch (err) {
       state.errorMsg = (err && err.message) ? err.message : String(err);
@@ -640,7 +692,7 @@
         ? `<div class="rounded-xl bg-sky-50 border border-sky-200 p-4 text-center space-y-2">
             <div class="w-7 h-7 border-3 border-sky-200 border-t-sky-600 rounded-full animate-spin mx-auto"></div>
             <div class="text-xs font-black text-sky-900">${escapeHtml(state.uploadingQueue ? (state.uploadProgressText || '서버 대기열 접수 중…') : 'AI가 작업지시서 항목을 읽는 중입니다… (2~4초)')}</div>
-            <div class="text-[11px] font-semibold text-sky-700">${state.uploadingQueue ? '접수가 끝나면 바로 화면을 끄셔도 됩니다.' : '설계일정 · 호기 · 오더번호 · 오더제목 · 설계자 · 작업시방 추출 중'}</div>
+            <div class="text-[11px] font-semibold text-sky-700">${state.uploadingQueue ? '접수가 끝나면 바로 화면을 끄셔도 됩니다.' : '설계일정 · 호기 · 오더번호 · 오더제목 · 설계자 · 작업 상세 추출 중'}</div>
           </div>`
         : '';
 
@@ -682,7 +734,7 @@
         <div class="rounded-xl bg-white border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1">
           <div class="font-extrabold text-slate-800">자동 인식 항목 (중부발전 작업지시서 맞춤)</div>
           <div><b class="text-sky-700">설계일</b>(설계일정 시작) · <b class="text-sky-700">준공 예정일</b>(설계일정 종료) · <b class="text-sky-700">호기 · 오더번호 · 오더제목 · 설계자</b></div>
-          <div class="text-amber-800 font-bold">📄 대상설비 · 작업시방 · 장비임차 내역은 시트 열 수정 없이 <u>H열(오더제목) 셀 메모</u>로 자동 저장됩니다.</div>
+          <div class="text-amber-800 font-bold">📄 대상설비 · 작업 상세 · 장비임차 내역은 시트 열 수정 없이 <u>H열(오더제목) 셀 메모</u>로 자동 저장됩니다.</div>
           <div class="text-slate-400 font-semibold">※ 정비내용 · 고장원인 · 실준공일 · 정비원 · 공량은 직접 입력 항목이므로 자동 인식에서 제외됩니다.</div>
         </div>`;
 
@@ -735,10 +787,11 @@
     const rowsHtml = state.orders.map((o, idx) => `
       <div class="rounded-xl bg-white border ${o.checked ? 'border-sky-300' : 'border-slate-200 opacity-60'} p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none flex-wrap">
             <input type="checkbox" data-wo-chk="${idx}" ${o.checked ? 'checked' : ''} class="wo-multi-chk w-4 h-4 rounded accent-sky-600">
             <span class="text-xs font-black text-slate-900">작업 #${idx + 1}</span>
             ${o.orderNo ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">${escapeHtml(o.orderNo)}</span>` : ''}
+            ${o.duplicateLabel ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black">이미 등록됨 (${escapeHtml(o.duplicateLabel)})</span>` : ''}
           </label>
           <button type="button" data-wo-detail="${idx}" class="wo-multi-detail-btn px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[10.5px] font-extrabold">
             상세 편집
@@ -756,7 +809,7 @@
         </div>
         <input type="text" data-wo-f="title" data-wo-i="${idx}" value="${escapeHtml(o.title)}" placeholder="오더제목 (필수)"
           class="wo-multi-inp w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 focus:border-sky-600 text-xs font-extrabold text-slate-900 focus:outline-none">
-        ${o.titleNote ? `<textarea rows="2" data-wo-f="titleNote" data-wo-i="${idx}" placeholder="작업시방 (H열 셀 메모)"
+        ${o.titleNote ? `<textarea rows="2" data-wo-f="titleNote" data-wo-i="${idx}" placeholder="작업 상세 (H열 셀 메모)"
           class="wo-multi-inp w-full px-2.5 py-1.5 rounded-lg bg-amber-50/50 border border-amber-200 text-[11px] font-medium text-slate-700 focus:outline-none">${escapeHtml(o.titleNote)}</textarea>` : ''}
       </div>`).join('');
 

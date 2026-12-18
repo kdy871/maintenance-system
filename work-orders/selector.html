@@ -420,6 +420,7 @@
                     spreadsheetUrl: part.sheetUrl,
                     deptLabel: part.fullName,
                     targetSheet: targetSheet,
+                    existingTasks: tasksByPart[part.id] || [],
                     onToast: showToast,
                     onSaved: (savedSheet) => {
                         if (savedSheet && activeMonth !== 'ALL') activeMonth = savedSheet;
@@ -563,7 +564,7 @@
 
                 const hasSpecNote = Boolean(task.titleNote && String(task.titleNote).trim() !== '');
                 const specBadge = hasSpecNote
-                    ? `<button type="button" class="wo-spec-btn inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-extrabold transition-colors" title="작업시방 메모 보기">📄 시방</button>`
+                    ? `<button type="button" class="wo-spec-btn inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-extrabold transition-colors" title="작업 상세 메모 보기">📄 상세</button>`
                     : '';
 
                 row.innerHTML = `
@@ -1010,7 +1011,7 @@
                 <div class="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[82dvh]">
                     <div class="px-4 py-3 bg-gradient-to-r from-amber-500 to-orange-500 text-white flex items-center justify-between gap-2 shrink-0">
                         <div class="min-w-0">
-                            <div class="text-[10.5px] font-bold text-amber-100">📄 작업시방 (H열 시트 메모) · ${escapeHtml(task.sheet || '')} · 오더 ${escapeHtml(task.orderNo || '-')}</div>
+                            <div class="text-[10.5px] font-bold text-amber-100">📄 작업 상세 (H열 시트 메모) · ${escapeHtml(task.sheet || '')} · 오더 ${escapeHtml(task.orderNo || '-')}</div>
                             <h3 class="text-sm font-black truncate mt-0.5">${escapeHtml(task.title || '')}</h3>
                         </div>
                         <button type="button" id="wo-spec-close-x" class="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-black shrink-0">✕</button>
@@ -1086,8 +1087,8 @@
             }
         });
     </script>
-    <script src="./row-editor.js?v=4"></script>
-    <script src="./photo-register.js?v=3"></script>
+    <script src="./row-editor.js?v=5"></script>
+    <script src="./photo-register.js?v=5"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>
 

@@ -687,11 +687,11 @@
     const cnt = getChangedUpdates().length;
     const noteDirty = isTitleNoteChanged();
     if (isCreate) {
-      summary.innerHTML = `<span class="text-emerald-700">${cnt}개 셀${noteDirty ? ' + 작업시방 메모' : ''} 입력됨 · 등록 준비</span>`;
+      summary.innerHTML = `<span class="text-emerald-700">${cnt}개 셀${noteDirty ? ' + 작업 상세 메모' : ''} 입력됨 · 등록 준비</span>`;
     } else {
       const totalChanged = cnt + (noteDirty ? 1 : 0);
       summary.innerHTML = totalChanged > 0
-        ? `<span class="text-emerald-700">${totalChanged}개 항목${noteDirty ? ' (시방 메모 포함)' : ''} 변경됨 · 저장 준비 완료</span>`
+        ? `<span class="text-emerald-700">${totalChanged}개 항목${noteDirty ? ' (상세 메모 포함)' : ''} 변경됨 · 저장 준비 완료</span>`
         : '비어있는 칸을 입력한 뒤 저장하세요';
     }
   }
@@ -872,19 +872,19 @@
       <div class="px-4 py-2.5 border-t border-[#dadce0] ${noteHasContent ? 'bg-amber-50/40' : 'bg-white'}">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-xs font-extrabold ${noteHasContent ? 'text-amber-900' : 'text-slate-700'}">📄 작업시방 메모</span>
+            <span class="text-xs font-extrabold ${noteHasContent ? 'text-amber-900' : 'text-slate-700'}">📄 작업 상세 메모</span>
             <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${noteHasContent ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-500'}">H열 오더제목 셀 메모</span>
             ${noteDirty ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-700">저장 예정</span>' : ''}
           </div>
           <button type="button" id="wo-toggle-note-btn"
             class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-600 shrink-0">
-            ${showNoteArea ? '접기' : '+ 시방 메모 작성'}
+            ${showNoteArea ? '접기' : '+ 상세 메모 작성'}
           </button>
         </div>
         ${showNoteArea ? `
           <div class="mt-2">
             <textarea id="wo-title-note-input" rows="4"
-              placeholder="대상설비, 작업시방, 장비임차/자재 내역 등을 입력하면 기존 시트 열을 건드리지 않고 H열(오더제목) 셀 메모로 저장됩니다."
+              placeholder="대상설비, 작업 상세, 장비임차/자재 내역, 현장 참고사항 등을 입력하면 기존 시트 열을 건드리지 않고 H열(오더제목) 셀 메모로 저장됩니다."
               class="w-full px-3 py-2 rounded-xl border ${noteDirty ? 'border-emerald-400 bg-emerald-50/30' : 'border-amber-200 bg-white'} focus:border-blue-500 focus:outline-none text-xs leading-relaxed text-slate-800 font-medium resize-y">${escapeHtml(noteVal)}</textarea>
           </div>` : ''}
       </div>`;
@@ -931,8 +931,8 @@
         <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
           <span id="wo-change-summary">
             ${isCreate
-              ? `<span class="text-emerald-700">${changes.length}개 셀${noteDirty ? ' + 작업시방 메모' : ''} 입력됨 · 등록 준비</span>`
-              : (totalEditChanges > 0 ? `<span class="text-emerald-700">${totalEditChanges}개 항목${noteDirty ? ' (시방 메모 포함)' : ''} 변경됨 · 저장 준비 완료</span>` : '비어있는 칸을 입력한 뒤 저장하세요')}
+              ? `<span class="text-emerald-700">${changes.length}개 셀${noteDirty ? ' + 작업 상세 메모' : ''} 입력됨 · 등록 준비</span>`
+              : (totalEditChanges > 0 ? `<span class="text-emerald-700">${totalEditChanges}개 항목${noteDirty ? ' (상세 메모 포함)' : ''} 변경됨 · 저장 준비 완료</span>` : '비어있는 칸을 입력한 뒤 저장하세요')}
           </span>
           <span class="hidden md:inline text-[11px] font-semibold text-slate-400">· Tab / Enter로 옆 칸 이동 · 오더제목(H열) 필수</span>
         </div>

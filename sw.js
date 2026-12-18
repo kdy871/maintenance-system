@@ -5,7 +5,7 @@
  * - 외부 정적 CDN(폰트/아이콘/Tailwind)은 Cache-First로 재방문 시 즉시 로딩
  */
 
-const CACHE_NAME = 'oneplant-shell-v138';
+const CACHE_NAME = 'oneplant-shell-v140';
 const CDN_CACHE_NAME = 'oneplant-cdn-v2';
 const NETWORK_TIMEOUT_MS = 2000;
 
