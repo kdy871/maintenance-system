@@ -18,6 +18,7 @@
         href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
     <style>
         html {
+            overflow-y: scroll;
             scrollbar-gutter: stable;
         }
         body {
@@ -151,13 +152,23 @@
             border: 1px solid rgba(125, 211, 252, 0.55);
         }
 
-        /* 오른쪽에서 왼쪽으로 자동 슬로우모션 흐르는 바다 전광판 */
+        /* 오른쪽에서 왼쪽으로 자동 슬로우모션 흐르는 바다 전광판 (순수 GPU CSS 애니메이션 · 메인스레드 랙 0%) */
+        @keyframes oceanTickerScroll {
+            0% {
+                transform: translate3d(var(--ticker-start, 320px), 0, 0);
+            }
+            100% {
+                transform: translate3d(var(--ticker-end, -320px), 0, 0);
+            }
+        }
+
         .ocean-ticker-viewport {
             position: relative;
             display: block;
             min-width: 0;
             overflow: hidden;
             height: 22px;
+            contain: layout paint;
             -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 12px), transparent 100%);
             mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 12px), transparent 100%);
         }
@@ -172,6 +183,15 @@
             height: 22px;
             white-space: nowrap;
             will-change: transform;
+            backface-visibility: hidden;
+        }
+
+        .ocean-ticker-track.is-scrolling {
+            animation-name: oceanTickerScroll;
+            animation-duration: var(--ticker-dur, 18s);
+            animation-timing-function: linear;
+            animation-iteration-count: infinite;
+            animation-delay: var(--ticker-delay, 0s);
         }
 
         @media (min-width: 640px) {
@@ -241,8 +261,8 @@
             </svg>
 
             <div class="relative z-10">
-                <!-- PC · 모바일 공통: 단 1줄 자동 슬로우모션 전광판 바 -->
-                <div class="px-2 sm:px-2.5 md:px-3 py-1 sm:py-1.5 flex flex-nowrap items-center gap-1.5 sm:gap-2 min-h-[34px] sm:min-h-[40px]">
+                <!-- PC · 모바일 공통: 단 1줄 자동 슬로우모션 전광판 바 (고정 높이로 레이아웃 튐 방지) -->
+                <div class="px-2 sm:px-2.5 md:px-3 h-[34px] sm:h-[40px] flex flex-nowrap items-center gap-1.5 sm:gap-2">
                     <!-- 좌측 고정: 날짜 · 건수 (PC는 파도 아이콘·파트명 포함) -->
                     <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
                         <i data-lucide="waves" class="hidden sm:inline-block w-3.5 h-3.5 text-sky-600 shrink-0"></i>
@@ -291,7 +311,7 @@
         <section class="bg-white rounded-2xl border border-slate-200 p-2.5 sm:p-3 md:p-4 shadow-sm space-y-2.5 sm:space-y-3">
             <!-- 1단계: 담당 파트 선택 (5개 파트 + 기타 공용) -->
             <div>
-                <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center justify-between gap-2 mb-1.5 h-5">
                     <label class="text-[11px] font-bold text-slate-500">1. 담당 파트 선택</label>
                     <div class="flex items-center gap-1.5 min-w-0">
                         <span id="sync-status-pill"
@@ -299,13 +319,13 @@
                         <span class="text-[10px] font-bold text-slate-400 truncate" id="active-sheet-label">연동 시트: -</span>
                     </div>
                 </div>
-                <div id="part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 md:gap-2">
+                <div id="part-buttons-bar" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 md:gap-2 min-h-[78px] sm:min-h-[40px]">
                     <!-- Dynamic Part Buttons -->
                 </div>
             </div>
 
             <!-- 2단계: 선택된 파트의 예방점검 주기 (주간 / 월간 / 분기 / 반기) + 우측 주기표·종합 검토 -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2 sm:p-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+            <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2 sm:p-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 min-h-[52px]">
                 <div class="order-1 flex items-center gap-1.5 shrink-0 min-w-0">
                     <span class="w-1.5 h-3.5 sm:h-4 rounded-full bg-blue-600 shrink-0"></span>
                     <span class="text-xs font-extrabold text-slate-700 truncate" id="cycle-bar-title">예방점검 주기 선택</span>
@@ -999,7 +1019,8 @@
             if (urlPart && PARTS.some(p => p.id === urlPart)) {
                 activePartId = urlPart;
             }
-            renderTodayScheduleBoard();
+            // 진입 즉시 파트·주기 버튼과 전광판을 1차 렌더링해 초기 0px→확장 레이아웃 튐 방지
+            renderPartAndCycleBars();
             if (window.OnePlantScheduleEngine && window.OnePlantScheduleEngine.fetchServerState) {
                 window.OnePlantScheduleEngine.fetchServerState().then((res) => {
                     if (res && res.synced && res.hasServerData) {
@@ -2042,53 +2063,42 @@
             lucide.createIcons();
         }
 
-        // ================= 금일 예방점검 자동 슬로우모션 전광판 (주기표 기반) =================
-        let oceanTickerRafId = null;
-        let oceanTickerX = 0;
-        let oceanTickerLastTs = 0;
-        let oceanTickerPaused = false;
+        // ================= 금일 예방점검 자동 슬로우모션 전광판 (주기표 기반 · 순수 GPU CSS 애니메이션) =================
+        let lastTodayBoardSig = '';
         const OCEAN_TICKER_SPEED_PX_SEC = 46; // 부드러운 슬로우모션 (초당 약 46px)
 
         function stopOceanSignboardLoop() {
-            if (oceanTickerRafId) {
-                cancelAnimationFrame(oceanTickerRafId);
-                oceanTickerRafId = null;
-            }
+            const viewport = document.getElementById('today-board-ticker');
+            const track = viewport ? viewport.querySelector('.ocean-ticker-track') : null;
+            if (track) track.classList.remove('is-scrolling');
         }
 
         function startOceanSignboardLoop() {
-            stopOceanSignboardLoop();
             const viewport = document.getElementById('today-board-ticker');
             const track = viewport ? viewport.querySelector('.ocean-ticker-track') : null;
             if (!viewport || !track) return;
 
-            const initVpW = viewport.clientWidth || 320;
-            // 첫 진입 시 오른쪽 안쪽에서 바로 움직이는 모습이 보이도록 시작 → 왼쪽 끝으로 사라지면 오른쪽 끝에서 재등장
-            oceanTickerX = Math.max(20, initVpW * 0.62);
-            oceanTickerLastTs = 0;
-            track.style.transform = `translate3d(${oceanTickerX.toFixed(1)}px, 0, 0)`;
+            requestAnimationFrame(() => {
+                if (!document.body.contains(track)) return;
+                const vpW = viewport.clientWidth || 320;
+                const trackW = track.scrollWidth || 180;
+                const startX = vpW + 8;
+                const endX = -(trackW + 14);
+                const totalDist = startX - endX;
+                const durSec = Math.max(6, totalDist / OCEAN_TICKER_SPEED_PX_SEC);
+                // 첫 진입 시 오른쪽 안쪽(62% 지점)에서 바로 움직이는 모습이 보이도록 음수 delay 설정
+                const initVisibleX = Math.max(20, vpW * 0.62);
+                const initialOffsetRatio = Math.max(0, Math.min(0.6, (startX - initVisibleX) / totalDist));
+                const delaySec = -(durSec * initialOffsetRatio);
 
-            const tick = (ts) => {
-                if (!document.body.contains(track)) {
-                    oceanTickerRafId = null;
-                    return;
-                }
-                if (oceanTickerLastTs === 0) oceanTickerLastTs = ts;
-                const dt = Math.min(0.08, Math.max(0, (ts - oceanTickerLastTs) / 1000));
-                oceanTickerLastTs = ts;
-
-                if (!oceanTickerPaused) {
-                    const vpW = viewport.clientWidth || 320;
-                    const trackW = track.scrollWidth || 180;
-                    oceanTickerX -= OCEAN_TICKER_SPEED_PX_SEC * dt;
-                    if (oceanTickerX < -trackW - 14) {
-                        oceanTickerX = vpW + 8;
-                    }
-                    track.style.transform = `translate3d(${oceanTickerX.toFixed(1)}px, 0, 0)`;
-                }
-                oceanTickerRafId = requestAnimationFrame(tick);
-            };
-            oceanTickerRafId = requestAnimationFrame(tick);
+                track.style.setProperty('--ticker-start', `${startX.toFixed(1)}px`);
+                track.style.setProperty('--ticker-end', `${endX.toFixed(1)}px`);
+                track.style.setProperty('--ticker-dur', `${durSec.toFixed(2)}s`);
+                track.style.setProperty('--ticker-delay', `${delaySec.toFixed(2)}s`);
+                track.classList.remove('is-scrolling');
+                void track.offsetWidth;
+                track.classList.add('is-scrolling');
+            });
         }
 
         function formatShortScheduleName(rawName) {
@@ -2200,7 +2210,7 @@
             }
         }
 
-        function renderTodayScheduleBoard() {
+        function renderTodayScheduleBoard(forceRedraw) {
             const board = document.getElementById('today-schedule-board');
             const ticker = document.getElementById('today-board-ticker');
             if (!board || !ticker || !window.OnePlantScheduleEngine) return;
@@ -2208,6 +2218,25 @@
             const activePart = PARTS.find(p => p.id === activePartId) || PARTS[0];
             const summary = window.OnePlantScheduleEngine.getDateAndWeekSummary(activePart.id, new Date());
             const { hasRules, dayInfo, nextScheduled } = summary;
+
+            // 동일 내용이면 전광판 DOM을 절대 지우지 않아 뚝 끊김·초기화 현상을 원천 차단!
+            const nextKey = nextScheduled
+                ? `${nextScheduled.month}/${nextScheduled.day}:${(nextScheduled.items && nextScheduled.items[0] && nextScheduled.items[0].name) || ''}:${(nextScheduled.items && nextScheduled.items.length) || 0}`
+                : '';
+            const curSig = JSON.stringify({
+                p: activePart.id,
+                r: Boolean(hasRules),
+                m: dayInfo.month,
+                d: dayInfo.day,
+                h: dayInfo.holidayName || '',
+                w: Boolean(dayInfo.isWeekend),
+                it: (dayInfo.items || []).map((x) => `${x.name}|${x.val}|${x.isManual ? 1 : 0}`),
+                nx: nextKey
+            });
+            if (!forceRedraw && curSig === lastTodayBoardSig && ticker.childElementCount > 0) {
+                return;
+            }
+            lastTodayBoardSig = curSig;
 
             const partPill = document.getElementById('today-board-part-pill');
             if (partPill) partPill.textContent = activePart.label;
