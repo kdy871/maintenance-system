@@ -760,6 +760,26 @@
             });
         }
 
+        const REVIEW_LOGS_CACHE_PREFIX = 'prev_insp_review_logs_v1::';
+
+        function readReviewLogsCache(sheetName) {
+            if (!sheetName) return null;
+            try {
+                const raw = localStorage.getItem(REVIEW_LOGS_CACHE_PREFIX + sheetName);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed;
+            } catch {}
+            return null;
+        }
+
+        function writeReviewLogsCache(sheetName, logs) {
+            if (!sheetName || !Array.isArray(logs)) return;
+            try {
+                localStorage.setItem(REVIEW_LOGS_CACHE_PREFIX + sheetName, JSON.stringify(logs));
+            } catch {}
+        }
+
         function readSheetCache(sheetName) {
             if (!sheetName) return null;
             try {
@@ -807,9 +827,18 @@
 
             const cached = !forceSpinner && targetSheet ? readSheetCache(targetSheet) : null;
             if (cached) {
+                const cachedLogs = Array.isArray(cached.reviewLogs)
+                    ? cached.reviewLogs
+                    : readReviewLogsCache(cached.activeSheet || targetSheet);
+                if (Array.isArray(cachedLogs)) {
+                    reviewLogs = cachedLogs;
+                }
                 applySheetData(cached);
+                renderReviewLogs();
                 loadingBox.classList.add('hidden');
             } else {
+                const cachedLogsOnly = targetSheet ? readReviewLogsCache(targetSheet) : null;
+                if (Array.isArray(cachedLogsOnly)) reviewLogs = cachedLogsOnly;
                 loadingBox.classList.remove('hidden');
             }
 
@@ -825,8 +854,17 @@
                 if (token !== loadToken) return;
                 if (data.success === false) throw new Error(data.error || '시트 데이터 오류');
 
+                const hasBundledLogs = Array.isArray(data.reviewLogs);
+                if (hasBundledLogs) {
+                    reviewLogs = data.reviewLogs;
+                    writeReviewLogsCache(data.activeSheet, reviewLogs);
+                }
+
                 writeSheetCache(data.activeSheet, data);
                 applySheetData(data);
+                if (hasBundledLogs) {
+                    renderReviewLogs();
+                }
                 loadingBox.classList.add('hidden');
 
                 try {
@@ -834,7 +872,11 @@
                     window.history.replaceState(null, '', nextUrl);
                 } catch {}
 
-                await fetchReviewLogs(data.activeSheet, token);
+                // 최신 WebApp.gs는 시트 응답에 reviewLogs를 함께 포함하므로 추가 왕복 요청 생략!
+                // 구버전 WebApp.gs일 때만 호환 폴백으로 별도 조회
+                if (!hasBundledLogs) {
+                    await fetchReviewLogs(data.activeSheet, token);
+                }
             } catch (err) {
                 if (token !== loadToken) return;
                 console.error(err);
@@ -868,6 +910,7 @@
                 if (token !== loadToken) return;
                 if (data && data.success && Array.isArray(data.logs)) {
                     reviewLogs = data.logs;
+                    writeReviewLogsCache(sheetName, reviewLogs);
                 } else {
                     reviewLogs = [];
                 }
@@ -1232,7 +1275,7 @@
             closeArchivePickers();
             expandedBlockIds.clear();
             expandedHistoryKeys.clear();
-            reviewLogs = [];
+            reviewLogs = readReviewLogsCache(sheetName) || [];
             selectedColIdx = 0;
             loadSheetAndLogs(false, sheetName);
         }
@@ -2158,6 +2201,14 @@
                 } else if (data.record) {
                     reviewLogs = [data.record, ...reviewLogs];
                 }
+                writeReviewLogsCache(sheetData.activeSheet, reviewLogs);
+                try {
+                    const curCache = readSheetCache(sheetData.activeSheet);
+                    if (curCache) {
+                        curCache.reviewLogs = reviewLogs;
+                        writeSheetCache(sheetData.activeSheet, curCache);
+                    }
+                } catch {}
                 succeeded = true;
                 nameInput.value = '';
                 commentInput.value = '';

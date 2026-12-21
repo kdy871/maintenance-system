@@ -1221,20 +1221,158 @@
     if (backdrop) backdrop.classList.remove('open');
   }
 
+  function normalizeCellDateVal(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    const norm = s.replace(/\./g, '-').replace(/\//g, '-');
+    const m = norm.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    return s;
+  }
+
+  function buildInstantEditRowData(task, opts, cachedRow) {
+    const sheetName = (task && task.sheet) || '';
+    const rowNum = (task && task.rowNumber) ? Number(task.rowNumber) : null;
+    const hasFreshCells = Boolean(task && Array.isArray(task.cells) && task.cells.length >= 8);
+
+    // 1순위: 동일 행의 캐시(드롭다운/수식 포함), 단 오더번호·제목이 일치해야 함
+    let base = null;
+    if (cachedRow && Array.isArray(cachedRow.columns)) {
+      const sameOrder = !task.orderNo || String(cachedRow.orderNo || '').trim() === String(task.orderNo || '').trim();
+      const sameTitle = !task.title || String(cachedRow.title || '').trim() === String(task.title || '').trim();
+      if (sameOrder && sameTitle) {
+        base = JSON.parse(JSON.stringify(cachedRow));
+      }
+    }
+
+    // 2순위: 부서 신규 양식 캐시(실제 시트 헤더·드롭다운·추천값·수식 보유) -> 3순위: 표준 A~Q 폴백
+    if (!base) {
+      const tpl = readCachedNewTemplate(opts && opts.gasUrl, sheetName)
+        || buildFallbackNewRowTemplate(sheetName, opts && opts.deptLabel);
+      base = JSON.parse(JSON.stringify(tpl));
+      base.sheet = sheetName;
+      base.rowNumber = rowNum;
+      base.orderNo = task && task.orderNo != null ? String(task.orderNo).trim() : '';
+      base.title = task && task.title ? String(task.title).trim() : '';
+      base.titleNote = task && task.titleNote ? String(task.titleNote).trim() : '';
+      // 템플릿 기본값(오늘 날짜·순번 등)은 기존 행 편집에 섞이지 않도록 초기화
+      base.columns.forEach((c) => {
+        c.value = '';
+        c.displayValue = '';
+        c.isEmpty = true;
+      });
+    }
+
+    // 대시보드에서 이미 내려받은 최신 A~Q열 값(cells) 또는 요약값으로 즉시 채움
+    if (hasFreshCells) {
+      base.columns.forEach((c) => {
+        const raw = task.cells[c.col - 1];
+        let val = raw == null ? '' : String(raw).trim();
+        if (c.fieldType === 'date' && val) val = normalizeCellDateVal(val);
+        c.value = val;
+        c.displayValue = val;
+        c.isEmpty = (val === '');
+      });
+    } else if (!cachedRow) {
+      // 구버전(v4 이하) 작업지시서 GAS 호환: 목록에서 알고 있는 6개 핵심 칸 먼저 채우기
+      const fallbackMap = {
+        4: (task.deadline && task.deadline !== '기한없음') ? normalizeCellDateVal(task.deadline) : '',
+        6: task.orderNo != null ? String(task.orderNo).trim() : '',
+        8: task.title ? String(task.title).trim() : '',
+        13: (task.designer && task.designer !== '미지정') ? String(task.designer).trim() : '',
+        16: (task.manHour !== undefined && task.manHour !== null && Number(task.manHour) > 0) ? String(task.manHour) : '',
+        17: task.status ? String(task.status).trim() : ''
+      };
+      base.columns.forEach((c) => {
+        if (Object.prototype.hasOwnProperty.call(fallbackMap, c.col)) {
+          const val = fallbackMap[c.col];
+          c.value = val;
+          c.displayValue = val;
+          c.isEmpty = (val === '');
+        }
+      });
+    }
+
+    if (task && typeof task.titleNote === 'string' && task.titleNote.trim() !== '') {
+      base.titleNote = task.titleNote.trim();
+    }
+    base._isInstantSnapshot = true;
+    return base;
+  }
+
+  function mergeFreshEditRowData(data) {
+    if (!state.open || state.mode !== 'edit' || !data || !Array.isArray(data.columns)) return;
+    const prevEdited = new Set(state.userEditedCols);
+    const prevDraft = { ...state.draft };
+    const activeEl = document.activeElement;
+    const activeColBefore = (activeEl && activeEl.getAttribute && activeEl.getAttribute('data-wo-col'))
+      ? Number(activeEl.getAttribute('data-wo-col'))
+      : null;
+    const isTypingInNote = Boolean(activeEl && activeEl.id === 'wo-title-note-input');
+
+    state.loading = false;
+    state.syncingTemplate = false;
+    state.rowData = data;
+    state.draft = {};
+    state.original = {};
+    data.columns.forEach((c) => {
+      state.original[c.col] = c.value || '';
+      state.draft[c.col] = prevEdited.has(c.col) ? prevDraft[c.col] : (c.value || '');
+    });
+
+    const freshNote = String(data.titleNote || '').trim();
+    state.originalTitleNote = freshNote;
+    if (!state.userEditedTitleNote) {
+      state.titleNote = freshNote;
+      if (freshNote) state.noteExpanded = true;
+    }
+
+    // 사용자가 이미 타이핑 중이면 커서를 방해하지 않고 동기화 배지·미수정 칸만 제자리 갱신
+    if (prevEdited.size > 0 || state.userEditedTitleNote || isTypingInNote) {
+      const modal = document.getElementById('wo-row-editor-modal');
+      if (modal) {
+        const syncPill = modal.querySelector('#wo-tpl-sync-pill');
+        if (syncPill) syncPill.remove();
+        data.columns.forEach((c) => {
+          if (!prevEdited.has(c.col)) {
+            const inp = modal.querySelector(`[data-wo-col="${c.col}"]`);
+            if (inp && inp !== document.activeElement) {
+              inp.value = c.value || '';
+            }
+          }
+        });
+        if (!state.userEditedTitleNote) {
+          const noteEl = modal.querySelector('#wo-title-note-input');
+          if (noteEl && noteEl !== document.activeElement) noteEl.value = freshNote;
+        }
+        refreshChangeSummaryUI();
+      }
+      return;
+    }
+
+    renderModal();
+    if (activeColBefore) {
+      const modal = document.getElementById('wo-row-editor-modal');
+      const target = modal && modal.querySelector(`[data-wo-col="${activeColBefore}"]`);
+      if (target) target.focus();
+    }
+  }
+
   async function openWorkOrderRowEditor(task, options) {
     ensureModalDOM();
     const myToken = ++state.loadToken;
     const opts = options || {};
     const cachedRow = readCachedRow(opts.gasUrl, task.sheet, task.rowNumber);
-
-    const initialNote = String((cachedRow && cachedRow.titleNote) || (task && task.titleNote) || '').trim();
+    // 1. 대시보드 A~Q열 데이터(cells) + 캐시로 로딩 스피너 없이 0.01초 즉시 오픈!
+    const instantRow = buildInstantEditRowData(task, opts, cachedRow);
+    const initialNote = String(instantRow.titleNote || (task && task.titleNote) || '').trim();
 
     state = {
       ...state,
       open: true,
       mode: 'edit',
-      loading: !cachedRow,
-      syncingTemplate: Boolean(cachedRow),
+      loading: false,
+      syncingTemplate: true,
       saving: false,
       allowEditFilled: false,
       viewMode: 'auto',
@@ -1242,7 +1380,7 @@
       loadToken: myToken,
       task: task,
       options: opts,
-      rowData: cachedRow,
+      rowData: instantRow,
       draft: {},
       original: {},
       userEditedCols: new Set(),
@@ -1254,17 +1392,16 @@
       errorHint: null
     };
 
-    if (cachedRow) {
-      cachedRow.columns.forEach((c) => {
-        state.draft[c.col] = c.value || '';
-        state.original[c.col] = c.value || '';
-      });
-    }
+    instantRow.columns.forEach((c) => {
+      state.draft[c.col] = c.value || '';
+      state.original[c.col] = c.value || '';
+    });
 
     const backdrop = document.getElementById('wo-row-editor-backdrop');
     backdrop.classList.add('open');
     renderModal();
 
+    // 2. 백그라운드에서 최신 행 데이터(수식·드롭다운·최신 시트값) 조용히 동기화
     try {
       const params = new URLSearchParams({
         action: 'getRow',
@@ -1299,37 +1436,13 @@
       }
 
       writeCachedRow(opts.gasUrl, data.sheet || task.sheet, data.rowNumber || task.rowNumber, data);
-
-      state.loading = false;
-      state.syncingTemplate = false;
-      state.rowData = data;
-      const prevEdited = new Set(state.userEditedCols);
-      const prevDraft = { ...state.draft };
-      state.draft = {};
-      state.original = {};
-      data.columns.forEach((c) => {
-        state.original[c.col] = c.value || '';
-        state.draft[c.col] = prevEdited.has(c.col) ? prevDraft[c.col] : (c.value || '');
-      });
-      const freshNote = String(data.titleNote || '').trim();
-      state.originalTitleNote = freshNote;
-      if (!state.userEditedTitleNote) {
-        state.titleNote = freshNote;
-        if (freshNote) state.noteExpanded = true;
-      }
-      renderModal();
+      mergeFreshEditRowData(data);
     } catch (err) {
       if (myToken !== state.loadToken || !state.open) return;
       state.syncingTemplate = false;
-      if (!cachedRow) {
-        state.loading = false;
-        state.error = `행 데이터를 불러오지 못했습니다: ${err.message}`;
-        state.errorHint = '네트워크 상태 또는 구글 Apps Script 배포 설정을 확인해 주세요.';
-        renderModal();
-      } else {
-        const syncPill = document.getElementById('wo-tpl-sync-pill');
-        if (syncPill) syncPill.remove();
-      }
+      const syncPill = document.getElementById('wo-tpl-sync-pill');
+      if (syncPill) syncPill.remove();
+      console.warn('행 데이터 백그라운드 동기화 실패:', err);
     }
   }
 

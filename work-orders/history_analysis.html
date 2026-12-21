@@ -105,6 +105,10 @@
                 </div>
 
                 <div class="flex items-center gap-1.5 flex-wrap ml-auto">
+                    <select id="history-year-select" onchange="selectHistoryYear(this.value)" aria-label="분석 연도 선택"
+                        class="px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-black focus:outline-none cursor-pointer">
+                        <option value="ACTIVE">현재 연도</option>
+                    </select>
                     <div class="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90 text-[11px] font-bold">
                         <button type="button" onclick="setMinRepeat(2)" data-minrep="2" class="minrep-btn px-2 py-1 rounded-md bg-slate-900 text-white font-extrabold shadow-sm">2회+</button>
                         <button type="button" onclick="setMinRepeat(3)" data-minrep="3" class="minrep-btn px-2 py-1 rounded-md text-slate-600 hover:text-slate-900">3회+</button>
@@ -299,6 +303,9 @@
 
         let tasksByDept = {};
         let activeDeptId = 'ACTIVE_ALL';
+        let activeYearSelection = 'ACTIVE'; // 'ACTIVE' | 'ALL_YEARS' | '2026'
+        let detectedActiveYear = new Date().getFullYear();
+        let detectedArchiveYears = [];
         let minRepeat = 2;
         let sortMode = 'count'; // 'count' | 'mh' | 'recent'
         let expandedGroupKeys = new Set();
@@ -423,11 +430,45 @@
             activeDeptId = found ? found.id : 'ACTIVE_ALL';
         }
 
+        function renderHistoryYearSelector() {
+            const sel = document.getElementById('history-year-select');
+            if (!sel) return;
+            const opts = [`<option value="ACTIVE">${detectedActiveYear}년 (현재)</option>`];
+            if (detectedArchiveYears.length > 0) {
+                opts.push('<option value="ALL_YEARS">전체 연도 (누적)</option>');
+                detectedArchiveYears.forEach((y) => {
+                    opts.push(`<option value="${y}">${y}년 (보관)</option>`);
+                });
+            }
+            sel.innerHTML = opts.join('');
+            sel.value = activeYearSelection;
+        }
+
+        function selectHistoryYear(yearVal) {
+            const nextVal = String(yearVal || 'ACTIVE');
+            if (activeYearSelection === nextVal) return;
+            activeYearSelection = nextVal;
+            tasksByDept = {};
+            expandedGroupKeys.clear();
+            renderHistoryYearSelector();
+            fetchAllDepts(false);
+        }
+
         function readLocalCacheAll() {
             let total = 0;
+            try {
+                const rawYears = localStorage.getItem('wo_stats_years_meta_v1');
+                if (rawYears) {
+                    const m = JSON.parse(rawYears);
+                    if (m && m.activeYear) detectedActiveYear = Number(m.activeYear);
+                    if (m && Array.isArray(m.archiveYears)) detectedArchiveYears = m.archiveYears;
+                    renderHistoryYearSelector();
+                }
+            } catch {}
             DEPARTMENTS.forEach(d => {
                 try {
-                    const raw = localStorage.getItem(d.cacheKey);
+                    const ck = activeYearSelection === 'ACTIVE' ? d.cacheKey : `${d.cacheKey}::year_${activeYearSelection}`;
+                    const raw = localStorage.getItem(ck);
                     if (!raw) return;
                     const parsed = JSON.parse(raw);
                     const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.tasks) ? parsed.tasks : null);
@@ -441,13 +482,26 @@
         }
 
         async function fetchDeptFresh(dept) {
+            const reqYear = activeYearSelection;
             try {
-                const res = await fetch(`${dept.url}?_t=${Date.now()}`, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
+                const yearQuery = reqYear === 'ACTIVE' ? '' : `&year=${encodeURIComponent(reqYear)}`;
+                const res = await fetch(`${dept.url}?_t=${Date.now()}${yearQuery}`, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                if (data.activeYear) detectedActiveYear = Math.max(detectedActiveYear, Number(data.activeYear));
+                if (Array.isArray(data.archiveYears) && data.archiveYears.length > 0) {
+                    const merged = new Set(detectedArchiveYears.concat(data.archiveYears.map(Number)));
+                    detectedArchiveYears = Array.from(merged).filter(n => !isNaN(n)).sort((a, b) => b - a);
+                }
                 const arr = Array.isArray(data.tasks) ? data.tasks : [];
-                tasksByDept[dept.id] = arr;
-                try { localStorage.setItem(dept.cacheKey, JSON.stringify(arr)); } catch {}
+                if (reqYear === activeYearSelection) {
+                    tasksByDept[dept.id] = arr;
+                }
+                try {
+                    const ck = reqYear === 'ACTIVE' ? dept.cacheKey : `${dept.cacheKey}::year_${reqYear}`;
+                    localStorage.setItem(ck, JSON.stringify(arr));
+                    localStorage.setItem('wo_stats_years_meta_v1', JSON.stringify({ activeYear: detectedActiveYear, archiveYears: detectedArchiveYears }));
+                } catch {}
                 return true;
             } catch {
                 return false;
@@ -475,6 +529,7 @@
             if (icon) icon.classList.remove('animate-spin');
             loadingBox.classList.add('hidden');
             bodyBox.classList.remove('hidden');
+            renderHistoryYearSelector();
             renderAnalysis();
 
             if (isManual) {
@@ -978,6 +1033,7 @@
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
             initDeptFromUrl();
+            renderHistoryYearSelector();
             fetchAllDepts(false);
         });
     </script>

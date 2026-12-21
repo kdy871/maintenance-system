@@ -47,16 +47,18 @@ function doGet(e) {
     const sheetNames = sheets.map(function (s) { return s.getName(); });
 
     const parsed = parseInspectionSheet(sheet);
+    const activeSheetName = sheet.getName();
 
     return jsonResponse({
       success: true,
       spreadsheetId: WEBAPP_SPREADSHEET_ID,
       sheetNames: sheetNames,
-      activeSheet: sheet.getName(),
+      activeSheet: activeSheetName,
       blocks: parsed.blocks,
       dates: parsed.allDates,
       items: parsed.items,
-      hiddenSections: readHiddenBlocksForSheet_(sheet.getName()),
+      hiddenSections: readHiddenBlocksForSheet_(activeSheetName),
+      reviewLogs: readReviewLogs_(ss, activeSheetName),
       updatedAt: new Date().toISOString()
     });
   } catch (err) {

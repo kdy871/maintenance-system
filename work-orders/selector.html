@@ -92,15 +92,26 @@
                 </div>
             </div>
 
-            <!-- 2단계: 월별 시트 선택 -->
+            <!-- 2단계: 연도 & 월별 시트 선택 -->
             <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
                     <span id="part-accent-bar" class="w-1.5 h-4 rounded-full bg-blue-600"></span>
                     <span class="text-xs font-extrabold text-slate-700" id="month-bar-title">터빈전기 · 작업지시서</span>
+                    <select id="year-select" onchange="selectYear(this.value)" aria-label="조회 연도 선택"
+                        class="px-2 py-0.5 rounded-lg bg-white border border-slate-300 text-[11px] font-black text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer">
+                        <option value="ACTIVE">현재 연도</option>
+                    </select>
                 </div>
                 <div id="month-buttons-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                     <!-- Dynamic Month Buttons -->
                 </div>
+            </div>
+
+            <!-- 과거 연도 보관 이력 조회 배너 (보관 연도 선택 시에만 표시) -->
+            <div id="archive-view-banner" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-900">
+                <span id="archive-banner-text">📦 과거 연도 보관 이력 조회 중 (읽기 전용)</span>
+                <button type="button" onclick="selectYear('ACTIVE')"
+                    class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold shrink-0">현재 연도로 돌아가기</button>
             </div>
 
             <!-- 요약 지표 + 완료율 진행 바 -->
@@ -156,7 +167,7 @@
                         <button type="button" onclick="setStatusFilter('completed')" data-sfilter="completed"
                             class="status-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 shrink-0 transition-all">완료만</button>
                     </div>
-                    <a href="./total_stats.html" title="작업지시서 통합 통계 보기"
+                    <a id="total-stats-link" href="./total_stats.html" title="작업지시서 통합 통계 보기"
                         class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm shadow-indigo-500/20 shrink-0 active:scale-95 transition-all">
                         <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
                         <span class="sm:hidden">통계</span>
@@ -188,7 +199,7 @@
                     <h2 id="list-header-title" class="text-xs md:text-sm font-extrabold truncate">터빈전기 · 전체 작업 리스트</h2>
                     <span id="list-count-badge" class="text-[11px] font-black bg-white/15 text-white px-2.5 py-0.5 rounded-full shrink-0">0건</span>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
+                <div id="list-header-actions" class="flex items-center gap-1.5 shrink-0">
                     <button type="button" onclick="openPhotoRegisterModal()"
                         class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold transition-colors active:scale-95 shrink-0"
                         title="작업지시서 사진 촬영/선택으로 자동 인식 등록 (화면 꺼도 백그라운드 자동 처리)">
@@ -288,9 +299,65 @@
 
         let activePartId = 'turbine';
         let activeMonth = 'ALL';
+        let activeYearSelection = 'ACTIVE'; // 'ACTIVE' | '2026' | '2025' ...
         let statusFilter = 'all'; // 기본: 전체 보기
-        let tasksByPart = {}; // { [partId]: Task[] }
+        let tasksByPart = {}; // { [partId]: Task[] } (현재 선택 연도 기준)
+        let yearMetaByPart = {}; // { [partId]: { activeYear, archiveYears } }
         let lastRenderedTasks = []; // 현재 화면 필터가 적용된 목록 (보고서 인쇄용)
+
+        function isViewingArchiveYear() {
+            return activeYearSelection !== 'ACTIVE';
+        }
+
+        function getCurrentYearMeta(partId) {
+            const m = yearMetaByPart[partId || activePartId];
+            const fallbackY = new Date().getFullYear();
+            return {
+                activeYear: (m && m.activeYear) ? Number(m.activeYear) : fallbackY,
+                archiveYears: (m && Array.isArray(m.archiveYears)) ? m.archiveYears : []
+            };
+        }
+
+        function renderYearSelector() {
+            const sel = document.getElementById('year-select');
+            const banner = document.getElementById('archive-view-banner');
+            const bannerText = document.getElementById('archive-banner-text');
+            const actionsWrap = document.getElementById('list-header-actions');
+            const statsLink = document.getElementById('total-stats-link');
+            const meta = getCurrentYearMeta(activePartId);
+
+            if (sel) {
+                const opts = [`<option value="ACTIVE">${meta.activeYear}년 (현재)</option>`];
+                meta.archiveYears.forEach((y) => {
+                    opts.push(`<option value="${y}">${y}년 (보관 이력)</option>`);
+                });
+                sel.innerHTML = opts.join('');
+                // 선택된 보관 연도가 현재 부서에 없으면 ACTIVE로 복귀
+                if (activeYearSelection !== 'ACTIVE' && !meta.archiveYears.includes(Number(activeYearSelection))) {
+                    activeYearSelection = 'ACTIVE';
+                }
+                sel.value = activeYearSelection;
+            }
+
+            const isArch = isViewingArchiveYear();
+            if (banner) banner.classList.toggle('hidden', !isArch);
+            if (bannerText && isArch) {
+                bannerText.textContent = `📦 ${activeYearSelection}년 보관 이력 조회 중 (읽기 전용) · 신규 등록·수정은 [${meta.activeYear}년 (현재)]에서 이용해 주세요.`;
+            }
+            if (actionsWrap) actionsWrap.classList.toggle('hidden', isArch);
+            if (statsLink) {
+                statsLink.href = isArch ? `./total_stats.html?year=${encodeURIComponent(activeYearSelection)}` : './total_stats.html';
+            }
+        }
+
+        function selectYear(yearVal) {
+            const nextVal = String(yearVal || 'ACTIVE');
+            if (activeYearSelection === nextVal) return;
+            activeYearSelection = nextVal;
+            activeMonth = 'ALL';
+            renderYearSelector();
+            loadCurrentPart(false);
+        }
 
         function escapeHtml(str) {
             return String(str ?? '')
@@ -453,6 +520,7 @@
             activeMonth = 'ALL';
             try { localStorage.setItem('wo_last_selected_part', partId); } catch {}
             renderPartButtons();
+            renderYearSelector();
             loadCurrentPart(false);
         }
 
@@ -525,8 +593,11 @@
                 completed: '완료 리스트',
                 all: '전체 리스트'
             };
+            const yearBadgeTxt = isViewingArchiveYear()
+                ? `${activeYearSelection}년(보관)`
+                : `${getCurrentYearMeta(part.id).activeYear}년`;
             document.getElementById('list-header-title').textContent =
-                `${part.label} · ${activeMonth === 'ALL' ? '전체' : activeMonth} ${filterLabelMap[statusFilter]}`;
+                `${part.label} · ${yearBadgeTxt} · ${activeMonth === 'ALL' ? '전체' : activeMonth} ${filterLabelMap[statusFilter]}`;
             document.getElementById('list-count-badge').textContent = `${filtered.length}건`;
 
             const listEl = document.getElementById('task-list');
@@ -547,12 +618,17 @@
                 const isComp = isCompletedTask(task);
                 const row = document.createElement('div');
                 row.className = `px-4 py-3.5 md:px-5 md:py-4 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4 cursor-pointer transition-colors hover:bg-blue-50/40 active:bg-blue-50/70 ${isComp ? 'bg-slate-50/50 opacity-75' : (task.isUrgent ? 'bg-rose-50/25' : 'bg-white')}`;
-                row.title = '클릭하여 시트 내용 입력 / 수정';
+                row.title = isViewingArchiveYear() ? '클릭하여 보관 이력 상세 보기' : '클릭하여 시트 내용 입력 / 수정';
                 row.addEventListener('click', () => {
+                    if (isViewingArchiveYear() || task.archiveYear) {
+                        openArchiveTaskDetail(task, part);
+                        return;
+                    }
                     if (typeof openWorkOrderRowEditor === 'function') {
                         openWorkOrderRowEditor(task, {
                             gasUrl: part.gasUrl,
                             spreadsheetUrl: part.sheetUrl,
+                            deptLabel: part.fullName,
                             onSaved: () => loadCurrentPart(true)
                         });
                     }
@@ -587,8 +663,8 @@
                             <div class="flex items-center gap-1.5"><i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i><span>${escapeHtml(task.designer || '미지정')}</span></div>
                             <div class="flex items-center gap-1.5 min-w-[90px]"><i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i><span class="${!isComp && task.isUrgent ? 'text-rose-600 font-extrabold' : ''}">${escapeHtml(task.deadline || '기한없음')}</span></div>
                         </div>
-                        <span class="inline-flex items-center gap-0.5 text-[11px] font-extrabold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg shrink-0">
-                            입력 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                        <span class="inline-flex items-center gap-0.5 text-[11px] font-extrabold ${isViewingArchiveYear() ? 'text-amber-700 bg-amber-50' : 'text-blue-600 bg-blue-50'} px-2.5 py-1 rounded-lg shrink-0">
+                            ${isViewingArchiveYear() ? '조회' : '입력'} <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                         </span>
                     </div>
                 `;
@@ -609,6 +685,10 @@
 
         async function loadCurrentPart(forceRefresh) {
             const part = getActivePart();
+            const reqPartId = part.id;
+            const reqYear = activeYearSelection;
+            const cacheKeyForYear = reqYear === 'ACTIVE' ? part.cacheKey : `${part.cacheKey}::year_${reqYear}`;
+            const metaCacheKey = `${part.cacheKey}::year_meta`;
             const loadingBox = document.getElementById('loading-box');
             const errorBox = document.getElementById('error-box');
             const listCard = document.getElementById('list-card');
@@ -617,16 +697,29 @@
             errorBox.classList.add('hidden');
             refreshIcon.classList.add('animate-spin');
 
+            // 연도 목록 캐시 즉시 복원
+            try {
+                const rawMeta = localStorage.getItem(metaCacheKey);
+                if (rawMeta) {
+                    const parsedMeta = JSON.parse(rawMeta);
+                    if (parsedMeta && typeof parsedMeta === 'object') {
+                        yearMetaByPart[reqPartId] = parsedMeta;
+                        renderYearSelector();
+                    }
+                }
+            } catch {}
+
             // 1. 로컬 캐시 즉시 표시 (기존 캐시 키 100% 공유)
             let hasCached = false;
             try {
-                const cachedRaw = localStorage.getItem(part.cacheKey);
+                const cachedRaw = localStorage.getItem(cacheKeyForYear);
                 if (cachedRaw) {
                     const parsed = JSON.parse(cachedRaw);
                     if (Array.isArray(parsed)) {
-                        tasksByPart[part.id] = sortTasks(parsed);
+                        tasksByPart[reqPartId] = sortTasks(parsed);
                         hasCached = true;
                         renderPartButtons();
+                        renderYearSelector();
                         renderMonthButtons();
                         renderTaskList();
                         loadingBox.classList.add('hidden');
@@ -646,7 +739,8 @@
 
             // 2. 구글 시트 최신 데이터 동기화
             try {
-                const res = await fetch(`${part.gasUrl}?_t=${Date.now()}`, {
+                const yearQuery = reqYear === 'ACTIVE' ? '' : `&year=${encodeURIComponent(reqYear)}`;
+                const res = await fetch(`${part.gasUrl}?_t=${Date.now()}${yearQuery}`, {
                     method: 'GET',
                     redirect: 'follow',
                     cache: 'no-cache'
@@ -655,19 +749,29 @@
                 const data = await res.json();
                 if (data.error) throw new Error(data.error);
 
-                const sorted = sortTasks(data.tasks || []);
-                tasksByPart[part.id] = sorted;
-                localStorage.setItem(part.cacheKey, JSON.stringify(sorted));
+                if (data.activeYear || Array.isArray(data.archiveYears)) {
+                    const nextMeta = {
+                        activeYear: Number(data.activeYear || new Date().getFullYear()),
+                        archiveYears: Array.isArray(data.archiveYears) ? data.archiveYears : []
+                    };
+                    yearMetaByPart[reqPartId] = nextMeta;
+                    try { localStorage.setItem(metaCacheKey, JSON.stringify(nextMeta)); } catch {}
+                }
 
-                // 요청 사이에 사용자가 다른 파트로 바꿨을 수 있으므로 현재 파트일 때만 UI 갱신
-                if (activePartId === part.id) {
+                const sorted = sortTasks(data.tasks || []);
+                localStorage.setItem(cacheKeyForYear, JSON.stringify(sorted));
+
+                // 요청 사이에 사용자가 다른 파트·연도로 바꿨을 수 있으므로 현재 선택과 일치할 때만 UI 갱신
+                if (activePartId === reqPartId && activeYearSelection === reqYear) {
+                    tasksByPart[reqPartId] = sorted;
                     renderPartButtons();
+                    renderYearSelector();
                     renderMonthButtons();
                     renderTaskList();
                     listCard.classList.remove('hidden');
                     if (forceRefresh) showToast(`[${part.fullName}] 최신 작업지시서를 불러왔습니다.`);
-                    // 신규 등록 버튼 클릭 시 로딩 없이 즉시 열리도록 양식 백그라운드 프리페치
-                    if (typeof window.prefetchWorkOrderNewRowTemplate === 'function') {
+                    // 신규 등록 버튼 클릭 시 로딩 없이 즉시 열리도록 양식 백그라운드 프리페치 (현재 연도일 때만)
+                    if (reqYear === 'ACTIVE' && typeof window.prefetchWorkOrderNewRowTemplate === 'function') {
                         window.prefetchWorkOrderNewRowTemplate({
                             gasUrl: part.gasUrl,
                             targetSheet: activeMonth !== 'ALL' ? activeMonth : `${new Date().getMonth() + 1}월`
@@ -678,13 +782,13 @@
                 }
             } catch (err) {
                 console.error('Work order fetch failed:', err);
-                if (activePartId === part.id && !hasCached) {
+                if (activePartId === reqPartId && activeYearSelection === reqYear && !hasCached) {
                     errorBox.classList.remove('hidden');
                     listCard.classList.add('hidden');
                     document.getElementById('error-msg').textContent = `데이터를 불러오지 못했습니다: ${err.message}`;
                 }
             } finally {
-                if (activePartId === part.id) {
+                if (activePartId === reqPartId && activeYearSelection === reqYear) {
                     loadingBox.classList.add('hidden');
                 }
                 refreshIcon.classList.remove('animate-spin');
@@ -1029,14 +1133,83 @@
             modal.querySelector('#wo-spec-close-btn').addEventListener('click', () => modal.classList.add('hidden'));
             modal.querySelector('#wo-spec-edit-btn').addEventListener('click', () => {
                 modal.classList.add('hidden');
+                if (isViewingArchiveYear() || task.archiveYear) {
+                    openArchiveTaskDetail(task, part);
+                    return;
+                }
                 if (typeof openWorkOrderRowEditor === 'function') {
                     openWorkOrderRowEditor(task, {
                         gasUrl: part.gasUrl,
                         spreadsheetUrl: part.sheetUrl,
+                        deptLabel: part.fullName,
                         onSaved: () => loadCurrentPart(true)
                     });
                 }
             });
+        }
+
+        function openArchiveTaskDetail(task, part) {
+            let modal = document.getElementById('wo-archive-detail-modal');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'wo-archive-detail-modal';
+                modal.className = 'hidden fixed inset-0 z-[9450] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4';
+                modal.addEventListener('click', (e) => {
+                    if (e.target === modal) modal.classList.add('hidden');
+                });
+                document.body.appendChild(modal);
+            }
+            const c = Array.isArray(task.cells) ? task.cells : [];
+            const fields = [
+                ['설계부서', c[1] || part.fullName],
+                ['설계일', c[2] || '-'],
+                ['준공 예정일', c[3] || task.deadline || '-'],
+                ['호기', c[4] || '-'],
+                ['오더번호', c[5] || task.orderNo || '-'],
+                ['설비구분', c[6] || '-'],
+                ['설계자', c[12] || task.designer || '-'],
+                ['실준공일', c[10] || '-'],
+                ['정비원', c[11] || '-'],
+                ['공량(M/H)', c[15] || (task.manHour > 0 ? String(task.manHour) : '-')],
+                ['고장원인', c[9] || '-'],
+                ['상태/비고', c[16] || task.status || '-']
+            ];
+            const maintText = c[8] || '';
+            const gridHtml = fields.map(([k, v]) => `
+                <div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div class="text-[10px] font-bold text-slate-400">${escapeHtml(k)}</div>
+                    <div class="text-xs font-extrabold text-slate-800 break-words mt-0.5">${escapeHtml(v || '-')}</div>
+                </div>`).join('');
+
+            modal.innerHTML = `
+                <div class="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[86dvh]">
+                    <div class="px-4 py-3 bg-gradient-to-r from-slate-800 to-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                        <div class="min-w-0">
+                            <div class="text-[10.5px] font-bold text-amber-300">📦 ${escapeHtml(task.archiveYear || activeYearSelection)}년 보관 이력 (읽기 전용) · ${escapeHtml(task.sheet || '')} · 오더 ${escapeHtml(task.orderNo || '-')}</div>
+                            <h3 class="text-sm font-black truncate mt-0.5">${escapeHtml(task.title || '')}</h3>
+                        </div>
+                        <button type="button" id="wo-arch-close-x" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-black shrink-0">✕</button>
+                    </div>
+                    <div class="p-4 overflow-y-auto flex-1 space-y-3">
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${gridHtml}</div>
+                        ${maintText ? `
+                            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-200/80">
+                                <div class="text-[11px] font-extrabold text-blue-800 mb-1">정비내용</div>
+                                <pre class="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-800 font-medium">${escapeHtml(maintText)}</pre>
+                            </div>` : ''}
+                        ${task.titleNote ? `
+                            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80">
+                                <div class="text-[11px] font-extrabold text-amber-800 mb-1">📄 작업 상세 (H열 시트 메모)</div>
+                                <pre class="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-800 font-medium">${escapeHtml(task.titleNote)}</pre>
+                            </div>` : ''}
+                    </div>
+                    <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+                        <button type="button" id="wo-arch-close-btn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold">닫기</button>
+                    </div>
+                </div>`;
+            modal.classList.remove('hidden');
+            modal.querySelector('#wo-arch-close-x').addEventListener('click', () => modal.classList.add('hidden'));
+            modal.querySelector('#wo-arch-close-btn').addEventListener('click', () => modal.classList.add('hidden'));
         }
 
         function showToast(msg) {
@@ -1087,7 +1260,7 @@
             }
         });
     </script>
-    <script src="./row-editor.js?v=5"></script>
+    <script src="./row-editor.js?v=6"></script>
     <script src="./photo-register.js?v=5"></script>
     <script src="../shared/pwa-init.js" data-root="../" data-active="work-orders"></script>
 </body>

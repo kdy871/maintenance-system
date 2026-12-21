@@ -94,8 +94,12 @@
                 </div>
             </div>
 
-            <!-- 2줄: 기간(연간 전체 / 1월~12월) 선택 -->
+            <!-- 2줄: 연도 + 기간(연간 전체 / 1월~12월) 선택 -->
             <div class="flex items-center gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar">
+                <select id="stats-year-select" onchange="selectYearFilter(this.value)" aria-label="통계 조회 연도"
+                    class="px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-black focus:outline-none cursor-pointer shrink-0">
+                    <option value="ACTIVE">현재 연도</option>
+                </select>
                 <span class="text-[11px] font-extrabold text-slate-500 flex items-center gap-1 shrink-0 mr-0.5">
                     <i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-600"></i>
                     <span>기간</span>
@@ -515,6 +519,9 @@
         let tasksByDept = {}; // { [deptId]: Task[] }
         let activeDeptId = 'ACTIVE_ALL'; // 'ACTIVE_ALL' | dept.id
         let activeMonth = 'ALL'; // 'ALL' | '1월'..'12월'
+        let activeYearSelection = 'ACTIVE'; // 'ACTIVE' | '2026' | 'ALL_YEARS'
+        let detectedActiveYear = new Date().getFullYear();
+        let detectedArchiveYears = [];
         let includeInactiveDepts = false;
         let categorySortMode = 'count'; // 'count' | 'mh'
 
@@ -683,11 +690,50 @@
             }
         }
 
+        function renderStatsYearSelector() {
+            const sel = document.getElementById('stats-year-select');
+            if (!sel) return;
+            const opts = [`<option value="ACTIVE">${detectedActiveYear}년 (현재)</option>`];
+            detectedArchiveYears.forEach((y) => {
+                opts.push(`<option value="${y}">${y}년 (보관)</option>`);
+            });
+            if (detectedArchiveYears.length > 0) {
+                opts.push('<option value="ALL_YEARS">전체 연도 합산</option>');
+            }
+            sel.innerHTML = opts.join('');
+            sel.value = activeYearSelection;
+        }
+
+        function selectYearFilter(yearVal) {
+            const nextVal = String(yearVal || 'ACTIVE');
+            if (activeYearSelection === nextVal) return;
+            activeYearSelection = nextVal;
+            activeMonth = 'ALL';
+            tasksByDept = {};
+            renderStatsYearSelector();
+            fetchAllData(false);
+        }
+
+        function getDeptCacheKeyForYear(dept) {
+            return activeYearSelection === 'ACTIVE'
+                ? dept.cacheKey
+                : `${dept.cacheKey}::year_${activeYearSelection}`;
+        }
+
         function readLocalCacheAll() {
             let loadedCount = 0;
+            try {
+                const rawYears = localStorage.getItem('wo_stats_years_meta_v1');
+                if (rawYears) {
+                    const m = JSON.parse(rawYears);
+                    if (m && m.activeYear) detectedActiveYear = Number(m.activeYear);
+                    if (m && Array.isArray(m.archiveYears)) detectedArchiveYears = m.archiveYears;
+                    renderStatsYearSelector();
+                }
+            } catch {}
             DEPARTMENTS.forEach(d => {
                 try {
-                    const raw = localStorage.getItem(d.cacheKey);
+                    const raw = localStorage.getItem(getDeptCacheKeyForYear(d));
                     if (!raw) return;
                     const parsed = JSON.parse(raw);
                     const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.tasks) ? parsed.tasks : null);
@@ -701,13 +747,26 @@
         }
 
         async function fetchDeptFresh(dept) {
+            const reqYear = activeYearSelection;
             try {
-                const res = await fetch(`${dept.url}?_t=${Date.now()}`, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
+                const yearQuery = reqYear === 'ACTIVE' ? '' : `&year=${encodeURIComponent(reqYear)}`;
+                const res = await fetch(`${dept.url}?_t=${Date.now()}${yearQuery}`, { method: 'GET', redirect: 'follow', cache: 'no-cache' });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                if (data.activeYear) detectedActiveYear = Math.max(detectedActiveYear, Number(data.activeYear));
+                if (Array.isArray(data.archiveYears) && data.archiveYears.length > 0) {
+                    const merged = new Set(detectedArchiveYears.concat(data.archiveYears.map(Number)));
+                    detectedArchiveYears = Array.from(merged).filter(n => !isNaN(n)).sort((a, b) => b - a);
+                }
                 const arr = Array.isArray(data.tasks) ? data.tasks : [];
-                tasksByDept[dept.id] = arr;
-                try { localStorage.setItem(dept.cacheKey, JSON.stringify(arr)); } catch {}
+                if (reqYear === activeYearSelection) {
+                    tasksByDept[dept.id] = arr;
+                }
+                try {
+                    const ck = reqYear === 'ACTIVE' ? dept.cacheKey : `${dept.cacheKey}::year_${reqYear}`;
+                    localStorage.setItem(ck, JSON.stringify(arr));
+                    localStorage.setItem('wo_stats_years_meta_v1', JSON.stringify({ activeYear: detectedActiveYear, archiveYears: detectedArchiveYears }));
+                } catch {}
                 return true;
             } catch (err) {
                 console.warn(`${dept.name} 로드 실패:`, err);
@@ -747,6 +806,7 @@
                 const updEl = document.getElementById('last-update-label');
                 if (updEl) updEl.textContent = stamp;
                 setSyncBadge('synced', '최신');
+                renderStatsYearSelector();
                 renderDashboard();
                 if (isManual) showToast('최신 작업지시서 통계를 반영했습니다.');
             } else {
@@ -2687,6 +2747,12 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
+            const params = new URLSearchParams(window.location.search);
+            const urlYear = params.get('year');
+            if (urlYear && (/^\d{4}$/.test(urlYear) || urlYear === 'ALL_YEARS')) {
+                activeYearSelection = urlYear;
+            }
+            renderStatsYearSelector();
             fetchAllData(false);
         });
     </script>

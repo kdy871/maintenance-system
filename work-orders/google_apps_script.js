@@ -1,16 +1,47 @@
 /**
- * [최종본 v4] 작업지시서 통합 관리 Apps Script
- * - 기존 기능 100% 유지: 대시보드 조회(P열 공량 포함), 로고 저장(App_Settings), 마감 알림 메일 발송(checkAllMonthsAndSendEmail)
+ * [최종본 v6] 작업지시서 통합 관리 Apps Script (연도별 이력 탭 자동 보관 + 연도 전환 지원)
+ * - 기존 기능 100% 유지: 대시보드 조회(P열 공량 · A~Q열 전체 cells · H열 셀 메모), 로고 저장(App_Settings), 마감 알림 메일 발송
  * - 신규 기능:
- *   1) GET  ?action=getRow&sheet=11월&row=18&orderNo=...   -> 기존 작업 행의 엑셀(A~Q열) 구조·값·드롭다운·수식 + H열 셀 메모(작업시방) 조회
- *   2) GET  ?action=getNewRow&sheet=12월                  -> 신규 등록용 첫 번째 빈 양식 행(순번/설계부서/수식 포함) 조회
- *   3) POST { action: "updateRow", ..., titleNote }       -> 기존 작업 행의 변경된 칸 + H열 셀 메모(작업시방) 안전 저장 (수식 셀 자동 보호)
- *   4) POST { action: "createRow", ..., titleNote }       -> 첫 번째 빈 양식 행에 신규 작업 등록 + H열 셀 메모(작업시방) 자동 기록 (시트 열 변경 없음)
+ *   1) 연도 마감 보관: 시트 상단 메뉴 [📅 작업지시서 연도 마감] 클릭 -> 1~12월 전체(+H열 메모)를 [2026년_이력] 탭에 자동 보관 & 1~12월 초기화(미완료 이월 선택 가능)
+ *   2) 연도별 조회: GET ?year=2026 (보관 이력 조회) / ?year=ALL_YEARS (전체 연도 통합 조회) / 기본(현재 활성 1~12월 고속 조회)
+ *   3) GET  ?action=getRow&sheet=11월&row=18&orderNo=...   -> 기존 작업 행의 엑셀(A~Q열) 구조·값·드롭다운·수식 + H열 셀 메모 조회
+ *   4) GET  ?action=getNewRow&sheet=12월                  -> 신규 등록용 첫 번째 빈 양식 행 조회 (새해 1월 빈 시트일 때도 작년 이력에서 부서/설비구분 자동 상속)
+ *   5) POST { action: "updateRow" / "createRow", ..., titleNote } -> 수식 셀 자동 보호 + H열 셀 메모 저장
  *
  * [적용 방법]
  * 1. 구글 시트 -> 확장 프로그램 -> Apps Script -> 기존 Code.gs 내용을 이 코드로 전체 교체 후 저장(Ctrl+S)
  * 2. 우측 상단 [배포] -> [배포 관리] -> 연필(수정) 아이콘 -> 버전: [새 버전] 선택 -> [배포]
  */
+
+function isArchiveSheetName(name) {
+    return /^\d{4}년_이력$/.test(String(name || "").trim());
+}
+
+function isExcludedTaskSheet(name) {
+    const n = String(name || "").trim();
+    return n.includes("명단") || n === "App_Settings" || isArchiveSheetName(n);
+}
+
+function listArchiveYears(ss) {
+    const years = [];
+    ss.getSheets().forEach(s => {
+        const m = String(s.getName() || "").trim().match(/^(\d{4})년_이력$/);
+        if (m) {
+            const y = parseInt(m[1], 10);
+            if (!isNaN(y) && years.indexOf(y) === -1) years.push(y);
+        }
+    });
+    years.sort((a, b) => b - a);
+    return years;
+}
+
+function resolveActiveYearLabel(archiveYears) {
+    const curYear = parseInt(Utilities.formatDate(new Date(), "GMT+9", "yyyy"), 10);
+    if (Array.isArray(archiveYears) && archiveYears.length > 0 && archiveYears[0] >= curYear) {
+        return archiveYears[0] + 1;
+    }
+    return curYear;
+}
 
 /**
  * 1. 작업 데이터, 설정값(로고), 기존 행 상세, 신규 행 양식을 가져오는 함수 (GET)
@@ -33,19 +64,48 @@ function doGet(e) {
                 .setMimeType(ContentService.MimeType.JSON);
         }
 
-        // [기존] 대시보드 전체 조회 (100% 기존 형식 유지 + sheetNames 추가)
+        // [기존 + 연도 전환] 대시보드 조회 (기본: 현재 활성 1~12월 고속 조회 / ?year=2026: 이력 탭 조회 / ?year=ALL_YEARS: 전체 연도 합산)
         const ss = SpreadsheetApp.getActiveSpreadsheet();
-        const tasks = getDashboardData();
+        const archiveYears = listArchiveYears(ss);
+        const activeYear = resolveActiveYearLabel(archiveYears);
+        const requestedYear = String(params.year || "").trim();
+
+        let tasks = [];
+        let selectedYear = activeYear;
+        let isArchiveView = false;
+
+        if (requestedYear === "ALL_YEARS") {
+            tasks = getDashboardData(activeYear);
+            archiveYears.forEach(y => {
+                tasks = tasks.concat(getArchivedDashboardData(ss, y));
+            });
+            selectedYear = "ALL_YEARS";
+            isArchiveView = false;
+        } else if (/^\d{4}$/.test(requestedYear) && archiveYears.indexOf(parseInt(requestedYear, 10)) !== -1) {
+            const yNum = parseInt(requestedYear, 10);
+            tasks = getArchivedDashboardData(ss, yNum);
+            selectedYear = yNum;
+            isArchiveView = true;
+        } else {
+            tasks = getDashboardData(activeYear);
+            selectedYear = activeYear;
+            isArchiveView = false;
+        }
+
         const settingsSheet = getOrCreateSettingsSheet(ss);
         const logoUrl = settingsSheet.getRange("A1").getValue();
         const sheetNames = ss.getSheets()
             .map(s => s.getName())
-            .filter(name => !name.includes("명단") && name !== "App_Settings");
+            .filter(name => !isExcludedTaskSheet(name));
 
         const result = {
             tasks: tasks,
             logoUrl: logoUrl || "",
-            sheetNames: sheetNames
+            sheetNames: sheetNames,
+            activeYear: activeYear,
+            selectedYear: selectedYear,
+            archiveYears: archiveYears,
+            isArchiveView: isArchiveView
         };
         return ContentService.createTextOutput(JSON.stringify(result))
             .setMimeType(ContentService.MimeType.JSON);
@@ -111,16 +171,17 @@ function getOrCreateSettingsSheet(ss) {
 /**
  * [기존 유지 + rowNumber 추가] 대시보드 데이터 추출 로직
  */
-function getDashboardData() {
+function getDashboardData(activeYearLabel) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const allSheets = ss.getSheets();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const yearTag = activeYearLabel || parseInt(Utilities.formatDate(new Date(), "GMT+9", "yyyy"), 10);
     let tasks = [];
 
     allSheets.forEach(sheet => {
         const name = sheet.getName();
-        if (name.includes("명단") || name === "App_Settings") return;
+        if (isExcludedTaskSheet(name)) return;
         const lastRow = sheet.getLastRow();
         if (lastRow < 10) return;
 
@@ -130,7 +191,7 @@ function getDashboardData() {
             const deadlineRaw = row[3];  // D열
             const orderNo = row[5];      // F열
             const orderTitle = row[7] ? row[7].toString().trim() : ""; // H열
-            const titleNote = (notesH[idx] && notesH[idx][0]) ? String(notesH[idx][0]).trim() : ""; // H열 셀 메모 (작업시방)
+            const titleNote = (notesH[idx] && notesH[idx][0]) ? String(notesH[idx][0]).trim() : ""; // H열 셀 메모 (작업 상세)
             const designer = row[12] ? row[12].toString().trim() : "미지정"; // M열
             const manHour = (row[15] !== "" && !isNaN(row[15])) ? parseFloat(row[15]) : 0; // P열
             const status = row[16] ? row[16].toString().trim() : ""; // Q열
@@ -149,8 +210,21 @@ function getDashboardData() {
                     diff = Math.round((deadlineObj - today) / 86400000);
                     if (status.includes("미완료") && diff >= 0 && diff <= 5) isUrgent = true;
                 }
+                // A~Q열(17칸) 값을 그대로 함께 내려줘서 웹에서 카드 클릭 시 0.01초 만에 작성창 즉시 오픈
+                const cells = [];
+                for (let c = 0; c < 17; c++) {
+                    const v = row[c];
+                    if (v instanceof Date) {
+                        cells.push(Utilities.formatDate(v, "GMT+9", "yyyy-MM-dd"));
+                    } else if (v === null || v === undefined) {
+                        cells.push("");
+                    } else {
+                        cells.push(String(v).trim());
+                    }
+                }
                 tasks.push({
                     id: Utilities.getUuid(),
+                    year: yearTag,
                     sheet: name,
                     rowNumber: 10 + idx,
                     orderNo: orderNo,
@@ -161,10 +235,78 @@ function getDashboardData() {
                     deadline: deadlineObj ? Utilities.formatDate(deadlineObj, "GMT+9", "yyyy-MM-dd") : "기한없음",
                     daysLeft: diff,
                     isUrgent: isUrgent,
-                    status: status
+                    status: status,
+                    cells: cells
                 });
             }
         });
+    });
+    return tasks;
+}
+
+/**
+ * [신규] 보관된 과거 연도 이력 탭(예: 2026년_이력) 읽기 전용 조회
+ * - 컬럼 배치: Col1=월, Col2~18=원본 A~Q열 (Col9=오더제목 + 셀 메모)
+ */
+function getArchivedDashboardData(ss, yearNum) {
+    const archiveName = yearNum + "년_이력";
+    const sheet = ss.getSheetByName(archiveName);
+    if (!sheet) return [];
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return [];
+
+    const data = sheet.getRange(2, 1, lastRow - 1, 18).getValues();
+    const notesTitle = sheet.getRange(2, 9, lastRow - 1, 1).getNotes();
+    const tasks = [];
+
+    data.forEach((fullRow, idx) => {
+        const monthName = String(fullRow[0] || "").trim() || "기타";
+        const row = fullRow.slice(1, 18); // 원본 A~Q 17칸
+        const deadlineRaw = row[3];
+        const orderNo = row[5];
+        const orderTitle = row[7] ? row[7].toString().trim() : "";
+        const titleNote = (notesTitle[idx] && notesTitle[idx][0]) ? String(notesTitle[idx][0]).trim() : "";
+        const designer = row[12] ? row[12].toString().trim() : "미지정";
+        const manHour = (row[15] !== "" && !isNaN(row[15])) ? parseFloat(row[15]) : 0;
+        const status = row[16] ? row[16].toString().trim() : "";
+
+        if (orderTitle !== "") {
+            let deadlineObj = null;
+            if (deadlineRaw instanceof Date) {
+                deadlineObj = deadlineRaw;
+            } else if (deadlineRaw && !isNaN(Date.parse(deadlineRaw))) {
+                deadlineObj = new Date(deadlineRaw);
+            }
+            const cells = [];
+            for (let c = 0; c < 17; c++) {
+                const v = row[c];
+                if (v instanceof Date) {
+                    cells.push(Utilities.formatDate(v, "GMT+9", "yyyy-MM-dd"));
+                } else if (v === null || v === undefined) {
+                    cells.push("");
+                } else {
+                    cells.push(String(v).trim());
+                }
+            }
+            tasks.push({
+                id: "ARCH_" + yearNum + "_" + (idx + 2),
+                year: yearNum,
+                archiveYear: yearNum,
+                archiveSheet: archiveName,
+                sheet: monthName,
+                rowNumber: idx + 2,
+                orderNo: orderNo,
+                title: orderTitle,
+                titleNote: titleNote,
+                designer: designer,
+                manHour: manHour,
+                deadline: deadlineObj ? Utilities.formatDate(deadlineObj, "GMT+9", "yyyy-MM-dd") : "기한없음",
+                daysLeft: null,
+                isUrgent: false,
+                status: status,
+                cells: cells
+            });
+        }
     });
     return tasks;
 }
@@ -308,12 +450,25 @@ function buildRowColumnsPayload(ss, sheet, rowNumber, isNewMode) {
         for (let s = allSheets.length - 1; s >= 0; s--) {
             const sh = allSheets[s];
             const nm = sh.getName();
-            if (nm === sheet.getName() || nm.includes("명단") || nm === "App_Settings") continue;
+            if (nm === sheet.getName() || isExcludedTaskSheet(nm)) continue;
             const lr = sh.getLastRow();
             if (lr >= 10) {
                 const d = sh.getRange(10, 1, Math.min(lr - 9, 80), totalCols).getDisplayValues();
                 d.forEach(r => sampleRows.push(r));
                 if (sampleRows.length >= 120) break;
+            }
+        }
+        // 새해 1월 등 1~12월이 전부 비어 있을 때는 직전 연도 이력 탭에서 설계부서·설비구분·자동완성 추천값 상속!
+        if (sampleRows.filter(r => String(r[7] || "").trim() !== "").length < 5) {
+            const archYears = listArchiveYears(ss);
+            if (archYears.length > 0) {
+                const archSheet = ss.getSheetByName(archYears[0] + "년_이력");
+                if (archSheet && archSheet.getLastRow() >= 2) {
+                    const aLast = archSheet.getLastRow();
+                    const aStart = Math.max(2, aLast - 119);
+                    const aData = archSheet.getRange(aStart, 2, aLast - aStart + 1, totalCols).getDisplayValues();
+                    aData.forEach(r => sampleRows.push(r));
+                }
             }
         }
     }
@@ -452,7 +607,7 @@ function getNewWorkOrderTemplate(requestedSheetName) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const availableSheets = ss.getSheets()
         .map(s => s.getName())
-        .filter(name => !name.includes("명단") && name !== "App_Settings");
+        .filter(name => !isExcludedTaskSheet(name));
 
     let targetName = String(requestedSheetName || "").trim();
     let sheet = targetName ? ss.getSheetByName(targetName) : null;
@@ -646,7 +801,7 @@ function checkAllMonthsAndSendEmail() {
 
     allSheets.forEach(function (sheet) {
         var sheetName = sheet.getName();
-        if (sheetName.includes("명단") || sheetName === "App_Settings") return;
+        if (isExcludedTaskSheet(sheetName)) return;
         var lastRow = sheet.getLastRow();
         if (lastRow < 10) return;
         var data = sheet.getRange(10, 1, lastRow - 9, 17).getValues();
@@ -704,4 +859,237 @@ function checkAllMonthsAndSendEmail() {
     } else {
         Logger.log("긴급 마감 대상 작업이 없어 메일을 발송하지 않았습니다.");
     }
+}
+
+/**
+ * =========================================================================
+ * [신규 v6] 연도 마감 자동 보관 (YYYY년_이력 탭 생성 + 1~12월 초기화)
+ * - 구글 시트 상단 메뉴 [📅 작업지시서 연도 마감]에서 1클릭 실행!
+ * - 모든 서식 · 수식 · 드롭다운 · R~S열 이메일 명단은 100% 보존됩니다.
+ * =========================================================================
+ */
+function onOpen() {
+    try {
+        SpreadsheetApp.getUi()
+            .createMenu("📅 작업지시서 연도 마감")
+            .addItem("📦 올해 마감 보관 + 내년(1~12월) 초기화", "menuArchiveYearAndReset")
+            .addItem("🛡️ 이력 탭 백업만 생성 (1~12월 초기화 안 함)", "menuArchiveYearOnly")
+            .addToUi();
+    } catch (e) {}
+}
+
+function menuArchiveYearOnly() {
+    const ui = SpreadsheetApp.getUi();
+    const defaultYear = Utilities.formatDate(new Date(), "GMT+9", "yyyy");
+    const prompt = ui.prompt(
+        "🛡️ 연도 이력 백업만 생성 (초기화 안 함)",
+        "보관할 연도 4자리를 입력하세요 (예: " + defaultYear + ").\n현재 1~12월 데이터는 그대로 두고 [" + defaultYear + "년_이력] 탭만 생성합니다.",
+        ui.ButtonSet.OK_CANCEL
+    );
+    if (prompt.getSelectedButton() !== ui.Button.OK) return;
+    const yearStr = String(prompt.getResponseText() || "").trim();
+    if (!/^\d{4}$/.test(yearStr)) {
+        ui.alert("올바른 4자리 연도(예: 2026)를 입력해 주세요.");
+        return;
+    }
+    const res = archiveYearCore_(SpreadsheetApp.getActiveSpreadsheet(), parseInt(yearStr, 10), {
+        resetActiveSheets: false,
+        carryOverPending: false
+    });
+    ui.alert(res.message);
+}
+
+function menuArchiveYearAndReset() {
+    const ui = SpreadsheetApp.getUi();
+    const defaultYear = Utilities.formatDate(new Date(), "GMT+9", "yyyy");
+    const prompt = ui.prompt(
+        "📦 연도 마감 보관 + 내년(1~12월) 초기화",
+        "마감할 연도 4자리를 입력하세요 (예: " + defaultYear + ").\n1~12월 데이터(+H열 작업 상세 메모)가 [" + defaultYear + "년_이력] 탭에 보관됩니다.",
+        ui.ButtonSet.OK_CANCEL
+    );
+    if (prompt.getSelectedButton() !== ui.Button.OK) return;
+    const yearStr = String(prompt.getResponseText() || "").trim();
+    if (!/^\d{4}$/.test(yearStr)) {
+        ui.alert("올바른 4자리 연도(예: 2026)를 입력해 주세요.");
+        return;
+    }
+    const yearNum = parseInt(yearStr, 10);
+
+    const carryChoice = ui.alert(
+        "미완료 작업 이월 선택 (" + yearNum + "년 -> " + (yearNum + 1) + "년)",
+        "[" + yearNum + "년_이력] 탭에 전체 기록을 보관한 뒤 1~12월 시트를 초기화합니다.\n" +
+        "(서식 · 수식 · 드롭다운 · S열 이메일 명단은 모두 유지됩니다)\n\n" +
+        "아직 [미완료] 상태인 작업은 어떻게 할까요?\n" +
+        "• [예(YES)] : 미완료 작업을 [1월] 시트로 자동 이월\n" +
+        "• [아니오(NO)] : 1~12월 전체 깨끗이 비움 (이력 탭에만 보관)\n" +
+        "• [취소(CANCEL)] : 마감 취소",
+        ui.ButtonSet.YES_NO_CANCEL
+    );
+    if (carryChoice === ui.Button.CANCEL || carryChoice === ui.Button.CLOSE) return;
+
+    const res = archiveYearCore_(SpreadsheetApp.getActiveSpreadsheet(), yearNum, {
+        resetActiveSheets: true,
+        carryOverPending: (carryChoice === ui.Button.YES)
+    });
+    ui.alert(res.message);
+}
+
+/**
+ * Apps Script 편집기에서 바로 실행할 수 있는 단축 함수 (메뉴 없이 실행 시)
+ */
+function archive2026BackupOnly() {
+    const res = archiveYearCore_(SpreadsheetApp.getActiveSpreadsheet(), 2026, { resetActiveSheets: false, carryOverPending: false });
+    Logger.log(res.message);
+}
+
+function archive2026AndResetWithCarryOver() {
+    const res = archiveYearCore_(SpreadsheetApp.getActiveSpreadsheet(), 2026, { resetActiveSheets: true, carryOverPending: true });
+    Logger.log(res.message);
+}
+
+function archive2026AndResetClean() {
+    const res = archiveYearCore_(SpreadsheetApp.getActiveSpreadsheet(), 2026, { resetActiveSheets: true, carryOverPending: false });
+    Logger.log(res.message);
+}
+
+function archiveYearCore_(ss, yearNum, options) {
+    const opts = options || {};
+    const archiveName = yearNum + "년_이력";
+
+    if (ss.getSheetByName(archiveName)) {
+        return {
+            success: false,
+            message: "⚠️ [" + archiveName + "] 탭이 이미 존재합니다! 실수로 덮어쓰는 것을 방지하기 위해 중단했습니다."
+        };
+    }
+
+    // 1~12월 순서대로 활성 시트 정렬
+    const activeSheets = ss.getSheets().filter(s => !isExcludedTaskSheet(s.getName()));
+    const monthOrder = function (name) {
+        const m = String(name || "").match(/^(\d{1,2})월/);
+        return m ? parseInt(m[1], 10) : 99;
+    };
+    activeSheets.sort((a, b) => monthOrder(a.getName()) - monthOrder(b.getName()));
+
+    const archivedRows = [];
+    const archivedNotes = [];
+    const pendingCarryRows = []; // { row17, noteH }
+
+    activeSheets.forEach(sheet => {
+        const sName = sheet.getName();
+        const lastRow = sheet.getLastRow();
+        if (lastRow < 10) return;
+
+        const numRows = lastRow - 9;
+        const vals = sheet.getRange(10, 1, numRows, 17).getValues();
+        const notesH = sheet.getRange(10, 8, numRows, 1).getNotes();
+
+        for (let i = 0; i < vals.length; i++) {
+            const row = vals[i];
+            const orderTitle = row[7] ? String(row[7]).trim() : "";
+            const orderNo = row[5] ? String(row[5]).trim() : "";
+            if (orderTitle === "" && orderNo === "") continue;
+
+            const noteText = (notesH[i] && notesH[i][0]) ? String(notesH[i][0]).trim() : "";
+            archivedRows.push([sName].concat(row));
+            archivedNotes.push([noteText]);
+
+            const statusStr = row[16] ? String(row[16]).trim() : "";
+            if (opts.carryOverPending && orderTitle !== "" && statusStr.indexOf("미완료") !== -1) {
+                pendingCarryRows.push({ row17: row.slice(), noteH: noteText });
+            }
+        }
+    });
+
+    if (archivedRows.length === 0) {
+        return {
+            success: false,
+            message: "⚠️ 보관할 작업 데이터가 1건도 없어 중단했습니다."
+        };
+    }
+
+    // 1. 이력 탭 생성 (시트 맨 오른쪽에 배치)
+    const archSheet = ss.insertSheet(archiveName, ss.getSheets().length);
+    const headers = [
+        "월", "순번", "설계부서", "설계일", "준공 예정일", "호기", "오더번호",
+        "설비구분", "오더제목", "정비내용", "고장원인", "실준공일", "정비원",
+        "설계자", "비고1", "비고2", "공량(M/H)", "비고"
+    ];
+    archSheet.getRange(1, 1, 1, 18)
+        .setValues([headers])
+        .setBackground("#1e293b")
+        .setFontColor("#ffffff")
+        .setFontWeight("bold")
+        .setHorizontalAlignment("center");
+    archSheet.setFrozenRows(1);
+
+    archSheet.getRange(2, 1, archivedRows.length, 18).setValues(archivedRows);
+    // 날짜 열(설계일=4, 준공예정일=5, 실준공일=12) 포맷 통일
+    archSheet.getRange(2, 4, archivedRows.length, 2).setNumberFormat("yyyy-mm-dd");
+    archSheet.getRange(2, 12, archivedRows.length, 1).setNumberFormat("yyyy-mm-dd");
+    // H열 오더제목 셀 메모 -> 이력 탭 9열(I열 오더제목)에 그대로 보존!
+    archSheet.getRange(2, 9, archivedNotes.length, 1).setNotes(archivedNotes);
+    SpreadsheetApp.flush();
+
+    let carriedCount = 0;
+    if (opts.resetActiveSheets) {
+        // 2. 1~12월 활성 시트 초기화 (수식·서식·드롭다운·R~S열 이메일 명단 100% 보존!)
+        activeSheets.forEach(sheet => {
+            const lastRow = sheet.getLastRow();
+            if (lastRow < 10) return;
+            const numRows = lastRow - 9;
+            const range = sheet.getRange(10, 1, numRows, 17);
+            const formulas = range.getFormulas();
+            // 수식이 있는 셀은 수식 그대로 유지하고, 일반 값 셀만 ""로 비움
+            range.setValues(formulas);
+            sheet.getRange(10, 8, numRows, 1).clearNote();
+        });
+        SpreadsheetApp.flush();
+
+        // 3. 미완료 이월 옵션 선택 시 [1월] 시트 10행부터 안전하게 자동 이월
+        if (opts.carryOverPending && pendingCarryRows.length > 0) {
+            const janSheet = ss.getSheetByName("1월") || activeSheets[0];
+            if (janSheet) {
+                const startRow = 10;
+                const needLastRow = startRow + pendingCarryRows.length - 1;
+                if (needLastRow > janSheet.getMaxRows()) {
+                    janSheet.insertRowsAfter(janSheet.getMaxRows(), needLastRow - janSheet.getMaxRows());
+                }
+                const targetRange = janSheet.getRange(startRow, 1, pendingCarryRows.length, 17);
+                const existingFormulas = targetRange.getFormulas();
+                const outVals = [];
+                const outNotes = [];
+                for (let r = 0; r < pendingCarryRows.length; r++) {
+                    const src = pendingCarryRows[r].row17;
+                    const rowOut = [];
+                    for (let c = 0; c < 17; c++) {
+                        if (existingFormulas[r][c] && String(existingFormulas[r][c]).trim() !== "") {
+                            rowOut.push(existingFormulas[r][c]); // 수식 셀 보호
+                        } else if (c === 0) {
+                            rowOut.push(r + 1); // 1월 새 순번 부여
+                        } else {
+                            rowOut.push(src[c]);
+                        }
+                    }
+                    outVals.push(rowOut);
+                    outNotes.push([pendingCarryRows[r].noteH || ""]);
+                }
+                targetRange.setValues(outVals);
+                janSheet.getRange(startRow, 8, outNotes.length, 1).setNotes(outNotes);
+                carriedCount = pendingCarryRows.length;
+            }
+        }
+        SpreadsheetApp.flush();
+    }
+
+    const modeMsg = opts.resetActiveSheets
+        ? ("1~12월 시트가 " + (yearNum + 1) + "년 입력용으로 초기화되었습니다." + (opts.carryOverPending ? ("\n• 미완료 작업 " + carriedCount + "건이 [1월]로 자동 이월되었습니다.") : ""))
+        : "백업만 생성했으며, 기존 1~12월 시트 데이터는 그대로 유지되었습니다.";
+
+    return {
+        success: true,
+        archivedCount: archivedRows.length,
+        carriedCount: carriedCount,
+        message: "✅ " + yearNum + "년 마감 완료!\n• 총 " + archivedRows.length + "건이 [" + archiveName + "] 탭에 안전 보관되었습니다 (작업 상세 메모 포함).\n• " + modeMsg
+    };
 }
