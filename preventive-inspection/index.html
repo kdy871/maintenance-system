@@ -1020,7 +1020,7 @@
                 activePartId = urlPart;
             }
             // 진입 즉시 파트·주기 버튼과 전광판을 1차 렌더링해 초기 0px→확장 레이아웃 튐 방지
-            renderPartAndCycleBars();
+            renderPartAndCycleButtons();
             if (window.OnePlantScheduleEngine && window.OnePlantScheduleEngine.fetchServerState) {
                 window.OnePlantScheduleEngine.fetchServerState().then((res) => {
                     if (res && res.synced && res.hasServerData) {
