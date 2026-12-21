@@ -873,14 +873,14 @@ function runGeminiOcrCore_(imageBase64, mimeType, targetItems, stoppedPolicy) {
         ]
       }
     ];
-    // [속도 핵심] Gemini 3.x 기본 내부 사고(Thinking)가 켜져 있으면 항목 많은 표에서 60초+ 지연되므로 'low'로 제한
+    // [속도 핵심] 단순 숫자·글자 읽기(OCR)는 Gemini 3.x 내부 사고(Thinking)를 MINIMAL로 최소화해 응답 지연 대폭 단축
     const requestBodyLowThinking = {
       contents: baseContents,
       generationConfig: {
         temperature: 0,
         responseMimeType: 'application/json',
         thinkingConfig: {
-          thinkingLevel: 'low'
+          thinkingLevel: 'MINIMAL'
         }
       }
     };
@@ -3367,7 +3367,17 @@ function callEpGeminiExtract_(images) {
     });
   }
 
-  const reqBody = {
+  const reqBodyMinimal = {
+    contents: [{ role: 'user', parts: parts }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+      thinkingConfig: {
+        thinkingLevel: 'MINIMAL'
+      }
+    }
+  };
+  const reqBodyPlain = {
     contents: [{ role: 'user', parts: parts }],
     generationConfig: {
       temperature: 0.1,
@@ -3384,30 +3394,38 @@ function callEpGeminiExtract_(images) {
     const modelName = EP_GEMINI_MODELS[m];
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
     try {
-      const res = UrlFetchApp.fetch(url, {
+      let res = UrlFetchApp.fetch(url, {
         method: 'post',
         contentType: 'application/json',
-        payload: JSON.stringify(reqBody),
+        payload: JSON.stringify(reqBodyMinimal),
         muteHttpExceptions: true
       });
-      const code = res.getResponseCode();
-      const text = res.getContentText();
+      let code = res.getResponseCode();
+      let text = res.getContentText();
+      if (code === 400 && /thinking/i.test(text)) {
+        res = UrlFetchApp.fetch(url, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify(reqBodyPlain),
+          muteHttpExceptions: true
+        });
+        code = res.getResponseCode();
+        text = res.getContentText();
+      }
       if (code >= 200 && code < 300) {
         modelUsed = modelName;
         parsedApi = JSON.parse(text);
         break;
       }
       lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 220);
-      if (code === 429 || code === 503 || code === 404) {
-        lastRetryable = (code === 429 || code === 503);
-        Utilities.sleep(1200);
-        continue;
+      if (code === 429 || code === 503 || code === 404 || code >= 500) {
+        lastRetryable = (code === 429 || code === 503 || code >= 500);
+        continue; // 지연 없이 즉시 다음 후보 모델로 우회
       }
       return { success: false, retryable: false, error: lastErr };
     } catch (fetchErr) {
       lastErr = String(fetchErr && fetchErr.message || fetchErr);
       lastRetryable = true;
-      Utilities.sleep(1000);
     }
   }
 
@@ -3929,7 +3947,7 @@ function extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint) {
       '{"orders":[{"designDate":"","dueDate":"","unit":"","orderNo":"","equipType":"","title":"","designer":"","titleNote":""}]}'
     ].join('\n');
 
-    const reqBody = {
+    const reqBodyMinimal = {
       contents: [{
         role: 'user',
         parts: [
@@ -3939,11 +3957,22 @@ function extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint) {
       }],
       generationConfig: {
         temperature: 0.1,
+        responseMimeType: 'application/json',
+        thinkingConfig: {
+          thinkingLevel: 'MINIMAL'
+        }
+      }
+    };
+    const reqBodyPlain = {
+      contents: reqBodyMinimal.contents,
+      generationConfig: {
+        temperature: 0.1,
         responseMimeType: 'application/json'
       }
     };
 
-    const models = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+    // 출력물 작업지시서는 초고속 flash-lite 1순위 + MINIMAL 사고로 1~3초대 고속 추출
+    const models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
     let lastErr = '';
     let retryable = false;
     let modelUsed = '';
@@ -3953,14 +3982,24 @@ function extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint) {
       const modelName = models[m];
       const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
       try {
-        const res = UrlFetchApp.fetch(url, {
+        let res = UrlFetchApp.fetch(url, {
           method: 'post',
           contentType: 'application/json',
-          payload: JSON.stringify(reqBody),
+          payload: JSON.stringify(reqBodyMinimal),
           muteHttpExceptions: true
         });
-        const code = res.getResponseCode();
-        const text = res.getContentText();
+        let code = res.getResponseCode();
+        let text = res.getContentText();
+        if (code === 400 && /thinking/i.test(text)) {
+          res = UrlFetchApp.fetch(url, {
+            method: 'post',
+            contentType: 'application/json',
+            payload: JSON.stringify(reqBodyPlain),
+            muteHttpExceptions: true
+          });
+          code = res.getResponseCode();
+          text = res.getContentText();
+        }
         if (code >= 200 && code < 300) {
           modelUsed = modelName;
           parsedApi = JSON.parse(text);
@@ -3969,14 +4008,12 @@ function extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint) {
         lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 200);
         if (code === 429 || code === 503 || code === 404 || code >= 500) {
           retryable = true;
-          Utilities.sleep(900);
-          continue;
+          continue; // 지연 없이 즉시 다음 고속 모델로 우회
         }
         return { success: false, retryable: false, error: lastErr };
       } catch (fetchErr) {
         retryable = true;
         lastErr = String(fetchErr && fetchErr.message || fetchErr);
-        Utilities.sleep(800);
       }
     }
 
@@ -4194,37 +4231,16 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
 
   const todayStr = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
   const curMonthName = parseInt(todayStr.slice(5, 7), 10) + '월';
-  const templateCache = {};
   const registeredLabels = [];
   const dupLabels = [];
   const failErrors = [];
   let savedNoteCount = 0;
 
-  // [중복 등록 자동 방지] 해당 과 시트에 이미 등록된 오더번호 / (월+오더제목) 목록 사전 조회
+  // [속도 핵심: 3회 왕복 -> 1회 통합 호출!]
+  // 작업지시서 GAS v7의 createRow가 서버 내부에서 중복검사(checkDuplicate) + 부서 기본값 상속(autoFillDefaults) + H열 메모 저장을 1방에 처리!
   const normKey = function (v) { return String(v == null ? '' : v).replace(/\s+/g, '').toLowerCase(); };
-  const existingByOrderNo = {};
-  const existingBySheetTitle = {};
-  try {
-    const listUrl = workOrderGasUrl + '?_t=' + Date.now();
-    const listRes = UrlFetchApp.fetch(listUrl, { method: 'get', followRedirects: true, muteHttpExceptions: true });
-    if (listRes.getResponseCode() >= 200 && listRes.getResponseCode() < 300) {
-      const listJson = JSON.parse(listRes.getContentText() || '{}');
-      const existingTasks = Array.isArray(listJson.tasks) ? listJson.tasks : [];
-      for (let t = 0; t < existingTasks.length; t++) {
-        const et = existingTasks[t] || {};
-        const ekOrder = normKey(et.orderNo);
-        const ekTitle = normKey(et.title);
-        const eSheet = String(et.sheet || '').trim();
-        const info = { sheet: eSheet, rowNumber: et.rowNumber || '?', orderNo: String(et.orderNo || '').trim(), title: String(et.title || '').trim() };
-        if (ekOrder && !existingByOrderNo[ekOrder]) existingByOrderNo[ekOrder] = info;
-        if (eSheet && ekTitle && !existingBySheetTitle[eSheet + '::' + ekTitle]) {
-          existingBySheetTitle[eSheet + '::' + ekTitle] = info;
-        }
-      }
-    }
-  } catch (dupErr) {
-    Logger.log('WO bg duplicate check fetch skip: ' + dupErr);
-  }
+  const batchSeenOrder = {};
+  const batchSeenTitle = {};
 
   for (let i = 0; i < orders.length; i++) {
     const o = orders[i];
@@ -4240,78 +4256,32 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
     const titleText = String(o.title || '').trim() || (o.orderNo ? ('오더 ' + o.orderNo) : '');
     if (!titleText) continue;
 
-    // 중복 검사: 1) 같은 오더번호(전체 월) 2) 오더번호 없을 때는 같은 월 + 같은 오더제목
+    // 같은 사진 안의 중복 항목 1차 차단
     const kOrder = normKey(o.orderNo);
     const kTitle = normKey(titleText);
-    let dupHit = null;
-    if (kOrder && existingByOrderNo[kOrder]) {
-      dupHit = existingByOrderNo[kOrder];
-    } else if (!kOrder && kTitle && existingBySheetTitle[sheetToUse + '::' + kTitle]) {
-      dupHit = existingBySheetTitle[sheetToUse + '::' + kTitle];
-    }
-    if (dupHit) {
-      const dTag = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
-      dupLabels.push((dupHit.sheet || sheetToUse) + ' ' + dupHit.rowNumber + '행 ' + dTag);
+    if ((kOrder && batchSeenOrder[kOrder]) || (!kOrder && kTitle && batchSeenTitle[sheetToUse + '::' + kTitle])) {
+      const dTag0 = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
+      dupLabels.push(sheetToUse + ' ' + dTag0);
       continue;
     }
 
-    // 해당 과 시트의 기본값(순번·설계부서·설비구분·수식 제외)을 안전하게 조회
-    if (!Object.prototype.hasOwnProperty.call(templateCache, sheetToUse)) {
-      let tplCols = null;
-      try {
-        const tplUrl = workOrderGasUrl + '?action=getNewRow&sheet=' + encodeURIComponent(sheetToUse) + '&_t=' + Date.now();
-        const tplRes = UrlFetchApp.fetch(tplUrl, { method: 'get', followRedirects: true, muteHttpExceptions: true });
-        if (tplRes.getResponseCode() >= 200 && tplRes.getResponseCode() < 300) {
-          const tplJson = JSON.parse(tplRes.getContentText() || '{}');
-          if (tplJson && tplJson.success !== false && Array.isArray(tplJson.columns)) {
-            tplCols = tplJson.columns;
-          }
-        }
-      } catch (tplErr) {
-        Logger.log('WO bg getNewRow skip: ' + tplErr);
-      }
-      templateCache[sheetToUse] = tplCols;
-    }
-
-    const colMap = {};
-    const formulaCols = {};
-    const tplCols = templateCache[sheetToUse];
-    if (Array.isArray(tplCols)) {
-      for (let c = 0; c < tplCols.length; c++) {
-        const tc = tplCols[c];
-        if (tc.hasFormula) {
-          formulaCols[tc.col] = true;
-          continue;
-        }
-        // 1(순번)은 시트 양식 기존값 유지 또는 신규 행에서 빈 경우만 자동, 2(설계부서)·7(설비구분)·17(비고) 기본값 상속
-        if ((tc.col === 1 || tc.col === 2 || tc.col === 7 || tc.col === 17) && String(tc.value || '').trim() !== '') {
-          colMap[tc.col] = String(tc.value).trim();
-        }
-      }
-    }
-
-    if (!formulaCols[3]) colMap[3] = o.designDate || todayStr;
-    if (o.dueDate && !formulaCols[4]) colMap[4] = o.dueDate;
-    if (o.unit && !formulaCols[5]) colMap[5] = o.unit;
-    if (o.orderNo && !formulaCols[6]) colMap[6] = o.orderNo;
-    if (o.equipType && !formulaCols[7]) colMap[7] = o.equipType;
-    if (!formulaCols[8]) colMap[8] = titleText;
-    if (o.designer && !formulaCols[13]) colMap[13] = o.designer;
-    if (!formulaCols[17] && !colMap[17]) colMap[17] = '미완료';
-
-    const updates = [];
-    Object.keys(colMap).forEach(function (k) {
-      const colNum = Number(k);
-      const val = String(colMap[k] || '').trim();
-      if (!isNaN(colNum) && val !== '') {
-        updates.push({ col: colNum, value: val });
-      }
-    });
+    const updates = [
+      { col: 3, value: o.designDate || todayStr },
+      { col: 8, value: titleText },
+      { col: 17, value: '미완료' }
+    ];
+    if (o.dueDate) updates.push({ col: 4, value: o.dueDate });
+    if (o.unit) updates.push({ col: 5, value: o.unit });
+    if (o.orderNo) updates.push({ col: 6, value: o.orderNo });
+    if (o.equipType) updates.push({ col: 7, value: o.equipType });
+    if (o.designer) updates.push({ col: 13, value: o.designer });
 
     const postBody = {
       action: 'createRow',
       sheet: sheetToUse,
-      updates: updates
+      updates: updates,
+      checkDuplicate: true,
+      autoFillDefaults: true
     };
     if (o.titleNote && String(o.titleNote).trim() !== '') {
       postBody.titleNote = String(o.titleNote).trim();
@@ -4331,15 +4301,21 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
       try { saveJson = JSON.parse(saveText); } catch (e) {}
 
       if (saveCode >= 200 && saveCode < 300 && saveJson && saveJson.success !== false) {
+        if (saveJson.duplicate) {
+          const di = saveJson.duplicateInfo || {};
+          const dTag = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
+          dupLabels.push((di.sheet || sheetToUse) + ' ' + (di.rowNumber || '?') + '행 ' + dTag);
+          if (kOrder) batchSeenOrder[kOrder] = true;
+          if (kTitle) batchSeenTitle[sheetToUse + '::' + kTitle] = true;
+          continue;
+        }
         if (saveJson.noteSaved) savedNoteCount++;
         const savedSheet = saveJson.sheet || sheetToUse;
         const savedRow = saveJson.rowNumber || '?';
         const idTag = o.orderNo ? ('[' + o.orderNo + ']') : ('[' + titleText.slice(0, 12) + ']');
         registeredLabels.push(savedSheet + ' ' + savedRow + '행 ' + idTag);
-        // 같은 사진 내 중복 항목도 바로 차단
-        const addedInfo = { sheet: savedSheet, rowNumber: savedRow, orderNo: o.orderNo || '', title: titleText };
-        if (kOrder) existingByOrderNo[kOrder] = addedInfo;
-        if (kTitle) existingBySheetTitle[savedSheet + '::' + kTitle] = addedInfo;
+        if (kOrder) batchSeenOrder[kOrder] = true;
+        if (kTitle) batchSeenTitle[savedSheet + '::' + kTitle] = true;
       } else {
         failErrors.push((saveJson && saveJson.error) || ('시트 저장 오류 HTTP ' + saveCode));
       }

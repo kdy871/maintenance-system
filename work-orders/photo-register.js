@@ -10,8 +10,8 @@
 
   const SHARED_AI_GAS_URL = 'https://script.google.com/macros/s/AKfycby5JI00cAiE2VLEvwDnlqBzoz6URpDkjvilPLRD7w7dvi2plk82cOav9GSAeGPEIN5taA/exec';
   const MODE_STORAGE_KEY = 'wo_photo_mode_v1';
-  const MAX_IMG_WIDTH = 1400;
-  const JPEG_QUALITY = 0.82;
+  const MAX_IMG_WIDTH = 1200;
+  const JPEG_QUALITY = 0.76;
 
   function readSavedMode() {
     try {
@@ -162,8 +162,8 @@
       }
     }
 
-    // 폴링 주기 동적 조절 (진행 중 7초, 완료되면 중단하고 모달 열 때만 조회)
-    scheduleNextQueuePoll(nextPending > 0 ? 7000 : 0);
+    // 폴링 주기 동적 조절 (진행 중 4초, 완료되면 중단하고 모달 열 때만 조회)
+    scheduleNextQueuePoll(nextPending > 0 ? 4000 : 0);
 
     if (state.open && state.stage === 'upload') {
       renderQueuePanelOnly();
@@ -328,8 +328,20 @@
       const deptName = opts.deptLabel || '작업지시서';
       state.queuedNotice = `✅ ${okCount}장 서버 접수 완료! 지금 화면을 꺼도 구글 서버가 자동으로 인식해 [${deptName}] 시트(+H열 작업 상세 메모)에 등록합니다.`;
       if (typeof opts.onToast === 'function') {
-        opts.onToast(`🚀 ${okCount}장 접수 완료! 화면을 꺼도 자동 등록됩니다.`);
+        opts.onToast(`🚀 ${okCount}장 접수 완료! 화면을 꺼도 즉시 자동 등록됩니다.`);
       }
+      // [속도 핵심] 예약 트리거(20~50초 대기)를 기다리지 않고 keepalive로 서버 워커 즉시 킥!
+      // 화면을 바로 꺼도 서버가 즉시 실행되며, 혹시 끊겨도 예약 트리거가 안전하게 이어받습니다.
+      try {
+        fetch(SHARED_AI_GAS_URL, {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'runOcrQueueNow', scope: 'work_order' })
+        }).then((r) => r.json()).then((snap) => {
+          if (snap && snap.success !== false) applyQueueSnapshot(snap);
+        }).catch(() => {});
+      } catch {}
       queueMonitor.prevPending = Math.max(queueMonitor.prevPending, okCount);
       fetchWorkOrderQueueStatus();
     }

@@ -1,5 +1,5 @@
 /**
- * [최종본 v6] 작업지시서 통합 관리 Apps Script (연도별 이력 탭 자동 보관 + 연도 전환 지원)
+ * [최종본 v7] 작업지시서 통합 관리 Apps Script (연도별 이력 탭 자동 보관 + 1회 초고속 사진 등록 통합)
  * - 기존 기능 100% 유지: 대시보드 조회(P열 공량 · A~Q열 전체 cells · H열 셀 메모), 로고 저장(App_Settings), 마감 알림 메일 발송
  * - 신규 기능:
  *   1) 연도 마감 보관: 시트 상단 메뉴 [📅 작업지시서 연도 마감] 클릭 -> 1~12월 전체(+H열 메모)를 [2026년_이력] 탭에 자동 보관 & 1~12월 초기화(미완료 이월 선택 가능)
@@ -718,7 +718,79 @@ function updateWorkOrderRow(ss, params) {
 }
 
 /**
- * [신규] 신규 작업 행 등록 (빈 양식 행 자동 배정 + 동시 입력 충돌 방지 + 서식/수식 보존)
+ * [v7 고속 헬퍼] 전체 활성 시트(1~12월)에서 중복 오더 빠른 탐색 (메모리 내 <100ms)
+ */
+function findDuplicateWorkOrderInActiveSheets_(ss, targetSheetName, orderNo, title) {
+    const norm = function (v) { return String(v == null ? "" : v).replace(/\s+/g, "").toLowerCase(); };
+    const kOrder = norm(orderNo);
+    const kTitle = norm(title);
+    if (!kOrder && !kTitle) return null;
+
+    const sheets = ss.getSheets();
+    for (let s = 0; s < sheets.length; s++) {
+        const sh = sheets[s];
+        const nm = sh.getName();
+        if (isExcludedTaskSheet(nm)) continue;
+        const lr = sh.getLastRow();
+        if (lr < 10) continue;
+        // F(6)~H(8) 3열만 초고속 읽기
+        const vals = sh.getRange(10, 6, lr - 9, 3).getDisplayValues();
+        for (let i = 0; i < vals.length; i++) {
+            const cOrder = norm(vals[i][0]);
+            const cTitle = norm(vals[i][2]);
+            if (kOrder && cOrder === kOrder) {
+                return { sheet: nm, rowNumber: 10 + i, orderNo: String(vals[i][0] || "").trim(), title: String(vals[i][2] || "").trim() };
+            }
+            if (!kOrder && kTitle && nm === targetSheetName && cTitle === kTitle) {
+                return { sheet: nm, rowNumber: 10 + i, orderNo: String(vals[i][0] || "").trim(), title: String(vals[i][2] || "").trim() };
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * [v7 고속 헬퍼] 부서 기본 설계부서(B열)·설비구분(G열) 빠른 조회
+ */
+function findLatestDeptAndEquip_(ss, activeSheet) {
+    let latestDept = "";
+    let latestEquip = "";
+    const scanSheet = function (sh, startRow, colDept, colEquip) {
+        if (!sh || (latestDept && latestEquip)) return;
+        const lr = sh.getLastRow();
+        if (lr < startRow) return;
+        const cnt = Math.min(lr - startRow + 1, 60);
+        const topRow = lr - cnt + 1;
+        const maxCol = Math.max(colDept, colEquip);
+        const vals = sh.getRange(topRow, 1, cnt, maxCol).getDisplayValues();
+        for (let r = vals.length - 1; r >= 0; r--) {
+            if (!latestDept && String(vals[r][colDept - 1] || "").trim()) latestDept = String(vals[r][colDept - 1]).trim();
+            if (!latestEquip && String(vals[r][colEquip - 1] || "").trim()) latestEquip = String(vals[r][colEquip - 1]).trim();
+            if (latestDept && latestEquip) break;
+        }
+    };
+
+    scanSheet(activeSheet, 10, 2, 7);
+    if (!latestDept || !latestEquip) {
+        const all = ss.getSheets();
+        for (let s = all.length - 1; s >= 0 && (!latestDept || !latestEquip); s--) {
+            const nm = all[s].getName();
+            if (nm === activeSheet.getName() || isExcludedTaskSheet(nm)) continue;
+            scanSheet(all[s], 10, 2, 7);
+        }
+    }
+    if (!latestDept || !latestEquip) {
+        const archYears = listArchiveYears(ss);
+        if (archYears.length > 0) {
+            // 이력 탭은 Col1=월, Col3=설계부서, Col8=설비구분
+            scanSheet(ss.getSheetByName(archYears[0] + "년_이력"), 2, 3, 8);
+        }
+    }
+    return { latestDept: latestDept, latestEquip: latestEquip };
+}
+
+/**
+ * [신규] 신규 작업 행 등록 (빈 양식 행 자동 배정 + 동시 입력 충돌 방지 + 서식/수식 보존 + v7 1회 고속 중복검사/기본값 상속)
  */
 function createWorkOrderRow(ss, params) {
     const sheetName = String(params.sheet || "").trim();
@@ -727,10 +799,29 @@ function createWorkOrderRow(ss, params) {
         return { success: false, error: "등록할 시트를 찾을 수 없습니다: " + sheetName };
     }
 
-    const updates = Array.isArray(params.updates) ? params.updates : [];
+    const updates = Array.isArray(params.updates) ? params.updates.slice() : [];
     const titleUpdate = updates.find(u => parseInt(u.col, 10) === 8 && String(u.value || "").trim() !== "");
     if (!titleUpdate) {
         return { success: false, error: "오더제목(작업명)을 입력해 주세요." };
+    }
+
+    // [v7 고속] 서버 내부 1회 중복 검사 (별도 GET 왕복 불필요!)
+    if (params.checkDuplicate) {
+        const orderUpdate = updates.find(u => parseInt(u.col, 10) === 6);
+        const dup = findDuplicateWorkOrderInActiveSheets_(
+            ss,
+            sheet.getName(),
+            orderUpdate ? orderUpdate.value : "",
+            titleUpdate.value
+        );
+        if (dup) {
+            return {
+                success: true,
+                duplicate: true,
+                handledFastCreate: true,
+                duplicateInfo: dup
+            };
+        }
     }
 
     // Lock 안에서 첫 번째 빈 행을 다시 확인 (동시 등록 충돌 완벽 방지)
@@ -750,11 +841,32 @@ function createWorkOrderRow(ss, params) {
         });
     }
 
+    // [v7 고속] 백그라운드 자동등록 시 순번(1)·설계부서(2)·설비구분(7)·비고(17) 기본값 자동 상속
+    if (params.autoFillDefaults) {
+        const existingRowDisp = sheet.getRange(targetRow, 1, 1, 17).getDisplayValues()[0];
+        const hasColInUpdates = function (colNum) {
+            return updates.some(u => parseInt(u.col, 10) === colNum && String(u.value || "").trim() !== "");
+        };
+        if (!hasColInUpdates(1) && !String(existingRowDisp[0] || "").trim()) {
+            updates.push({ col: 1, value: String(targetRow - 9) });
+        }
+        const needDept = !hasColInUpdates(2) && !String(existingRowDisp[1] || "").trim();
+        const needEquip = !hasColInUpdates(7) && !String(existingRowDisp[6] || "").trim();
+        if (needDept || needEquip) {
+            const defaults = findLatestDeptAndEquip_(ss, sheet);
+            if (needDept && defaults.latestDept) updates.push({ col: 2, value: defaults.latestDept });
+            if (needEquip && defaults.latestEquip) updates.push({ col: 7, value: defaults.latestEquip });
+        }
+        if (!hasColInUpdates(17) && !String(existingRowDisp[16] || "").trim()) {
+            updates.push({ col: 17, value: "미완료" });
+        }
+    }
+
     // 비어있지 않은 값만 필터링해 기록 (기존 순번/설계부서 유지)
     const nonEmptyUpdates = updates.filter(u => String(u.value === undefined || u.value === null ? "" : u.value).trim() !== "");
     const res = applyUpdatesToRow(sheet, targetRow, nonEmptyUpdates);
 
-    // 작업시방(H열 오더제목 셀 메모) 기록 — 시트 열/서식 변경 전혀 없음
+    // 작업 상세(H열 오더제목 셀 메모) 기록 — 시트 열/서식 변경 전혀 없음
     let noteSaved = false;
     if (typeof params.titleNote === "string" && params.titleNote.trim() !== "") {
         sheet.getRange(targetRow, 8).setNote(params.titleNote.replace(/\r\n/g, "\n").trim());
@@ -764,6 +876,7 @@ function createWorkOrderRow(ss, params) {
 
     return {
         success: true,
+        handledFastCreate: true,
         sheet: sheet.getName(),
         rowNumber: targetRow,
         updatedCount: res.updatedCount,

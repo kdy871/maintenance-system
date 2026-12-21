@@ -504,9 +504,9 @@
     renderModal();
 
     try {
-      const quality = state.mode === 'queue' ? 0.86 : 0.88;
+      const quality = state.mode === 'queue' ? 0.78 : 0.80;
       if (state.mode === 'instant') {
-        const compressed = await compressImageToBase64(files[0], 1600, quality);
+        const compressed = await compressImageToBase64(files[0], 1280, quality);
         state.stagedPhotos = [{
           id: photoUidSeq++,
           name: files[0].name || '모니터 사진',
@@ -520,7 +520,7 @@
         const toProcess = files.slice(0, remainingSlots);
         for (let i = 0; i < toProcess.length; i++) {
           const f = toProcess[i];
-          const compressed = await compressImageToBase64(f, 1600, quality);
+          const compressed = await compressImageToBase64(f, 1280, quality);
           state.stagedPhotos.push({
             id: photoUidSeq++,
             name: f.name || `모니터 사진 ${state.stagedPhotos.length + 1}`,
@@ -782,6 +782,15 @@
       };
       state.step = 'queued';
       renderModal();
+      // [속도 핵심] 예약 트리거(20~50초 지연)를 기다리지 않고 keepalive 즉시 킥 (화면 꺼도 서버 실행 유지!)
+      try {
+        fetch(state.ctx.gasUrl, {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'runOcrQueueNow' })
+        }).then(() => fetchQueueStatus(true)).catch(() => {});
+      } catch {}
       fetchQueueStatus(true);
     } catch (err) {
       state.step = 'error';

@@ -711,9 +711,21 @@
       }
 
       updateProgress(`접수 완료 (${totalBatches}개 배치 · ${totalPhotos}장)`, 100, '');
+      // [속도 핵심] 예약 트리거 대기 없이 keepalive 즉시 킥 (화면 꺼도 서버 실행!)
+      try {
+        const gasUrl = bridge.getGasUrl ? bridge.getGasUrl() : '';
+        if (gasUrl) {
+          fetch(gasUrl, {
+            method: 'POST',
+            keepalive: true,
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'runOcrQueueNow' })
+          }).catch(() => {});
+        }
+      } catch (e) {}
       resetState();
       closeModal();
-      bridge.showToast(`EP 배치 ${totalBatches}건(${totalPhotos}장) 접수 완료! 화면을 꺼도 서버가 자동 입력합니다. (상단 [현황] 확인)`);
+      bridge.showToast(`EP 배치 ${totalBatches}건(${totalPhotos}장) 접수 완료! 화면을 꺼도 서버가 즉시 자동 입력합니다. (상단 [현황] 확인)`);
       if (typeof global.refreshOcrQueueBadge === 'function') {
         try { global.refreshOcrQueueBadge(); } catch (e) {}
       }
