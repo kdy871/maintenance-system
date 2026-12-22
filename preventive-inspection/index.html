@@ -2003,7 +2003,7 @@
             const matchedTabs = new Set();
             const partAllSheets = findAnySheetsForPart(activePart);
             // 일간 시트가 있는 파트(예: 전력기기(일간))는 '일간' 버튼을 주간 앞에 먼저 배치
-            const dailyPartSheets = partAllSheets.filter(name => normalizeName(name).includes('일간'));
+            const dailyPartSheets = partAllSheets.filter(name => normalizeSheetName(name).includes('일간'));
             let dailyHtml = '';
             dailyPartSheets.forEach(name => {
                 matchedTabs.add(name);
