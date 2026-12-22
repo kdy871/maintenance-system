@@ -32,7 +32,7 @@
 
   const COOLANT_OPTIONS = ['선택', '~75%', '75% ~ 50%', '50% ~ 25%', '25% ~'];
   const OIL_LEAK_OPTIONS = ['선택', '양호', '불량', 'N/A'];
-  const PNL_MOD_OPTIONS = ['양호', '불량', '공백'];
+  const PNL_MOD_OPTIONS = ['선택', '양호', '불량', '공백'];
 
   const PAGE_TABS = [
     { key: '#3(1)', label: '#3(1)', blockHint: '#3 전기집진기(1)' },
@@ -354,7 +354,9 @@
         const dispName = String(meta[1] || it.label || '').trim();
         const fromPnl = mk && pnlLookup[mk] ? pnlLookup[mk] : '';
         const curVal = String(it.currentValue || '').trim();
-        const val = fromPnl || (PNL_MOD_OPTIONS.includes(curVal) ? curVal : '공백');
+        // 이전 주 데이터는 절대 자동 계승하지 않음 (이번 주 시트 입력값 또는 PNL 연동값만 사용, 없으면 '선택' 미입력 유지)
+        const val = fromPnl
+          || (curVal && curVal !== '선택' && PNL_MOD_OPTIONS.includes(curVal) ? curVal : '선택');
         p33.push({
           matchKey: mk,
           label: dispName,
@@ -619,7 +621,10 @@
         state.bundleLoaded = true;
       } catch (err) {
         state.pnlStatusOk = false;
-        state.pnlStatusNote = err && err.message ? err.message : '초기화 연동 대기중';
+        const localCount = Object.keys(readLocalPrevSparkFromSheet()).length;
+        state.pnlStatusNote = localCount > 0
+          ? `전주 스파크 ${localCount}건(로컬 시트) 자동 연동 완료 · #3(3) 모듈은 미입력 유지(직접 선택)`
+          : '로컬 시트 기본값 준비 완료 · 사진 선택 후 바로 추출·검수할 수 있습니다.';
         applyBundleToExistingPages(null);
         state.bundleLoaded = true;
       } finally {
@@ -760,17 +765,44 @@
         await ensureInitBundleLoaded();
       }
 
+      const isTransientAiError = (msg) => /\b(503|429|500|502|504)\b|UNAVAILABLE|high demand|overloaded|Failed to fetch/i.test(String(msg || ''));
+      const formatFriendlyEpError = (msg) => {
+        const s = String(msg || 'AI 추출 오류');
+        if (/\b503\b|UNAVAILABLE|high demand|overloaded/i.test(s)) {
+          return '구글 AI 서버가 일시적으로 혼잡합니다(503). 잠시 후 이 박스를 눌러 이어서 재시도하거나, [🚀 올리고 바로 닫기]를 누르면 서버가 자동 재시도하여 입력합니다.';
+        }
+        if (/\b429\b|quota|rate/i.test(s)) {
+          return '잠시 AI 호출량이 몰려 제한되었습니다(429). 몇 초 뒤 이 박스를 눌러 재시도하거나 [🚀 올리고 바로 닫기]를 이용해 주세요.';
+        }
+        return s;
+      };
+
       while (state.extractCursor < state.compressedQueue.length) {
         const total = state.compressedQueue.length;
         const chunk = state.compressedQueue.slice(state.extractCursor, state.extractCursor + BATCH_SIZE);
         const pct = Math.round((state.extractCursor / total) * 100);
         updateProgress(`EP AI 추출중 (${state.extractCursor}/${total}장 · ${chunk.length}장 묶음)`, pct, '');
 
-        const res = await callGasAction('epExtractBatch', {
-          images: chunk.map((c) => ({ mimeType: c.mimeType, base64: c.base64 }))
-        });
-        if (res.modelUsed) state.lastModelUsed = res.modelUsed;
-        mergeExtractedData(res.data);
+        let res = null;
+        let attempt = 0;
+        while (attempt < 2) {
+          try {
+            res = await callGasAction('epExtractBatch', {
+              images: chunk.map((c) => ({ mimeType: c.mimeType, base64: c.base64 }))
+            });
+            break;
+          } catch (batchErr) {
+            attempt++;
+            if (attempt < 2 && isTransientAiError(batchErr && batchErr.message)) {
+              updateProgress(`구글 AI 서버 일시 혼잡 · 3초 후 자동 재시도 (${state.extractCursor}/${total}장)`, pct, '');
+              await new Promise((r) => setTimeout(r, 3000));
+              continue;
+            }
+            throw new Error(formatFriendlyEpError(batchErr && batchErr.message));
+          }
+        }
+        if (res && res.modelUsed) state.lastModelUsed = res.modelUsed;
+        mergeExtractedData(res && res.data);
         state.extractCursor += chunk.length;
 
         const nextPct = Math.round((state.extractCursor / total) * 100);
@@ -1150,11 +1182,14 @@
           if (state.compressedQueue.length > state.extractCursor) {
             await runPipeline(true);
           } else {
-            if (!state.bundleLoaded) {
-              await ensureInitBundleLoaded();
+            if (!state.pagesData['#3(1)'] || state.pagesData['#3(1)'].length === 0) {
+              buildDefaultPages(null);
             }
             state.stage = 2;
             renderModalBody();
+            if (!state.bundleLoaded) {
+              ensureInitBundleLoaded().then(() => renderModalBody());
+            }
           }
         });
       }

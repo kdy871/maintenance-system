@@ -3219,11 +3219,93 @@ function handleSendTestOverdueEmail(payload) {
  * - epExtractBatch  : 7장 단위 배치 사진 -> gemini-3.6-flash / gemini-3.8-flash 구조화 JSON 추출
  * =========================================================================
  */
-const EP_DEFAULT_PNL_SHEET_ID = '1mnIyV3T6tCx6Bro8hq41XkJKGVBH9LGS_RphiJYgnYk';
-const EP_GEMINI_MODELS = [
+const EP_GEMINI_PRIORITY_MODELS = [
   'gemini-3.6-flash',
-  'gemini-3.8-flash'
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash-lite'
 ];
+
+function getEpCandidateModels_(apiKey) {
+  const result = [];
+  const addUnique = function (name) {
+    if (name && result.indexOf(name) === -1) result.push(name);
+  };
+  EP_GEMINI_PRIORITY_MODELS.forEach(addUnique);
+  try {
+    const discovered = getOcrCandidateModels_(apiKey, 'gemini-3.6-flash');
+    for (let i = 0; i < discovered.length; i++) {
+      addUnique(discovered[i]);
+      if (result.length >= 8) break;
+    }
+  } catch (e) {}
+  return result;
+}
+
+/**
+ * #3(3) PNL 상태 시트 안전 조회
+ * - 권한 없는 외부 시트를 기본값으로 openById 하면 Apps Script가 try/catch 불가 HTML 오류를 반환(CORS Failed to fetch)하므로
+ *   1) 현재 예방점검 스프레드시트 내부의 'EP_PNL상태'/'PNL상태' 탭 우선 조회
+ *   2) 사용자가 스크립트 속성(PNL_STATUS_SPREADSHEET_ID)을 직접 등록한 경우에만 외부 시트 조회
+ */
+function epReadPnlStatusSheet_(mainSs) {
+  const entries = [];
+  try {
+    let psheet = null;
+    if (mainSs) {
+      psheet = mainSs.getSheetByName('EP_PNL상태') || mainSs.getSheetByName('PNL상태') || null;
+    }
+    if (!psheet) {
+      const props = PropertiesService.getScriptProperties();
+      const pnlSheetId = String(props.getProperty('PNL_STATUS_SPREADSHEET_ID') || '').trim();
+      if (pnlSheetId) {
+        const pss = SpreadsheetApp.openById(pnlSheetId);
+        const curYear = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy');
+        psheet = pss.getSheetByName(curYear + '년') || pss.getSheetByName('2026년') || pss.getSheets()[0];
+      }
+    }
+    if (!psheet) {
+      return {
+        ok: false,
+        entries: [],
+        note: '전주 스파크 자동 연동 완료 · #3(3) 모듈은 미입력 유지(직접 선택)'
+      };
+    }
+    const maxRow = Math.min(80, psheet.getLastRow());
+    if (maxRow >= 3) {
+      const vals = psheet.getRange(3, 1, maxRow - 2, 3).getValues();
+      let currentPnl = '';
+      for (let r = 0; r < vals.length; r++) {
+        const pnlCell = String(vals[r][0] || '').trim();
+        if (pnlCell) currentPnl = pnlCell;
+        const modNo = String(vals[r][1] || '').trim();
+        const statusRaw = vals[r][2];
+        if (currentPnl && modNo && /^\d+$/.test(modNo)) {
+          const mapped = epMapPnlStatus_(statusRaw);
+          entries.push({ pnl: currentPnl, modNo: modNo, kind: 'driver', device: currentPnl + ' Driver Module #' + modNo, value: mapped });
+          entries.push({ pnl: currentPnl, modNo: modNo, kind: 'hv', device: currentPnl + ' HV Module #' + modNo, value: mapped });
+        }
+      }
+    }
+    return {
+      ok: entries.length > 0,
+      entries: entries,
+      note: entries.length > 0
+        ? ('PNL 상태 시트(' + psheet.getName() + ') ' + entries.length + '개 모듈 자동 연동 완료')
+        : 'PNL 상태 시트에서 모듈 데이터를 찾지 못했습니다.'
+    };
+  } catch (err) {
+    Logger.log('epReadPnlStatusSheet_ err: ' + err);
+    return {
+      ok: false,
+      entries: [],
+      note: '외부 PNL 상태 시트 연동 건너뜀 (#3(3)은 미입력 유지 · 직접 선택)'
+    };
+  }
+}
 
 function epMapPnlStatus_(rawStatus) {
   const s = String(rawStatus || '').trim();
@@ -3244,13 +3326,14 @@ function epNormalizePanelCode_(rawPanel) {
 
 function handleEpGetInitBundle(payload) {
   const prevSpark3 = {};
-  const page3_3 = [];
+  let page3_3 = [];
   let pnlStatusOk = false;
-  let pnlStatusNote = '';
+  let pnlStatusNote = '전주 스파크 자동 연동 완료 · #3(3) 모듈은 미입력 유지(직접 선택)';
+  let ss = null;
 
   // 1. 보일러전기(주간) 시트에서 3호기 전기집진기(1) 직전 주 금주 스파크 자동 추출
   try {
-    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
     const targetName = String((payload && payload.sheetName) || '보일러전기(주간)');
     const sheet = ss.getSheetByName(targetName);
     if (sheet) {
@@ -3288,40 +3371,11 @@ function handleEpGetInitBundle(payload) {
     Logger.log('epGetInitBundle prevSpark3 err: ' + e1);
   }
 
-  // 2. 외부 PNL 상태 시트에서 #3(3) Driv / HV 모듈 운전여부 일괄 조회 (1회 getValues 고속 읽기)
-  try {
-    const props = PropertiesService.getScriptProperties();
-    const pnlSheetId = props.getProperty('PNL_STATUS_SPREADSHEET_ID') || EP_DEFAULT_PNL_SHEET_ID;
-    if (pnlSheetId) {
-      const pss = SpreadsheetApp.openById(pnlSheetId);
-      const curYear = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy');
-      const psheet = pss.getSheetByName(curYear + '년') || pss.getSheetByName('2026년') || pss.getSheets()[0];
-      const maxRow = Math.min(80, psheet.getLastRow());
-      if (maxRow >= 3) {
-        const vals = psheet.getRange(3, 1, maxRow - 2, 3).getValues();
-        let currentPnl = '';
-        for (let r = 0; r < vals.length; r++) {
-          const pnlCell = String(vals[r][0] || '').trim();
-          if (pnlCell) currentPnl = pnlCell;
-          const modNo = String(vals[r][1] || '').trim();
-          const statusRaw = vals[r][2];
-          if (currentPnl && modNo && /^\d+$/.test(modNo)) {
-            const mapped = epMapPnlStatus_(statusRaw);
-            page3_3.push({ pnl: currentPnl, modNo: modNo, kind: 'driver', device: currentPnl + ' Driver Module #' + modNo, value: mapped });
-            page3_3.push({ pnl: currentPnl, modNo: modNo, kind: 'hv', device: currentPnl + ' HV Module #' + modNo, value: mapped });
-          }
-        }
-        pnlStatusOk = page3_3.length > 0;
-        pnlStatusNote = pnlStatusOk
-          ? ('PNL 상태 시트(' + psheet.getName() + ') ' + page3_3.length + '개 모듈 자동 연동 완료')
-          : 'PNL 상태 시트에서 모듈 데이터를 찾지 못했습니다.';
-      }
-    }
-  } catch (e2) {
-    pnlStatusOk = false;
-    pnlStatusNote = '외부 PNL 상태 시트 읽기 권한이 없어 #3(3)은 기존 시트값/수동 선택으로 표시됩니다. (' + String(e2.message || e2).slice(0, 80) + ')';
-    Logger.log('epGetInitBundle PNL err: ' + e2);
-  }
+  // 2. PNL 상태 시트 안전 조회 (내부 탭 또는 사용자가 직접 등록한 외부 ID만 사용)
+  const pnlRes = epReadPnlStatusSheet_(ss);
+  page3_3 = pnlRes.entries || [];
+  pnlStatusOk = Boolean(pnlRes.ok);
+  pnlStatusNote = pnlRes.note || pnlStatusNote;
 
   return jsonResponse({
     success: true,
@@ -3351,6 +3405,7 @@ function callEpGeminiExtract_(images) {
     '규칙 4: 4호기 NWL TR 화면(A11, A12, A21, A22, A31, A32, B11, B12, B21, B22, B31, B32)은 V AC(pri_v), A AC(pri_a), kV DC(sec_kv), mA DC(sec_ma), Tank T(hv_temp), IGBT T(drive_temp), SPM(spark_spm) 값을 읽으세요. panel 코드는 반드시 A11~B32 형식(예: A21, B11)으로 출력하세요.',
     '규칙 5: 하전실 온도(A측/B측, TT-26, TT-27), Dust 농도, 4호기 분당 스파크(SPM)를 읽으세요.',
     '규칙 6: 1,2,30번대 및 60번대 모터 전류 추출은 생략하고, motors 배열은 빈 배열([])로 두세요.',
+    '규칙 7 (허위 데이터 절대 금지): 사진에 실제로 보이지 않거나 흐려서 판독 불가능한 패널·항목·숫자는 절대 추측하거나 0 또는 임의의 숫자로 지어내지 마세요. 사진에 없는 패널은 panels 배열에 포함하지 말고, 확인되지 않는 항목은 반드시 null 또는 빈 배열([])로 비워두세요.',
     '반환 JSON 형식:',
     '{"panels":[{"unit":"3호기","panel":"A11","pri_v":[],"pri_a":[],"sec_kv":[],"sec_ma":[],"hv_temp":[],"drive_temp":[],"t_lim":[],"spark_cum":null,"spark_spm":null}],"chamber_dust":[{"unit":"3호기","tt_a":null,"tt_b":null,"dust":null}],"motors":[]}'
   ].join('\n');
@@ -3385,47 +3440,66 @@ function callEpGeminiExtract_(images) {
     }
   };
 
+  const candidateModels = getEpCandidateModels_(apiKey);
   let lastErr = null;
   let lastRetryable = false;
   let modelUsed = '';
   let parsedApi = null;
+  const retryableModels = [];
 
-  for (let m = 0; m < EP_GEMINI_MODELS.length; m++) {
-    const modelName = EP_GEMINI_MODELS[m];
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
-    try {
-      let res = UrlFetchApp.fetch(url, {
-        method: 'post',
-        contentType: 'application/json',
-        payload: JSON.stringify(reqBodyMinimal),
-        muteHttpExceptions: true
-      });
-      let code = res.getResponseCode();
-      let text = res.getContentText();
-      if (code === 400 && /thinking/i.test(text)) {
-        res = UrlFetchApp.fetch(url, {
+  for (let round = 0; round < 2 && !parsedApi; round++) {
+    const modelsThisRound = round === 0 ? candidateModels : retryableModels.slice(0, 3);
+    if (modelsThisRound.length === 0) break;
+    if (round === 1) {
+      Utilities.sleep(2500);
+    }
+
+    for (let m = 0; m < modelsThisRound.length; m++) {
+      const modelName = modelsThisRound[m];
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
+      try {
+        let res = UrlFetchApp.fetch(url, {
           method: 'post',
           contentType: 'application/json',
-          payload: JSON.stringify(reqBodyPlain),
+          payload: JSON.stringify(reqBodyMinimal),
           muteHttpExceptions: true
         });
-        code = res.getResponseCode();
-        text = res.getContentText();
+        let code = res.getResponseCode();
+        let text = res.getContentText();
+        if (code === 400 && /thinking/i.test(text)) {
+          res = UrlFetchApp.fetch(url, {
+            method: 'post',
+            contentType: 'application/json',
+            payload: JSON.stringify(reqBodyPlain),
+            muteHttpExceptions: true
+          });
+          code = res.getResponseCode();
+          text = res.getContentText();
+        }
+        if (code >= 200 && code < 300) {
+          modelUsed = modelName;
+          parsedApi = JSON.parse(text);
+          break;
+        }
+        lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 220);
+        if (code === 404) {
+          continue; // 미지원 모델 즉시 건너뜀
+        }
+        if (code === 429 || code === 503 || code >= 500) {
+          lastRetryable = true;
+          if (round === 0 && retryableModels.indexOf(modelName) === -1) {
+            retryableModels.push(modelName);
+          }
+          continue; // 지연 없이 즉시 다음 후보 모델로 우회
+        }
+        return { success: false, retryable: false, error: lastErr };
+      } catch (fetchErr) {
+        lastErr = String(fetchErr && fetchErr.message || fetchErr);
+        lastRetryable = true;
+        if (round === 0 && retryableModels.indexOf(modelName) === -1) {
+          retryableModels.push(modelName);
+        }
       }
-      if (code >= 200 && code < 300) {
-        modelUsed = modelName;
-        parsedApi = JSON.parse(text);
-        break;
-      }
-      lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 220);
-      if (code === 429 || code === 503 || code === 404 || code >= 500) {
-        lastRetryable = (code === 429 || code === 503 || code >= 500);
-        continue; // 지연 없이 즉시 다음 후보 모델로 우회
-      }
-      return { success: false, retryable: false, error: lastErr };
-    } catch (fetchErr) {
-      lastErr = String(fetchErr && fetchErr.message || fetchErr);
-      lastRetryable = true;
     }
   }
 
@@ -3435,8 +3509,19 @@ function callEpGeminiExtract_(images) {
 
   const candParts = (parsedApi.candidates && parsedApi.candidates[0] && parsedApi.candidates[0].content && parsedApi.candidates[0].content.parts) || [];
   const rawText = candParts.map(function (p) { return p.text || ''; }).join('').trim() || '{}';
-  const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-  const extracted = JSON.parse(cleaned);
+  let cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  let extracted = null;
+  try {
+    extracted = JSON.parse(cleaned);
+  } catch (parseErr) {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      extracted = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    } else {
+      throw parseErr;
+    }
+  }
   return { success: true, modelUsed: modelUsed, data: extracted };
 }
 
@@ -3745,31 +3830,16 @@ function runEpQueueBatchCore_(rawBatchJson, targetSheet, parsed, applyDefaultsFl
     setVal('3_PAB_A', 'N/A'); setVal('3_PAB_B', 'N/A');
     setVal('4_PAB_A', 'N/A'); setVal('4_PAB_B', 'N/A');
 
-    // 외부 PNL 상태 시트(#3(3)) 연동 시도
+    // PNL 상태 시트(#3(3)) 안전 연동 (내부 탭 또는 직접 등록된 외부 ID만 조회)
     try {
-      const props = PropertiesService.getScriptProperties();
-      const pnlSheetId = props.getProperty('PNL_STATUS_SPREADSHEET_ID') || EP_DEFAULT_PNL_SHEET_ID;
-      if (pnlSheetId) {
-        const pss = SpreadsheetApp.openById(pnlSheetId);
-        const curYear = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy');
-        const psheet = pss.getSheetByName(curYear + '년') || pss.getSheetByName('2026년') || pss.getSheets()[0];
-        const maxRow = Math.min(80, psheet.getLastRow());
-        if (maxRow >= 3) {
-          const vals = psheet.getRange(3, 1, maxRow - 2, 3).getValues();
-          let currentPnl = '';
-          for (let r = 0; r < vals.length; r++) {
-            const pnlCell = String(vals[r][0] || '').trim();
-            if (pnlCell) currentPnl = pnlCell;
-            const modNo = String(vals[r][1] || '').trim();
-            if (currentPnl && modNo && /^\d+$/.test(modNo)) {
-              const pCode = epNormalizePanelCode_(currentPnl);
-              const mapped = epMapPnlStatus_(vals[r][2]);
-              setVal('3_PNL_' + pCode + '_driver_' + modNo, mapped);
-              setVal('3_PNL_' + pCode + '_hv_' + modNo, mapped);
-            }
-          }
+      const parentSs = targetSheet ? targetSheet.getParent() : null;
+      const pnlRes = epReadPnlStatusSheet_(parentSs);
+      (pnlRes.entries || []).forEach(function (entry) {
+        const pCode = epNormalizePanelCode_(entry.pnl);
+        if (pCode && entry.modNo) {
+          setVal('3_PNL_' + pCode + '_' + entry.kind + '_' + entry.modNo, entry.value);
         }
-      }
+      });
     } catch (pnlErr) {
       Logger.log('EP bg PNL skip: ' + pnlErr);
     }
@@ -3971,49 +4041,59 @@ function extractWorkOrderPhotoCore_(imageBase64, mimeType, deptHint) {
       }
     };
 
-    // 출력물 작업지시서는 초고속 flash-lite 1순위 + MINIMAL 사고로 1~3초대 고속 추출
-    const models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+    // 출력물 작업지시서는 초고속 flash-lite 1순위 + MINIMAL 사고 + 동적 후보 모델 자동 우회
+    const models = getOcrCandidateModels_(apiKey, 'gemini-3.5-flash-lite');
     let lastErr = '';
     let retryable = false;
     let modelUsed = '';
     let parsedApi = null;
+    const woRetryModels = [];
 
-    for (let m = 0; m < models.length; m++) {
-      const modelName = models[m];
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
-      try {
-        let res = UrlFetchApp.fetch(url, {
-          method: 'post',
-          contentType: 'application/json',
-          payload: JSON.stringify(reqBodyMinimal),
-          muteHttpExceptions: true
-        });
-        let code = res.getResponseCode();
-        let text = res.getContentText();
-        if (code === 400 && /thinking/i.test(text)) {
-          res = UrlFetchApp.fetch(url, {
+    for (let round = 0; round < 2 && !parsedApi; round++) {
+      const roundModels = round === 0 ? models : woRetryModels.slice(0, 3);
+      if (roundModels.length === 0) break;
+      if (round === 1) Utilities.sleep(2000);
+
+      for (let m = 0; m < roundModels.length; m++) {
+        const modelName = roundModels[m];
+        const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent?key=' + encodeURIComponent(apiKey);
+        try {
+          let res = UrlFetchApp.fetch(url, {
             method: 'post',
             contentType: 'application/json',
-            payload: JSON.stringify(reqBodyPlain),
+            payload: JSON.stringify(reqBodyMinimal),
             muteHttpExceptions: true
           });
-          code = res.getResponseCode();
-          text = res.getContentText();
-        }
-        if (code >= 200 && code < 300) {
-          modelUsed = modelName;
-          parsedApi = JSON.parse(text);
-          break;
-        }
-        lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 200);
-        if (code === 429 || code === 503 || code === 404 || code >= 500) {
+          let code = res.getResponseCode();
+          let text = res.getContentText();
+          if (code === 400 && /thinking/i.test(text)) {
+            res = UrlFetchApp.fetch(url, {
+              method: 'post',
+              contentType: 'application/json',
+              payload: JSON.stringify(reqBodyPlain),
+              muteHttpExceptions: true
+            });
+            code = res.getResponseCode();
+            text = res.getContentText();
+          }
+          if (code >= 200 && code < 300) {
+            modelUsed = modelName;
+            parsedApi = JSON.parse(text);
+            break;
+          }
+          lastErr = 'Gemini API 오류 (' + code + ') [' + modelName + ']: ' + text.slice(0, 200);
+          if (code === 404) continue;
+          if (code === 429 || code === 503 || code >= 500) {
+            retryable = true;
+            if (round === 0 && woRetryModels.indexOf(modelName) === -1) woRetryModels.push(modelName);
+            continue; // 지연 없이 즉시 다음 고속 모델로 우회
+          }
+          return { success: false, retryable: false, error: lastErr };
+        } catch (fetchErr) {
           retryable = true;
-          continue; // 지연 없이 즉시 다음 고속 모델로 우회
+          lastErr = String(fetchErr && fetchErr.message || fetchErr);
+          if (round === 0 && woRetryModels.indexOf(modelName) === -1) woRetryModels.push(modelName);
         }
-        return { success: false, retryable: false, error: lastErr };
-      } catch (fetchErr) {
-        retryable = true;
-        lastErr = String(fetchErr && fetchErr.message || fetchErr);
       }
     }
 
