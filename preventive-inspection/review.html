@@ -473,6 +473,7 @@
 
         function findCycleForSheetName(sheetName) {
             const norm = normalizeName(sheetName);
+            if (norm.includes('일간')) return { id: 'daily', label: '일간', keywords: ['일간'] };
             return CYCLES.find(c => c.keywords.some(kw => norm.includes(normalizeName(kw)))) || null;
         }
 
@@ -543,6 +544,22 @@
             const kw = getKoreanMonthWeek(dateObj);
             const mdTag = `${kw.month}.${kw.day}`;
 
+            if (cycle && cycle.id === 'daily') {
+                const dows = ['일', '월', '화', '수', '목', '금', '토'];
+                const dow = dows[dateObj.getDay()] || '';
+                return {
+                    cycleId: 'daily',
+                    cycleLabel: '일간',
+                    year: kw.year,
+                    month: kw.month,
+                    week: kw.week,
+                    day: kw.day,
+                    mdTag,
+                    periodKey: `DAILY::${kw.year}-${String(kw.month).padStart(2, '0')}-${String(kw.day).padStart(2, '0')}`,
+                    shortLabel: `${kw.month}월 ${kw.day}일(${dow})${colIdx === 0 ? ' (현재)' : ''}`,
+                    fullDisplay: `${kw.year}년 ${kw.month}월 ${kw.day}일(${dow}) 일간점검`
+                };
+            }
             if (cycle && cycle.id === 'monthly') {
                 return {
                     cycleId: 'monthly',
@@ -640,7 +657,8 @@
                         repDate = new Date();
                     } else {
                         repDate = new Date(prevDate.getTime());
-                        if (cycle && cycle.id === 'monthly') repDate.setMonth(repDate.getMonth() - 1);
+                        if (cycle && cycle.id === 'daily') repDate.setDate(repDate.getDate() - 1);
+                        else if (cycle && cycle.id === 'monthly') repDate.setMonth(repDate.getMonth() - 1);
                         else if (cycle && cycle.id === 'quarterly') repDate.setMonth(repDate.getMonth() - 3);
                         else repDate.setDate(repDate.getDate() - 7);
                     }
@@ -987,7 +1005,19 @@
             const cycleBar = document.getElementById('cycle-tabs-bar');
             if (cycleBar) {
                 const matchedTabs = new Set();
-                let html = CYCLES.map(c => {
+                const allPartSheets = findAnySheetsForPart(activePart);
+                const dailyTabs = allPartSheets.filter(n => normalizeName(n).includes('일간'));
+                let dailyHtml = '';
+                dailyTabs.forEach(name => {
+                    matchedTabs.add(name);
+                    const isCurrent = name === sheetData.activeSheet;
+                    dailyHtml += `<button type="button" data-sheet="${escapeHtml(name)}" onclick="switchToSheet(this.dataset.sheet)" title="${escapeHtml(name)}"
+                        class="flex-1 sm:flex-none text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-extrabold border transition-all active:scale-95 whitespace-nowrap ${isCurrent
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">일간</button>`;
+                });
+
+                let html = dailyHtml + CYCLES.map(c => {
                     const tabName = findSheetForPartAndCycle(activePart, c);
                     if (tabName) matchedTabs.add(tabName);
                     const isCurrent = tabName && tabName === sheetData.activeSheet;
@@ -1001,7 +1031,7 @@
                         class="flex-1 sm:flex-none text-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs md:text-sm font-bold border border-dashed border-slate-300 bg-slate-100/70 text-slate-400 cursor-not-allowed whitespace-nowrap">${c.label}</button>`;
                 }).join('');
 
-                const extraSheets = findAnySheetsForPart(activePart).filter(n => !matchedTabs.has(n));
+                const extraSheets = allPartSheets.filter(n => !matchedTabs.has(n));
                 if (matchedTabs.size === 0 && extraSheets.length > 0) html = '';
                 extraSheets.forEach(name => {
                     const isCurrent = name === sheetData.activeSheet;
@@ -1048,6 +1078,9 @@
             let label = String(snap.shortLabel || '').trim();
             if (label.startsWith(monthPrefix)) {
                 label = label.slice(monthPrefix.length).trim();
+            }
+            if (snap.cycleId === 'daily') {
+                return label || `${snap.mdTag}`;
             }
             return label ? `${label} (${snap.mdTag})` : `${snap.mdTag}`;
         }

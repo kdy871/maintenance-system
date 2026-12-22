@@ -4436,6 +4436,247 @@ function runWorkOrderQueueJobCore_(rawPayloadJson) {
 }
 
 /**
+ * =========================================================================
+ * [신규] 일간 예방점검 시트 매일 18시 자동 넘김 (E:F -> G:H 우측 이월)
+ * - 시트 이름에 '일간'이 포함된 모든 탭(예: 전력기기(일간), 향후 추가되는 일간 탭 포함)을 자동 탐색합니다.
+ * - 기존 Code.gs의 주간(금요일 18시)·월간·분기 자동 넘김과 전혀 충돌하지 않습니다.
+ * - 오늘 실제로 1건 이상 입력되었거나 날짜 헤더가 '미점검'이 아닌 경우에만 우측으로 이월하고,
+ *   주말·공휴일 등 미점검 상태(빈 칸)일 때는 빈 열이 쌓이지 않도록 자동으로 건너뜁니다.
+ *
+ * [최초 1회 설정 방법]
+ * Apps Script 편집기 상단 함수 선택에서 [setupDaily18ShiftTrigger] 선택 후 ▶ 실행
+ * =========================================================================
+ */
+const DAILY_SHIFT_LAST_DATE_PROP = 'PREV_INSP_DAILY_SHIFT_LAST_DATE_V1';
+const DAILY_SHIFT_HANDLER_FN = 'autoShiftDailyAt18';
+
+function isDailyInspectionSheetName_(sheetName) {
+  const n = String(sheetName || '').trim();
+  if (!n) return false;
+  if (n === '점검이력_DB' || n === OCR_QUEUE_SHEET_NAME || n === REVIEW_LOG_SHEET_NAME || n === SCHEDULE_DB_SHEET_NAME) {
+    return false;
+  }
+  return n.indexOf('일간') !== -1;
+}
+
+/**
+ * 단일 일간 시트의 현재 입력 열(보통 E:F)을 우측(G:H)으로 안전하게 이월하고 새 '미점검' 입력 열을 생성
+ */
+function shiftSingleDailySheet_(sheet, skipIfUninspected) {
+  const parsed = parseInspectionSheet(sheet);
+  const blocks = parsed && Array.isArray(parsed.blocks) ? parsed.blocks : [];
+  if (blocks.length === 0) {
+    return { shifted: false, reason: '점검 블록을 찾지 못해 건너뜀' };
+  }
+
+  const firstValCol = blocks[0].firstValCol || 5; // 기본 E열(5), F열(6)
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return { shifted: false, reason: '데이터 행이 없어 건너뜀' };
+  }
+
+  // 오늘 실제 점검 입력 여부 확인 (날짜 헤더가 '미점검'이 아니거나, 데이터 행 E:F에 1건이라도 입력된 경우)
+  const colValues = sheet.getRange(1, firstValCol, lastRow, 2).getDisplayValues();
+  let hasAnyInspection = false;
+  const stampedLabels = [];
+
+  for (let b = 0; b < blocks.length; b++) {
+    const blk = blocks[b];
+    const hdrText = String((colValues[blk.dateHeaderRow - 1] && colValues[blk.dateHeaderRow - 1][0]) || '').trim();
+    if (hdrText && hdrText !== '미점검') {
+      hasAnyInspection = true;
+      stampedLabels.push(hdrText);
+    }
+    const startR = Math.max(1, blk.dataStartRow);
+    const endR = Math.min(lastRow, blk.dataEndRow);
+    for (let r = startR; r <= endR; r++) {
+      const v = String((colValues[r - 1] && colValues[r - 1][0]) || '').trim();
+      const n = String((colValues[r - 1] && colValues[r - 1][1]) || '').trim();
+      if (v !== '' || n !== '') {
+        hasAnyInspection = true;
+        break;
+      }
+    }
+  }
+
+  if (skipIfUninspected && !hasAnyInspection) {
+    return { shifted: false, reason: '미점검(입력값 없음) 상태라 빈 열 생성을 건너뜀' };
+  }
+
+  // 기존 E:F 열 너비 보존용 조회
+  const valColWidth = sheet.getColumnWidth(firstValCol);
+  const noteColWidth = sheet.getColumnWidth(firstValCol + 1);
+
+  // E:F 앞에 새 2열 삽입 -> 기존 E:F는 모든 값·병합·서식·유효성검사 그대로 G:H로 이동
+  sheet.insertColumnsBefore(firstValCol, 2);
+
+  // 새 E:F 열 너비 복원
+  sheet.setColumnWidth(firstValCol, valColWidth);
+  sheet.setColumnWidth(firstValCol + 1, noteColWidth);
+
+  // 이동된 G:H의 서식·테두리·드롭다운 유효성검사를 새 E:F에 그대로 복사
+  const shiftedSrc = sheet.getRange(1, firstValCol + 2, lastRow, 2);
+  const freshDst = sheet.getRange(1, firstValCol, lastRow, 2);
+  shiftedSrc.copyTo(freshDst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  shiftedSrc.copyTo(freshDst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+  freshDst.clearContent();
+
+  // 각 블록별 날짜 헤더('미점검' 병합), 서브헤더('점검값'/'점검내용'), 수식 복원
+  const shiftedFormulas = shiftedSrc.getFormulasR1C1();
+  for (let b = 0; b < blocks.length; b++) {
+    const blk = blocks[b];
+
+    // 1) 날짜 헤더 행: E:F 병합 후 '미점검'
+    const hdrRange = sheet.getRange(blk.dateHeaderRow, firstValCol, 1, 2);
+    hdrRange.breakApart();
+    hdrRange.merge();
+    hdrRange.setNumberFormat('@').setValue('미점검');
+    hdrRange.setHorizontalAlignment('center');
+
+    // 2) 서브헤더 행: G:H의 헤더명('점검값', '점검내용' 등) 그대로 복사
+    const srcSubVals = sheet.getRange(blk.subHeaderRow, firstValCol + 2, 1, 2).getDisplayValues()[0];
+    const vHdr = String(srcSubVals[0] || blk.valHeader || '점검값').trim() || '점검값';
+    const nHdr = String(srcSubVals[1] || blk.noteHeader || '점검내용').trim() || '점검내용';
+    sheet.getRange(blk.subHeaderRow, firstValCol, 1, 2).setValues([[vHdr, nHdr]]);
+
+    // 3) 데이터 행 중 수식이 있던 셀이 있다면 수식 유지
+    const startR = Math.max(1, blk.dataStartRow);
+    const endR = Math.min(lastRow, blk.dataEndRow);
+    for (let r = startR; r <= endR; r++) {
+      const fRow = shiftedFormulas[r - 1];
+      if (!fRow) continue;
+      if (fRow[0] && String(fRow[0]).trim() !== '') {
+        sheet.getRange(r, firstValCol).setFormulaR1C1(fRow[0]);
+      }
+      if (fRow[1] && String(fRow[1]).trim() !== '') {
+        sheet.getRange(r, firstValCol + 1).setFormulaR1C1(fRow[1]);
+      }
+    }
+  }
+
+  SpreadsheetApp.flush();
+  return {
+    shifted: true,
+    movedLabel: stampedLabels[0] || '입력 데이터',
+    blockCount: blocks.length
+  };
+}
+
+/**
+ * 모든 '(일간)' 시트 일괄 넘김 코어 함수
+ */
+function runDailyShiftCore_(options) {
+  const opts = options || {};
+  const isManual = Boolean(opts.isManual);
+  const skipIfUninspected = opts.skipIfUninspected !== false;
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    Logger.log('[일간 자동넘김] 다른 저장 작업이 진행 중이라 종료합니다.');
+    return { success: false, error: '잠금 획득 실패' };
+  }
+
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const todayKey = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+    if (!isManual && props.getProperty(DAILY_SHIFT_LAST_DATE_PROP) === todayKey) {
+      Logger.log('[일간 자동넘김] 오늘(' + todayKey + ') 이미 처리되어 중복 실행을 건너뜁니다.');
+      return { success: true, skippedDuplicate: true, date: todayKey };
+    }
+
+    const ss = SpreadsheetApp.openById(WEBAPP_SPREADSHEET_ID);
+    const dailySheets = ss.getSheets().filter(function (s) {
+      return !s.isSheetHidden() && isDailyInspectionSheetName_(s.getName());
+    });
+
+    if (dailySheets.length === 0) {
+      Logger.log('[일간 자동넘김] 대상 일간 시트가 없습니다.');
+      return { success: true, shiftedCount: 0, results: [] };
+    }
+
+    const results = [];
+    let shiftedCount = 0;
+
+    for (let i = 0; i < dailySheets.length; i++) {
+      const sh = dailySheets[i];
+      const name = sh.getName();
+      try {
+        const res = shiftSingleDailySheet_(sh, skipIfUninspected);
+        if (res.shifted) shiftedCount++;
+        results.push({ sheet: name, shifted: res.shifted, detail: res.shifted ? (res.movedLabel + ' -> G:H 이월 완료') : res.reason });
+        Logger.log('[일간 자동넘김] ' + name + ': ' + (res.shifted ? ('이월 완료 (' + res.movedLabel + ')') : res.reason));
+      } catch (shErr) {
+        results.push({ sheet: name, shifted: false, detail: '오류: ' + shErr.toString() });
+        Logger.log('[일간 자동넘김] ' + name + ' 오류: ' + shErr);
+      }
+    }
+
+    if (!isManual) {
+      props.setProperty(DAILY_SHIFT_LAST_DATE_PROP, todayKey);
+    }
+
+    return {
+      success: true,
+      date: todayKey,
+      shiftedCount: shiftedCount,
+      results: results
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * [매일 18시 자동 트리거 실행 함수] 일간 예방점검 시트 자동 넘김
+ */
+function autoShiftDailyAt18() {
+  return runDailyShiftCore_({ isManual: false, skipIfUninspected: true });
+}
+
+/**
+ * [수동 즉시 실행/테스트용] 편집기에서 바로 일간 시트 넘김을 실행할 때 사용
+ */
+function runDailyShiftNow() {
+  const res = runDailyShiftCore_({ isManual: true, skipIfUninspected: true });
+  Logger.log('수동 일간 넘김 결과: ' + JSON.stringify(res));
+  return res;
+}
+
+/**
+ * [최초 1회 실행] 매일 18시(한국시간 18:00~19:00) 일간 예방점검 자동 넘김 트리거 설치
+ */
+function setupDaily18ShiftTrigger() {
+  const triggers = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === DAILY_SHIFT_HANDLER_FN) {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger(DAILY_SHIFT_HANDLER_FN)
+    .timeBased()
+    .everyDays(1)
+    .atHour(18)
+    .inTimezone('Asia/Seoul')
+    .create();
+  Logger.log('매일 18시(Asia/Seoul) 일간 예방점검 자동 넘김 트리거(autoShiftDailyAt18)가 설치되었습니다.');
+}
+
+/**
+ * [필요 시 해제용] 매일 18시 일간 자동 넘김 트리거 삭제
+ */
+function removeDaily18ShiftTrigger() {
+  const triggers = ScriptApp.getProjectTriggers();
+  let removed = 0;
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === DAILY_SHIFT_HANDLER_FN) {
+      ScriptApp.deleteTrigger(triggers[i]);
+      removed++;
+    }
+  }
+  Logger.log('일간 자동 넘김 트리거 ' + removed + '건 해제 완료');
+}
+
+/**
  * [최초 1회 권한 승인용] 편집기에서 이 함수를 선택 후 실행하면 외부 통신(UrlFetchApp) 권한 검토 창이 뜹니다.
  */
 function testOcrAuth() {
