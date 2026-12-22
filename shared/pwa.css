@@ -427,6 +427,38 @@ html[data-op-theme="heavysnow"] {
   -webkit-user-select: none;
 }
 
+#op-theme-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#op-theme-watermark .op-taegeukgi-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.34;
+}
+
+#op-theme-watermark .op-taegeukgi-canvas.is-2d-fallback {
+  width: min(132vw, 1480px);
+  height: auto;
+  margin-left: -14vw;
+  opacity: 0.26;
+  transform-origin: 8% 54%;
+  transform: translate3d(0, 6vh, 0) rotate(-20deg);
+}
+
+@media (max-width: 640px) {
+  #op-theme-watermark .op-taegeukgi-canvas {
+    opacity: 0.28;
+  }
+}
+
 #op-theme-fx .op-fx-item {
   position: absolute;
   top: -12%;
@@ -508,6 +540,7 @@ html[data-op-theme="heavysnow"] {
     background-image: none !important;
   }
   #op-theme-fx,
+  #op-theme-watermark,
   #op-bottom-nav,
   #op-install-banner,
   #op-ios-guide-modal,
